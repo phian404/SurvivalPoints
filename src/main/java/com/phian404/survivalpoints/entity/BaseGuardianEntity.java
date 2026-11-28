@@ -11,6 +11,7 @@ import com.phian404.survivalpoints.entity.ai.GuardianRangedAttackGoal;
 import com.phian404.survivalpoints.entity.ai.GuardianRetreatGoal;
 import com.phian404.survivalpoints.entity.ai.GuardianTargetGoal;
 import com.phian404.survivalpoints.entity.ai.GuardPostGoal;
+import com.phian404.survivalpoints.entity.ai.NpcGuns;
 import com.phian404.survivalpoints.entity.ai.CampRestGoal;
 import com.phian404.survivalpoints.entity.ai.CampRestrictedRandomStrollGoal;
 import com.phian404.survivalpoints.init.GuardianFeatureFlags;
@@ -99,6 +100,20 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
 
     private static final EntityDataAccessor<Float> DATA_CROSSBOW_CHARGE_PROGRESS =
             SynchedEntityData.defineId(BaseGuardianEntity.class, EntityDataSerializers.FLOAT);
+
+    /**
+     * Последнее переданное в TACZ состояние прицеливания.
+     *
+     * <p>Нужно, чтобы {@code IGunOperator.aim} вызывался только на смене
+     * состояния, а не каждый тик.
+     */
+    private boolean gunAiming;
+
+    /** Пауза между попытками выстрела из оружия TACZ, в тиках. */
+    private int gunShotDelay;
+
+    /** Пауза между запросами перезарядки: мод нельзя дёргать каждый тик. */
+    private int gunReloadCooldown;
 
     /**
      * Синхронизированный наклон головы (в градусах).
@@ -730,6 +745,11 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         }
 
         ItemStack current = this.getItemBySlot(EquipmentSlot.MAINHAND);
+        // Оружие TACZ выдаёт игрок, а не режим боя: не отбираем его под арбалет
+        // или меч. Если оружие лежит в инвентаре NPC — берём в руку сами.
+        if (NpcGuns.isGun(current) || this.equipGunFromInventory(current)) {
+            return;
+        }
         if (this.isMeleeActive()) {
             if (!current.is(Items.IRON_SWORD)) {
                 this.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.IRON_SWORD));
@@ -793,6 +813,7 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         // внутри super.tick(), до нашей логики.
         this.applyFacing();
 
+        this.updateWeaponRaised();
         this.updateRangedCombat();
         this.updateChargingFlag();
 
@@ -1185,7 +1206,90 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         this.updateCrossbowNBT(this.crossbowChargeTime >= GuardianTuning.CROSSBOW_CHARGE_TICKS);
     }
 
+    /**
+     * Берёт оружие TACZ из инвентаря NPC в главную руку.
+     *
+     * <p>Так игроку достаточно положить оружие в инвентарь стража: тот сам
+     * сменит арбалет на него. Арбалет при этом уходит в тот же слот, чтобы не
+     * пропал и вернулся в руку, если оружие заберут.
+     */
+    private boolean equipGunFromInventory(ItemStack current) {
+        if (!NpcGuns.isLoaded()) {
+            return false;
+        }
+        for (int slot = 0; slot < this.getInventory().getSlots(); slot++) {
+            ItemStack stored = this.getInventory().getStackInSlot(slot);
+            if (!NpcGuns.isGun(stored)) {
+                continue;
+            }
+            this.getInventory().setStackInSlot(slot, current);
+            this.setItemSlot(EquipmentSlot.MAINHAND, stored);
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * Поза «оружие поднято» — визуальное состояние, не боевое.
+     *
+     * <p>Страж поднимает оружие к плечу, когда цель видна и попадает в окно
+     * стрельбы, и опускает, когда уходит в ближний бой, теряет цель или цель
+     * вышла из окна. Для оружия TACZ тот же флаг дублируется в
+     * {@code IGunOperator.aim}, чтобы мод считал стража прицелившимся.
+     */
+    private void updateWeaponRaised() {
+        ItemStack weapon = this.getMainHandItem();
+        boolean gun = NpcGuns.isGun(weapon);
+        boolean raised = false;
+        if (gun || weapon.is(Items.CROSSBOW)) {
+            LivingEntity target = this.getTarget();
+            if (this.isCombatGoalActive() && (!this.isMeleeActive() || this.isPanicking())
+                    && target != null && target.isAlive()) {
+                double distance = this.distanceTo(target);
+                boolean inWindow = distance <= GuardianTuning.FIRE_MAX_DISTANCE
+                        && distance >= GuardianTuning.FIRE_MIN_DISTANCE;
+                raised = inWindow && this.getSensing().hasLineOfSight(target);
+            }
+        }
+        this.setWeaponRaised(raised);
+        if (gun && this.gunAiming != raised) {
+            this.gunAiming = raised;
+            NpcGuns.setAiming(this, raised);
+        }
+    }
+
     // ==================== Стрельба ====================
+
+    /**
+     * Стрельба из оружия TACZ: решение принимает мод, мы держим ритм.
+     *
+     * <p>Стреляем только из прицела — без цели в окне и без прямой видимости
+     * патроны не тратятся. Что случилось (пустой магазин, нужно досылание,
+     * оружие ещё не достали) мод сообщает результатом выстрела, поэтому своих
+     * догадок о состоянии оружия здесь нет.
+     */
+    private void updateGunCombat(LivingEntity target) {
+        if (this.gunShotDelay > 0) {
+            this.gunShotDelay--;
+        }
+        if (this.gunReloadCooldown > 0) {
+            this.gunReloadCooldown--;
+        }
+        if (!this.isWeaponRaised() || this.gunShotDelay > 0) {
+            return;
+        }
+        switch (NpcGuns.fire(this, target)) {
+            case FIRED -> this.gunShotDelay = 2;
+            case NEEDS_RELOAD -> {
+                this.gunShotDelay = 10;
+                if (this.gunReloadCooldown <= 0) {
+                    NpcGuns.reload(this);
+                    this.gunReloadCooldown = 40;
+                }
+            }
+            default -> this.gunShotDelay = 5;
+        }
+    }
 
     /**
      * Заряд и выстрел. Вынесено из гола в сущность, чтобы паника и обычный бой
@@ -1207,6 +1311,11 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         LivingEntity target = this.getTarget();
         if (target == null || !target.isAlive()) {
             this.resetChargeTime();
+            return;
+        }
+
+        if (NpcGuns.isGun(this.getMainHandItem())) {
+            this.updateGunCombat(target);
             return;
         }
 

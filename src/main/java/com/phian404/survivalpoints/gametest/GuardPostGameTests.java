@@ -200,6 +200,59 @@ public class GuardPostGameTests {
         }, () -> requireInCell(guard, postPos, "на посту"));
     }
 
+    /**
+     * Страж поднимает оружие к плечу, пока цель в окне стрельбы, и опускает,
+     * когда цель исчезает.
+     *
+     * <p>Флаг чисто визуальный: он не меняет ни выбор цели, ни стрельбу.
+     * Проверяем оба перехода, потому что залипший поднятым флаг означал бы
+     * вечную позу прицела у опустившего оружие стража.
+     */
+    @GameTest(template = "empty3x3x3", timeoutTicks = 700)
+    public static void guard_raises_weapon_at_target(GameTestHelper helper) {
+        platform(helper);
+        ServerLevel level = helper.getLevel();
+
+        BlockPos center = helper.absolutePos(new BlockPos(2, 1, 2));
+        BlockPos postPos = helper.absolutePos(new BlockPos(4, 1, 2));
+        BaseGuardianEntity guard = spawnGuardian(helper, new BlockPos(0, 1, 2));
+
+        CampRecord camp = new CampRecord("gametest_guard_aim", center, 8, null);
+        CampPost post = new CampPost(CampPost.Type.WALL, postPos, 45.0F);
+        camp.addPost(post);
+        camp.assignGuardian(guard.getIdentityId(), post);
+        CampSavedData.get(level).addCamp(camp);
+        guard.setCampId(camp.getId());
+        guard.setCampPostId(post.getId());
+
+        Mob zombie = (Mob) EntityType.ZOMBIE.create(level);
+        if (zombie == null) {
+            throw new IllegalStateException("зомби не создан");
+        }
+        BlockPos zombiePos = helper.absolutePos(new BlockPos(4, 1, 4));
+        zombie.moveTo(zombiePos.getX() + 0.5D, zombiePos.getY(), zombiePos.getZ() + 0.5D);
+        level.addFreshEntity(zombie);
+
+        pollUntil(helper, 200, "оружие поднято на цель", () -> {
+            zombie.discard();
+            pollUntil(helper, 100, "оружие опущено после потери цели", helper::succeed, () -> {
+                if (guard.isWeaponRaised()) {
+                    throw new IllegalStateException("оружие осталось поднятым: "
+                            + describe(postGoal(guard), guard));
+                }
+            });
+        }, () -> {
+            if (guard.getTarget() != zombie && !zombie.isRemoved()) {
+                throw new IllegalStateException("страж не взял цель: "
+                        + describe(postGoal(guard), guard));
+            }
+            if (!guard.isWeaponRaised()) {
+                throw new IllegalStateException("оружие не поднято при цели в окне: "
+                        + describe(postGoal(guard), guard));
+            }
+        });
+    }
+
     /** Страж стоит ровно в клетке поста. */
     private static void requireInCell(BaseGuardianEntity guard, BlockPos postPos, String stage) {
         if (!guard.blockPosition().equals(postPos)) {
