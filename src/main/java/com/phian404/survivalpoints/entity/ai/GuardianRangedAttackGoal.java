@@ -133,6 +133,14 @@ public class GuardianRangedAttackGoal extends Goal {
 
         boolean standoffEnabled = GuardianFeatureFlags.isEnabled(GuardianFeatureFlags.Flag.STANDOFF);
 
+        // Дежурный на вышке ведёт огонь с настила: и сближение, и пятящийся
+        // отход увели бы его с поста. Меч-гол ближнего боя этим не отключён —
+        // он перехватывает врага, который поднялся на вышку.
+        if (this.guardian.isOnTowerDuty()) {
+            this.holdPosition();
+            return;
+        }
+
         if (standoffEnabled && this.guardian.isStandoffReached()) {
             // Рубеж занят. Сближаться больше НЕЛЬЗЯ — именно это и давало
             // «приблизился — отошёл — приблизился»: стоило врагу отойти, и страж
