@@ -18,6 +18,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.SwordItem;
 import com.phian404.survivalpoints.entity.BaseGuardianEntity;
+import com.phian404.survivalpoints.entity.ai.NpcGuns;
 
 public class CustomWeaponLayer<T extends LivingEntity, M extends HumanoidModel<T>> extends RenderLayer<T, M> {
 
@@ -36,7 +37,12 @@ public class CustomWeaponLayer<T extends LivingEntity, M extends HumanoidModel<T
             model.rightArm.translateAndRotate(poseStack);
 
             boolean isSword = itemstack.getItem() instanceof SwordItem;
-            if (isSword) {
+            if (NpcGuns.isGun(itemstack)) {
+                // ОРУЖИЕ TACZ: мод сам ставит свою модель в контексте третьего
+                // лица, поэтому повороты арбалета ему только вредят — ствол
+                // уходил бы в землю. Оставляем смещение к кисти, без наклонов.
+                poseStack.translate(-0.1D, 0.55D, -0.10D);
+            } else if (isSword) {
                 // МЕЧ: Смещаем вниз к кисти (увеличиваем Y) и центрируем
                 poseStack.translate(-0.05D, 0.4D, -0.10D); // <-- ИЗМЕНЕНО ЗДЕСЬ
                 poseStack.mulPose(new Quaternionf().rotationX((float) Math.toRadians(-85)));

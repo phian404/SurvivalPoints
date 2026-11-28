@@ -3,6 +3,7 @@ package com.phian404.survivalpoints.client;
 import com.phian404.survivalpoints.ModModelLayers;
 import com.phian404.survivalpoints.entity.BaseSurvivorEntity;
 import com.phian404.survivalpoints.entity.role.SurvivorGender;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.PlayerModel;
 import net.minecraft.client.model.geom.ModelPart;
@@ -13,6 +14,7 @@ import net.minecraft.client.model.geom.builders.LayerDefinition;
 import net.minecraft.client.model.geom.builders.MeshDefinition;
 import net.minecraft.client.model.geom.builders.PartDefinition;
 import net.minecraft.core.Direction;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.ArmorItem;
 import net.minecraftforge.client.event.EntityRenderersEvent;
@@ -306,5 +308,32 @@ public class SurvivorBodyModel<T extends BaseSurvivorEntity> extends HumanoidMod
             underside.visible = showChest;
         }
         super.setupAnim(entity, limbSwing, limbSwingAmount, ageInTicks, netHeadYaw, headPitch);
+        applyWeaponAim(entity, netHeadYaw, headPitch);
+    }
+
+    /**
+     * Поза «оружие в плечо» — как у игрока с огнестрелом в третьем лице.
+     *
+     * <p>Углы повторяют третье лицо TACZ: обе руки подняты к плечу и идут за
+     * головой, поэтому оружие смотрит туда же, куда голова. Прогресс сглажен
+     * на клиенте, так что страж поднимает оружие примерно за восемь тиков.
+     *
+     * <p>Вызывается после {@code super}, а не вместо: позы ходьбы, удара и
+     * еды остаются ванильными, мы только примешиваем прицеливание. Модель
+     * стража применяет поверх свои позы заряда и еды — они и выигрывают.
+     */
+    private void applyWeaponAim(T entity, float netHeadYaw, float headPitch) {
+        float progress = entity.getWeaponRaiseProgress(Minecraft.getInstance().getFrameTime());
+        if (progress <= 0.001F) {
+            return;
+        }
+        float pitch = headPitch * Mth.DEG_TO_RAD;
+        float yaw = netHeadYaw * Mth.DEG_TO_RAD;
+        this.rightArm.xRot = Mth.lerp(progress, this.rightArm.xRot, -1.4F + pitch);
+        this.rightArm.yRot = Mth.lerp(progress, this.rightArm.yRot, -0.3F + yaw);
+        this.rightArm.zRot = Mth.lerp(progress, this.rightArm.zRot, 0.0F);
+        this.leftArm.xRot = Mth.lerp(progress, this.leftArm.xRot, -1.4F + pitch);
+        this.leftArm.yRot = Mth.lerp(progress, this.leftArm.yRot, 0.8F + yaw);
+        this.leftArm.zRot = Mth.lerp(progress, this.leftArm.zRot, 0.0F);
     }
 }

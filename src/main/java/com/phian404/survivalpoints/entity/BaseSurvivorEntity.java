@@ -13,10 +13,15 @@ import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.util.Mth;
+import net.minecraft.core.Direction;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
+import net.minecraftforge.common.capabilities.Capability;
+import net.minecraftforge.common.capabilities.ForgeCapabilities;
+import net.minecraftforge.common.util.LazyOptional;
+import net.minecraftforge.items.IItemHandler;
 import net.minecraftforge.items.ItemStackHandler;
 
 import javax.annotation.Nullable;
@@ -61,6 +66,19 @@ public abstract class BaseSurvivorEntity extends PathfinderMob {
      */
     private static final EntityDataAccessor<Float> DATA_SCALE =
             SynchedEntityData.defineId(BaseSurvivorEntity.class, EntityDataSerializers.FLOAT);
+
+    /**
+     * Синхронизированный флаг «оружие поднято к плечу».
+     *
+     * <p>Решение принимает серверная логика (есть цель, прямая видимость),
+     * а позу рук строит клиент. Клиент эти условия не знает, поэтому флаг
+     * синхронизируется, а не вычисляется на месте.
+     */
+    private static final EntityDataAccessor<Boolean> DATA_WEAPON_RAISED =
+            SynchedEntityData.defineId(BaseSurvivorEntity.class, EntityDataSerializers.BOOLEAN);
+
+    /** Шаг подъёма оружия за тик: полный подъём занимает около 8 тиков. */
+    private static final float WEAPON_RAISE_STEP = 0.13F;
 
     /** Диапазон роста для женского NPC. */
     public static final float SCALE_FEMALE_MIN = 0.90F;
@@ -131,6 +149,10 @@ public abstract class BaseSurvivorEntity extends PathfinderMob {
      */
     private final ItemStackHandler inventory = new ItemStackHandler(INVENTORY_SIZE);
 
+    /** Инвентарь, выставленный наружу через capability. */
+    private final LazyOptional<IItemHandler> inventoryCapability =
+            LazyOptional.of(() -> this.inventory);
+
     protected BaseSurvivorEntity(EntityType<? extends PathfinderMob> type, Level level) {
         super(type, level);
     }
@@ -140,6 +162,7 @@ public abstract class BaseSurvivorEntity extends PathfinderMob {
         super.defineSynchedData();
         this.entityData.define(DATA_SKIN, 0);
         this.entityData.define(DATA_GENDER, (byte) SurvivorGender.MALE.ordinal());
+        this.entityData.define(DATA_WEAPON_RAISED, false);
         this.entityData.define(DATA_SCALE, 1.0F);
     }
 
@@ -198,6 +221,42 @@ public abstract class BaseSurvivorEntity extends PathfinderMob {
         int index = this.getRandom().nextInt(SKIN_COUNT);
         this.setSkinIndex(index);
         this.setGender(SurvivorSkin.genderFor(index));
+    }
+
+    // ==================== Поза оружия ====================
+
+    /** Текущий и предыдущий прогресс подъёма оружия; считается на клиенте. */
+    private float weaponRaise;
+    private float weaponRaiseO;
+
+    public boolean isWeaponRaised() {
+        return this.entityData.get(DATA_WEAPON_RAISED);
+    }
+
+    /** Ставит позу «оружие поднято»; вызывается боевой логикой на сервере. */
+    public void setWeaponRaised(boolean raised) {
+        this.entityData.set(DATA_WEAPON_RAISED, raised);
+    }
+
+    /**
+     * Прогресс подъёма оружия, 0..1, с интерполяцией между тиками.
+     *
+     * <p>Сглаживание живёт на клиенте: сервер присылает только флаг, а поза
+     * должна меняться плавно, а не рывком на 20 Гц.
+     */
+    public float getWeaponRaiseProgress(float partialTicks) {
+        return Mth.lerp(partialTicks, this.weaponRaiseO, this.weaponRaise);
+    }
+
+    @Override
+    public void tick() {
+        super.tick();
+        if (this.level().isClientSide) {
+            this.weaponRaiseO = this.weaponRaise;
+            float target = this.isWeaponRaised() ? 1.0F : 0.0F;
+            this.weaponRaise += Mth.clamp(target - this.weaponRaise,
+                    -WEAPON_RAISE_STEP, WEAPON_RAISE_STEP);
+        }
     }
 
     // ==================== Имя ====================
@@ -304,6 +363,21 @@ public abstract class BaseSurvivorEntity extends PathfinderMob {
     /** Внутренний инвентарь NPC (8 слотов). */
     public ItemStackHandler getInventory() {
         return this.inventory;
+    }
+
+    /**
+     * Отдаёт инвентарь NPC наружу как {@code IItemHandler}.
+     *
+     * <p>Нужно, чтобы сторонние механики — в первую очередь патроны TACZ —
+     * видели предметы внутри NPC, а не только в руке. Без этого оружие с
+     * питанием из инвентаря считает, что патронов нет.
+     */
+    @Override
+    public <T> LazyOptional<T> getCapability(Capability<T> capability, @Nullable Direction side) {
+        if (capability == ForgeCapabilities.ITEM_HANDLER) {
+            return this.inventoryCapability.cast();
+        }
+        return super.getCapability(capability, side);
     }
 
     /** Есть ли хотя бы один предмет в инвентаре. */
