@@ -3,8 +3,11 @@ package com.phian404.survivalpoints.gametest;
 import com.phian404.survivalpoints.camp.CampPost;
 import com.phian404.survivalpoints.camp.CampRecord;
 import com.phian404.survivalpoints.camp.CampSavedData;
+import com.phian404.survivalpoints.camp.CampSchedule;
 import com.phian404.survivalpoints.entity.BaseGuardianEntity;
 import com.phian404.survivalpoints.entity.ai.GuardPostGoal;
+import com.phian404.survivalpoints.entity.ai.GuardianRangedAttackGoal;
+import com.phian404.survivalpoints.entity.ai.GuardianRetreatGoal;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -14,8 +17,12 @@ import net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlac
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.ai.goal.WrappedGoal;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
@@ -42,6 +49,12 @@ public class GuardPostGameTests {
 
     /** Предельный шаг стража за тик при подходе к посту (блоки). */
     private static final double MAX_STEP_PER_TICK = 0.6D;
+
+    /** Предельное время подъёма от входа на вышку до клетки поста (тики). */
+    private static final int MAX_TOWER_TICKS = 400;
+
+    /** Ночь расписания: пост стража — вышка. */
+    private static final long NIGHT_TIME = 14000L;
 
     @GameTest(template = "empty3x3x3", timeoutTicks = 600)
     public static void guard_reaches_post_and_faces_out(GameTestHelper helper) {
@@ -256,8 +269,210 @@ public class GuardPostGameTests {
         guard.setCampId(camp.getId());
         guard.setCampPostId(post.getId());
 
-        pollUntil(helper, 600, "страж поднялся в клетку поста на вышке", helper::succeed,
-                () -> requireInCell(guard, postPos, "на вышке"));
+        long start = level.getGameTime();
+        pollUntil(helper, 600, "страж поднялся в клетку поста на вышке", () -> {
+            long elapsed = level.getGameTime() - start;
+            if (elapsed > MAX_TOWER_TICKS) {
+                throw new IllegalStateException("дорога от входа до поста заняла " + elapsed
+                        + " тиков, предел " + MAX_TOWER_TICKS + ": пауза");
+            }
+            // На посту страж стоит, а не гуляет вокруг: держим ещё сотню тиков.
+            pollUntil(helper, 100, "страж не покидает пост на вышке", helper::succeed,
+                    () -> requireInCell(guard, postPos, "на вышке"));
+        }, () -> requireInCell(guard, postPos, "на вышке"));
+    }
+
+    /**
+     * Дежурный на вышке ведёт бой с врагом снизу, не покидая пост.
+     *
+     * <p>Раньше паника (отступление) перехватывала управление у стрельбы, и
+     * страж замирал на настиле, не отвечая врагу. Теперь на вышке отступление
+     * уступает дальнему бою: страж остаётся в клетке поста и стреляет.
+     */
+    @GameTest(template = "empty3x3x3", timeoutTicks = 700, batch = "guardTowerNight")
+    public static void tower_guard_holds_post_and_fires(GameTestHelper helper) {
+        platform(helper);
+        ServerLevel level = helper.getLevel();
+        level.setDayTime(NIGHT_TIME);
+
+        level.setBlock(helper.absolutePos(new BlockPos(2, 1, 2)), Blocks.STONE.defaultBlockState(), 3);
+        level.setBlock(helper.absolutePos(new BlockPos(2, 2, 2)), Blocks.STONE.defaultBlockState(), 3);
+
+        BlockPos center = helper.absolutePos(new BlockPos(2, 1, 2));
+        BlockPos postPos = helper.absolutePos(new BlockPos(2, 3, 2));
+        BaseGuardianEntity guard = spawnGuardian(helper, new BlockPos(2, 3, 2));
+
+        CampRecord camp = new CampRecord("gametest_guard_tower_duty", center, 8, null);
+        CampPost post = new CampPost(CampPost.Type.TOWER, postPos, 0.0F);
+        camp.addPost(post);
+        camp.assignGuardian(guard.getIdentityId(), post);
+        CampSavedData.get(level).addCamp(camp);
+        guard.setCampId(camp.getId());
+        guard.setCampPostId(post.getId());
+
+        pollUntil(helper, 100, "страж занял пост вышки", () -> {
+            // Паника: мало ХП и живая цель — раньше она и уводила стража с поста.
+            guard.setHealth(guard.getMaxHealth() * 0.2F);
+            // EntityType.create не зовёт finalizeSpawn, поэтому арбалет
+            // (штатное оружие стража) выдаём вручную.
+            guard.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.CROSSBOW));
+
+            Mob zombie = (Mob) EntityType.ZOMBIE.create(level);
+            if (zombie == null) {
+                throw new IllegalStateException("зомби не создан");
+            }
+            zombie.setNoAi(true);
+            BlockPos zombiePos = helper.absolutePos(new BlockPos(4, 1, 3));
+            zombie.moveTo(zombiePos.getX() + 0.5D, zombiePos.getY(), zombiePos.getZ() + 0.5D);
+            level.addFreshEntity(zombie);
+            int shotsBefore = guard.getShotsFired();
+
+            pollUntil(helper, 300, "страж на вышке ведёт бой, не покидая пост", () -> {
+                level.setDayTime(1000L);
+                helper.succeed();
+            }, () -> {
+                GuardPostGoal any = anyPostGoal(guard);
+                if (guard.getTarget() != zombie) {
+                    throw new IllegalStateException("страж не взял цель снизу: "
+                            + describe(postGoal(guard), guard));
+                }
+                if (isRunning(guard, GuardianRetreatGoal.class)) {
+                    throw new IllegalStateException("на вышке включилось отступление: "
+                            + describe(postGoal(guard), guard));
+                }
+                if (!isRunning(guard, GuardianRangedAttackGoal.class)) {
+                    throw new IllegalStateException("на вышке не работает дальний бой: "
+                            + describe(postGoal(guard), guard));
+                }
+                requireInCell(guard, postPos, "на вышке под огнём");
+                if (guard.getShotsFired() <= shotsBefore) {
+                    throw new IllegalStateException("страж не стреляет с вышки: duty="
+                            + guard.isOnTowerDuty() + " post=" + (any == null ? "нет" : any.getPost())
+                            + " hand=" + guard.getMainHandItem() + " charge="
+                            + guard.getCrossbowChargeTime() + " los=" + guard.hasLineOfSight(zombie)
+                            + " dist=" + guard.distanceTo(zombie) + " "
+                            + describe(postGoal(guard), guard));
+                }
+            });
+        }, () -> {
+            GuardPostGoal goal = postGoal(guard);
+            if (goal == null || !goal.isAtPost()) {
+                throw new IllegalStateException("страж не встал на пост вышки: "
+                        + describe(goal, guard));
+            }
+            if (!goal.isOnTowerDuty(level)) {
+                throw new IllegalStateException("пост вышки не опознан как дежурство: "
+                        + describe(goal, guard));
+            }
+        });
+    }
+
+    /**
+     * После боя страж возвращается на пост текущей фазы.
+     */
+    @GameTest(template = "empty3x3x3", timeoutTicks = 900)
+    public static void guard_returns_to_post_after_combat(GameTestHelper helper) {
+        platform(helper);
+        ServerLevel level = helper.getLevel();
+
+        BlockPos center = helper.absolutePos(new BlockPos(2, 1, 2));
+        BlockPos postPos = helper.absolutePos(new BlockPos(4, 1, 2));
+        BaseGuardianEntity guard = spawnGuardian(helper, new BlockPos(0, 1, 2));
+
+        CampRecord camp = new CampRecord("gametest_guard_return", center, 8, null);
+        CampPost post = new CampPost(CampPost.Type.WALL, postPos, 90.0F);
+        camp.addPost(post);
+        camp.assignGuardian(guard.getIdentityId(), post);
+        CampSavedData.get(level).addCamp(camp);
+        guard.setCampId(camp.getId());
+        guard.setCampPostId(post.getId());
+
+        pollUntil(helper, 300, "страж встал на пост", () -> {
+            Mob zombie = (Mob) EntityType.ZOMBIE.create(level);
+            if (zombie == null) {
+                throw new IllegalStateException("зомби не создан");
+            }
+            zombie.setNoAi(true);
+            BlockPos zombiePos = helper.absolutePos(new BlockPos(1, 1, 2));
+            zombie.moveTo(zombiePos.getX() + 0.5D, zombiePos.getY(), zombiePos.getZ() + 0.5D);
+            level.addFreshEntity(zombie);
+
+            pollUntil(helper, 200, "страж взял цель и сошёл с поста", () -> {
+                zombie.discard();
+                guard.setTarget(null);
+                pollUntil(helper, 400, "страж вернулся на пост после боя", helper::succeed,
+                        () -> requireInCell(guard, postPos, "после боя"));
+            }, () -> {
+                if (guard.getTarget() != zombie) {
+                    throw new IllegalStateException("страж не взял цель: "
+                            + describe(postGoal(guard), guard));
+                }
+                if (guard.blockPosition().equals(postPos)) {
+                    throw new IllegalStateException("страж остался на посту при враге: "
+                            + describe(postGoal(guard), guard));
+                }
+            });
+        }, () -> requireInCell(guard, postPos, "на посту"));
+    }
+
+    /**
+     * Смена фазы во время боя: страж занимает пост новой фазы, а не старый.
+     */
+    @GameTest(template = "empty3x3x3", timeoutTicks = 900, batch = "guardTowerNight")
+    public static void guard_takes_new_post_after_phase_change_during_combat(GameTestHelper helper) {
+        platform(helper);
+        ServerLevel level = helper.getLevel();
+
+        BlockPos center = helper.absolutePos(new BlockPos(2, 1, 2));
+        BlockPos dayPos = helper.absolutePos(new BlockPos(1, 1, 2));
+        BlockPos nightPos = helper.absolutePos(new BlockPos(3, 1, 2));
+        BaseGuardianEntity guard = spawnGuardian(helper, new BlockPos(0, 1, 1));
+
+        CampRecord camp = new CampRecord("gametest_guard_phase", center, 8, null);
+        CampPost dayPost = new CampPost(CampPost.Type.WALL, dayPos, 90.0F);
+        CampPost nightPost = new CampPost(CampPost.Type.TOWER, nightPos, 90.0F);
+        camp.addPost(dayPost);
+        camp.addPost(nightPost);
+        camp.assignGuardian(guard.getIdentityId(), dayPost);
+        CampSavedData.get(level).addCamp(camp);
+        guard.setCampId(camp.getId());
+        guard.setCampPostId(dayPost.getId());
+
+        pollUntil(helper, 300, "страж встал на дневной пост", () -> {
+            Mob zombie = (Mob) EntityType.ZOMBIE.create(level);
+            if (zombie == null) {
+                throw new IllegalStateException("зомби не создан");
+            }
+            zombie.setNoAi(true);
+            BlockPos zombiePos = helper.absolutePos(new BlockPos(1, 1, 4));
+            zombie.moveTo(zombiePos.getX() + 0.5D, zombiePos.getY(), zombiePos.getZ() + 0.5D);
+            level.addFreshEntity(zombie);
+
+            pollUntil(helper, 200, "страж взял цель", () -> {
+                // Фаза меняется, пока страж сражается: после боя он должен
+                // взять пост ночной фазы, а не вернуться на дневной.
+                level.setDayTime(NIGHT_TIME);
+                zombie.discard();
+                guard.setTarget(null);
+                pollUntil(helper, 400, "страж занял пост ночной фазы", () -> {
+                    level.setDayTime(1000L);
+                    helper.succeed();
+                }, () -> {
+                    requireInCell(guard, nightPos, "на ночном посту");
+                    GuardPostGoal goal = postGoal(guard);
+                    if (goal == null || goal.getPost() == null
+                            || goal.getPost().getType() != CampPost.Type.TOWER) {
+                        throw new IllegalStateException("пост ночной фазы не вышка: "
+                                + describe(goal, guard));
+                    }
+                });
+            }, () -> {
+                if (guard.getTarget() != zombie) {
+                    throw new IllegalStateException("страж не взял цель: "
+                            + describe(postGoal(guard), guard));
+                }
+            });
+        }, () -> requireInCell(guard, dayPos, "на дневном посту"));
     }
 
     /**
@@ -287,6 +502,22 @@ public class GuardPostGameTests {
             }
         }
         return null;
+    }
+
+    /** Гол поста независимо от того, запущен он сейчас или уступил бою. */
+    @Nullable
+    private static GuardPostGoal anyPostGoal(BaseGuardianEntity guard) {
+        for (WrappedGoal wrapped : guard.goalSelector.getAvailableGoals()) {
+            if (wrapped.getGoal() instanceof GuardPostGoal goal) {
+                return goal;
+            }
+        }
+        return null;
+    }
+
+    private static boolean isRunning(BaseGuardianEntity guard, Class<? extends Goal> type) {
+        return guard.goalSelector.getRunningGoals()
+                .anyMatch(wrapped -> type.isInstance(wrapped.getGoal()));
     }
 
     private static String describe(@Nullable GuardPostGoal goal, BaseGuardianEntity guard) {

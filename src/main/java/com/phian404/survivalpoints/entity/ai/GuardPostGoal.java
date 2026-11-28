@@ -205,6 +205,23 @@ public class GuardPostGoal extends Goal {
         return this.post;
     }
 
+    /**
+     * Дежурит ли страж сейчас на вышке: на текущую фазу выбран пост вышки и
+     * страж стоит рядом с ним.
+     *
+     * <p>Нужно боевым голам: дежурного на вышке нельзя уводить с поста ни
+     * отступлением, ни сближением с врагом — он ведёт огонь с настила.
+     */
+    public boolean isOnTowerDuty(ServerLevel level) {
+        if (this.post == null || this.post.getType() != CampPost.Type.TOWER) {
+            return false;
+        }
+        if (this.phase == null || CampSchedule.of(level) != this.phase) {
+            return false;
+        }
+        return this.guardian.blockPosition().distSqr(this.post.getPos()) <= 4.0D;
+    }
+
     /** Курс наружу от лагеря, от которого считается осмотр (для отладки и тестов). */
     public float getOutwardYaw() {
         return this.outwardYaw;

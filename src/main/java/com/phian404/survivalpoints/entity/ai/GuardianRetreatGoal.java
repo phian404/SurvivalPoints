@@ -37,6 +37,11 @@ public class GuardianRetreatGoal extends Goal {
 
     @Override
     public boolean canUse() {
+        // Дежурный на вышке не оставляет пост: отступление перехватывало
+        // управление у стрельбы, страж замирал в панике вместо боя с вышки.
+        if (this.guardian.isOnTowerDuty()) {
+            return false;
+        }
         // Паника — вычисляемый предикат (мало ХП + живая цель), а не состояние
         // автомата: он не может «залипнуть» и виден сразу, без задержки в тик.
         if (!this.guardian.isPanicking()) {
@@ -48,7 +53,8 @@ public class GuardianRetreatGoal extends Goal {
 
     @Override
     public boolean canContinueToUse() {
-        return this.guardian.isPanicking()
+        return !this.guardian.isOnTowerDuty()
+                && this.guardian.isPanicking()
                 && this.target != null && this.target.isAlive();
     }
 

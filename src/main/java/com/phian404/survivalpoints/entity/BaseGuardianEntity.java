@@ -34,6 +34,7 @@ import net.minecraft.world.entity.ai.control.MoveControl;
 import net.minecraft.world.entity.ai.goal.FloatGoal;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.ai.goal.LookAtPlayerGoal;
+import net.minecraft.world.entity.ai.goal.WrappedGoal;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.Arrow;
 import net.minecraft.world.item.ItemStack;
@@ -642,6 +643,25 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
     public boolean isMeleeActive() {
         return this.goalSelector.getRunningGoals()
                 .anyMatch(wrapped -> wrapped.getGoal() instanceof GuardianMeleeAttackGoal);
+    }
+
+    /**
+     * Дежурит ли страж на вышке прямо сейчас.
+     *
+     * <p>Смотрим все голы, а не только активные: во время боя гол поста уже
+     * остановлен, но выбранный на фазу пост остаётся, и страж всё ещё обязан
+     * держать вышку вместо отступления или погони.
+     */
+    public boolean isOnTowerDuty() {
+        if (!(this.level() instanceof ServerLevel level)) {
+            return false;
+        }
+        for (WrappedGoal wrapped : this.goalSelector.getAvailableGoals()) {
+            if (wrapped.getGoal() instanceof GuardPostGoal goal && goal.isOnTowerDuty(level)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Активен ли любой из боевых голов (меч, арбалет, отступление). */
