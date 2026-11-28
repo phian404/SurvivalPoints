@@ -11,6 +11,7 @@ import com.phian404.survivalpoints.entity.ai.GuardianRangedAttackGoal;
 import com.phian404.survivalpoints.entity.ai.GuardianRetreatGoal;
 import com.phian404.survivalpoints.entity.ai.GuardianTargetGoal;
 import com.phian404.survivalpoints.entity.ai.GuardPostGoal;
+import com.phian404.survivalpoints.entity.ai.CampRestGoal;
 import com.phian404.survivalpoints.entity.ai.CampRestrictedRandomStrollGoal;
 import com.phian404.survivalpoints.init.GuardianFeatureFlags;
 import com.phian404.survivalpoints.init.GuardianHangDetector;
@@ -549,11 +550,15 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         // вытеснении). Флаг MOVE у боевых голов один (К2), поэтому одновременно
         // перемещением управляет ровно один гол — первый подходящий.
         //
-        // Паника → ближний бой → дальний бой → еда → пост → прогулка → взгляд.
+        // Паника → ближний бой → дальний бой → еда → отдых → пост → прогулка → взгляд.
+        // Отдых стоит перед постом и прогулкой: вечером (18:00–19:00) страж
+        // занят своим местом отдыха и не уходит в бесцельную прогулку. Ночью
+        // гол молчит — страж несёт службу на вышке.
         this.goalSelector.addGoal(0, new GuardianRetreatGoal(this));       // паника
         this.goalSelector.addGoal(1, new GuardianMeleeAttackGoal(this));   // меч
         this.goalSelector.addGoal(2, new GuardianRangedAttackGoal(this));  // арбалет
         this.goalSelector.addGoal(3, new GuardianEatBreadGoal(this));      // еда
+        this.goalSelector.addGoal(4, new CampRestGoal(this, true));        // вечерний отдых
         this.goalSelector.addGoal(4, new GuardPostGoal(this));             // пост
         this.goalSelector.addGoal(4, new CampRestrictedRandomStrollGoal(this, 1.0D));     // покой
 

@@ -55,6 +55,11 @@ public class GuardianMeleeAttackGoal extends MeleeAttackGoal {
         if (this.guardian.isPanicking()) {
             return false;
         }
+        // Дежурный на вышке не сходит с настила за мечом: он ведёт огонь
+        // с поста, даже если враг подошёл вплотную.
+        if (this.guardian.isOnTowerDuty()) {
+            return false;
+        }
         LivingEntity target = this.guardian.getTarget();
         if (target == null || !target.isAlive()) {
             return false;
@@ -69,7 +74,8 @@ public class GuardianMeleeAttackGoal extends MeleeAttackGoal {
 
     @Override
     public boolean canContinueToUse() {
-        if (!this.guardian.isAlive() || this.guardian.isPanicking()) {
+        if (!this.guardian.isAlive() || this.guardian.isPanicking()
+                || this.guardian.isOnTowerDuty()) {
             return false;
         }
         LivingEntity target = this.guardian.getTarget();

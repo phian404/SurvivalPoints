@@ -329,6 +329,7 @@ public final class CampManager {
      */
     public static void tickCamps(ServerLevel level) {
         boolean night = level.isNight();
+        CampSchedule schedule = CampSchedule.of(level);
         int radius = night ? CampTuning.CAMP_ALERT_RADIUS_NIGHT : CampTuning.CAMP_ALERT_RADIUS_DAY;
 
         CampSavedData data = data(level);
@@ -344,7 +345,7 @@ public final class CampManager {
             }
             record.setStaffCheckTimer(record.getStaffCheckTimer() + CampTuning.CAMP_TICK_INTERVAL);
             record.setRadioCallTimer(record.getRadioCallTimer() + CampTuning.CAMP_TICK_INTERVAL);
-            updateGate(level, record, night);
+            updateGate(level, record, schedule);
             farmManager(record).refresh(level, record, level.getGameTime());
         }
 
@@ -410,15 +411,18 @@ public static void clearRuntimeState() {
 
 
     /**
-     * Ворота: ночью закрыты, днём открыты.
+     * Ворота: с 18:00 (фаза EVENING) закрыты, открываются при переходе в DAY.
      *
      * <p>Створка одна, в центре проёма. {@code setOpen} переключает обе
      * половины {@code DoorBlock} (их синхронизирует
      * {@code DoorBlock.updateShape}) и сам пропускает состояние, которое уже
      * установлено, — лишних {@code setBlock} не будет.
+     *
+     * <p>Расписание важнее «ночи»: так створки не закрываются позже, чем
+     * темнеет, и открываются ровно утром, а не по {@code isNight()}.
      */
-    private static void updateGate(ServerLevel level, CampRecord record, boolean night) {
-        boolean open = !night && !record.isClosed();
+    private static void updateGate(ServerLevel level, CampRecord record, CampSchedule schedule) {
+        boolean open = schedule == CampSchedule.DAY && !record.isClosed();
         setGateOpen(level, record.getGatePos(), open);
     }
 
