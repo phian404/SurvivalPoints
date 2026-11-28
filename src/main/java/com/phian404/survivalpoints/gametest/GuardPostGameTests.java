@@ -6,6 +6,7 @@ import com.phian404.survivalpoints.camp.CampSavedData;
 import com.phian404.survivalpoints.camp.CampSchedule;
 import com.phian404.survivalpoints.entity.BaseGuardianEntity;
 import com.phian404.survivalpoints.entity.ai.GuardPostGoal;
+import com.phian404.survivalpoints.entity.ai.GuardianMeleeAttackGoal;
 import com.phian404.survivalpoints.entity.ai.GuardianRangedAttackGoal;
 import com.phian404.survivalpoints.entity.ai.GuardianRetreatGoal;
 import net.minecraft.core.BlockPos;
@@ -329,7 +330,22 @@ public class GuardPostGameTests {
 
             pollUntil(helper, 300, "страж на вышке ведёт бой, не покидая пост", () -> {
                 level.setDayTime(1000L);
-                helper.succeed();
+                // Враг вплотную: дежурный обязан остаться с арбалетом.
+                Mob close = (Mob) EntityType.ZOMBIE.create(level);
+                if (close == null) {
+                    throw new IllegalStateException("ближний зомби не создан");
+                }
+                close.setNoAi(true);
+                BlockPos closePos = helper.absolutePos(new BlockPos(1, 1, 2));
+                close.moveTo(closePos.getX() + 0.5D, closePos.getY(), closePos.getZ() + 0.5D);
+                level.addFreshEntity(close);
+                pollUntil(helper, 80, "враг вплотную не включает меч на вышке", helper::succeed, () -> {
+                    if (isRunning(guard, GuardianMeleeAttackGoal.class)) {
+                        throw new IllegalStateException("на вышке страж взялся за меч: "
+                                + describe(postGoal(guard), guard));
+                    }
+                    requireInCell(guard, postPos, "на посту");
+                });
             }, () -> {
                 GuardPostGoal any = anyPostGoal(guard);
                 if (guard.getTarget() != zombie) {

@@ -1,5 +1,6 @@
 package com.phian404.survivalpoints.gametest;
 
+import com.phian404.survivalpoints.camp.CampManager;
 import com.phian404.survivalpoints.camp.CampPoi;
 import com.phian404.survivalpoints.camp.CampPost;
 import com.phian404.survivalpoints.camp.CampRecord;
@@ -9,6 +10,7 @@ import com.phian404.survivalpoints.camp.CampStructurePlacer;
 import com.phian404.survivalpoints.entity.BaseGuardianEntity;
 import com.phian404.survivalpoints.entity.BaseSurvivorNpcEntity;
 import com.phian404.survivalpoints.entity.ai.CampRestGoal;
+import com.phian404.survivalpoints.entity.ai.CampRestrictedRandomStrollGoal;
 import com.phian404.survivalpoints.entity.ai.FarmerStandWorkGoal;
 import com.phian404.survivalpoints.entity.ai.GuardPostGoal;
 import com.phian404.survivalpoints.entity.role.SurvivorProfession;
@@ -19,11 +21,15 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Pose;
+import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.ai.goal.WrappedGoal;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CropBlock;
+import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
 
@@ -120,9 +126,66 @@ public class CampScheduleGameTests {
                         throw new IllegalStateException("вечером страж остался на посту: "
                                 + describeGuard(guard));
                     }
+                    if (!isRunning(guard, CampRestGoal.class)) {
+                        throw new IllegalStateException("вечером страж не отдыхает: "
+                                + describeGuard(guard));
+                    }
+                    if (isRunning(guard, CampRestrictedRandomStrollGoal.class)) {
+                        throw new IllegalStateException("вечером страж пошёл гулять: "
+                                + describeGuard(guard));
+                    }
                 });
             }, () -> requireInCell(guard, towerPos, "ночью"));
         }, () -> requireInCell(guard, gatePos, "днём"));
+    }
+
+    /**
+     * Ворота живут по расписанию, а не по {@code isNight()}: закрываются уже
+     * в 18:00 и открываются ровно при переходе в DAY.
+     */
+    @GameTest(template = "empty3x3x3", timeoutTicks = 300, batch = "campScheduleGate")
+    public static void gate_closes_from_evening_and_opens_by_day(GameTestHelper helper) {
+        platform(helper, 4);
+        ServerLevel level = helper.getLevel();
+        BlockPos center = helper.absolutePos(new BlockPos(2, 1, 2));
+        BlockPos gatePos = helper.absolutePos(new BlockPos(2, 1, 0));
+
+        level.setBlock(gatePos, Blocks.OAK_DOOR.defaultBlockState(), 3);
+        level.setBlock(gatePos.above(), Blocks.OAK_DOOR.defaultBlockState()
+                .setValue(DoorBlock.HALF, DoubleBlockHalf.UPPER), 3);
+
+        CampRecord camp = new CampRecord("gametest_gate", center, 8, null);
+        camp.setGatePos(gatePos);
+        CampSavedData.get(level).addCamp(camp);
+
+        expectGate(level, gatePos, 11999L, true, "17:59 — ещё день");
+        expectGate(level, gatePos, 12000L, false, "18:00 — вечер, ворота закрыты");
+        expectGate(level, gatePos, 12999L, false, "19:59 — ещё вечер");
+        expectGate(level, gatePos, 13000L, false, "20:00 — ночь");
+        expectGate(level, gatePos, 23999L, false, "23:59 — ночь");
+        expectGate(level, gatePos, 0L, true, "06:00 — утро, ворота открыты");
+        helper.succeed();
+    }
+
+    private static void expectGate(ServerLevel level, BlockPos pos, long time,
+                                   boolean open, String what) {
+        level.setDayTime(time);
+        CampManager.tickCamps(level);
+        BlockState state = level.getBlockState(pos);
+        if (!(state.getBlock() instanceof DoorBlock)) {
+            throw new IllegalStateException(what + ": в точке ворот не дверь");
+        }
+        boolean actual = state.getValue(DoorBlock.OPEN);
+        if (actual != open) {
+            throw new IllegalStateException(what + ": ворота "
+                    + (actual ? "открыты" : "закрыты") + ", а должны быть "
+                    + (open ? "открыты" : "закрыты"));
+        }
+    }
+
+    private static boolean isRunning(BaseGuardianEntity guard, Class<? extends Goal> goalType) {
+        return guard.goalSelector.getAvailableGoals().stream()
+                .anyMatch(wrapped -> wrapped.isRunning() && goalType.isInstance(wrapped.getGoal()));
     }
 
     @GameTest(template = "empty3x3x3", timeoutTicks = 900, batch = "campScheduleFarm")

@@ -3,7 +3,7 @@ package com.phian404.survivalpoints.entity.ai;
 import com.phian404.survivalpoints.camp.CampManager;
 import com.phian404.survivalpoints.camp.CampRecord;
 import com.phian404.survivalpoints.camp.CampSchedule;
-import com.phian404.survivalpoints.entity.BaseSurvivorNpcEntity;
+import com.phian404.survivalpoints.entity.BaseSurvivorEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Pose;
@@ -39,7 +39,10 @@ public class CampRestGoal extends Goal {
     /** Радиус разброса мест отдыха вокруг центра лагеря (блоки). */
     private static final int SPREAD = 2;
 
-    private final BaseSurvivorNpcEntity npc;
+    private final BaseSurvivorEntity npc;
+
+    /** Только вечер: страж вечером отдыхает, но ночью стоит на посту. */
+    private final boolean eveningOnly;
 
     private CampSchedule phase;
     private BlockPos spot;
@@ -47,8 +50,13 @@ public class CampRestGoal extends Goal {
     private int repathTicks;
     private int walkingTicks;
 
-    public CampRestGoal(BaseSurvivorNpcEntity npc) {
+    public CampRestGoal(BaseSurvivorEntity npc) {
+        this(npc, false);
+    }
+
+    public CampRestGoal(BaseSurvivorEntity npc, boolean eveningOnly) {
         this.npc = npc;
+        this.eveningOnly = eveningOnly;
         this.setFlags(EnumSet.of(Goal.Flag.MOVE, Goal.Flag.LOOK));
     }
 
@@ -59,6 +67,9 @@ public class CampRestGoal extends Goal {
         }
         CampSchedule current = CampSchedule.of(level);
         if (current.isWorkTime()) {
+            return false;
+        }
+        if (this.eveningOnly && current != CampSchedule.EVENING) {
             return false;
         }
         if (this.npc.hurtTime > 0) {
@@ -139,7 +150,7 @@ public class CampRestGoal extends Goal {
 
     private void rest() {
         this.npc.getNavigation().stop();
-        if (this.phase == CampSchedule.NIGHT) {
+        if (this.phase == CampSchedule.NIGHT && !this.eveningOnly) {
             this.npc.setPose(Pose.SLEEPING);
             this.npc.setDeltaMovement(0.0D, 0.0D, 0.0D);
         } else if (this.npc.getPose() == Pose.SLEEPING) {
