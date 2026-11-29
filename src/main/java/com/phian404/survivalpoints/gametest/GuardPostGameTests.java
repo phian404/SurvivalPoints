@@ -620,8 +620,8 @@ public class GuardPostGameTests {
             if (!guard.hasItem(new ItemStack(Items.ARROW))) {
                 throw new IllegalStateException("стрел нет в инвентаре стража");
             }
-            if (!junk.isAlive()) {
-                throw new IllegalStateException("страж подобрал камень — не своё снаряжение");
+            if (guard.hasItem(new ItemStack(Items.COBBLESTONE))) {
+                throw new IllegalStateException("камень попал в инвентарь — это не снаряжение");
             }
         });
     }

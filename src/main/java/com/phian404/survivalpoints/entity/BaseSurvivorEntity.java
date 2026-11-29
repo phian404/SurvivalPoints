@@ -184,28 +184,28 @@ public abstract class BaseSurvivorEntity extends PathfinderMob {
     }
 
     /**
-     * Подбор с земли: ванильный {@code Mob.pickUpItem} пытается надеть предмет
-     * в руку, поэтому подменяем его переносом в собственный инвентарь.
+     * Подбирает лежащее рядом снаряжение в свой инвентарь.
+     *
+     * <p>Вызывается до {@code super.tick()}: ванильный подбор идёт внутри
+     * {@code aiStep} и пытается надеть предмет в руку, поэтому снаряжение надо
+     * забрать раньше него. Прочие предметы NPC не трогает.
      */
-    @Override
-    public boolean wantsToPickUp(ItemStack stack) {
-        return isSupply(stack);
-    }
-
-    @Override
-    public void pickUpItem(ItemEntity itemEntity) {
-        ItemStack stack = itemEntity.getItem();
-        if (!isSupply(stack)) {
-            return;
-        }
-        int taken = stack.getCount() - this.addItem(stack.copy()).getCount();
-        if (taken <= 0) {
-            return;
-        }
-        this.onItemPickup(itemEntity);
-        stack.shrink(taken);
-        if (stack.isEmpty()) {
-            itemEntity.discard();
+    private void pickUpNearbySupplies() {
+        for (ItemEntity drop : this.level().getEntitiesOfClass(ItemEntity.class,
+                this.getBoundingBox().inflate(1.0D, 0.0D, 1.0D))) {
+            if (drop.isRemoved() || drop.hasPickUpDelay() || !isSupply(drop.getItem())) {
+                continue;
+            }
+            ItemStack stack = drop.getItem();
+            int taken = stack.getCount() - this.addItem(stack.copy()).getCount();
+            if (taken <= 0) {
+                continue;
+            }
+            this.onItemPickup(drop);
+            stack.shrink(taken);
+            if (stack.isEmpty()) {
+                drop.discard();
+            }
         }
     }
 
@@ -328,6 +328,9 @@ public abstract class BaseSurvivorEntity extends PathfinderMob {
 
     @Override
     public void tick() {
+        if (!this.level().isClientSide) {
+            this.pickUpNearbySupplies();
+        }
         super.tick();
         if (this.level().isClientSide) {
             this.weaponRaiseO = this.weaponRaise;
