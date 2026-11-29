@@ -442,6 +442,18 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
     private final Map<UUID, Integer> unreachableTargets = new HashMap<>();
 
     /**
+     * Кто ударил стража и до какого тика остаётся для него врагом.
+     *
+     * <p>Цель из события удара сбрасывается через
+     * {@link GuardianTuning#NO_LINE_OF_SIGHT_TICKS} без обзора, а поиск цели
+     * берёт только монстров. Без этой памяти страж, потеряв убежавшего игрока,
+     * больше никогда его не замечал, даже когда тот возвращался вплотную.
+     */
+    @Nullable
+    private LivingEntity provokedBy;
+    private int provokedUntil = 0;
+
+    /**
      * Сколько тиков осталось «пульсу» еды.
      *
      * <p>Флаг {@code eating} верен, только пока активен гол еды. Гол каждый
@@ -1072,6 +1084,9 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
                 this.markTargetUnreachable(target);
                 GuardianTrace.event(this, "цель недостижима ("
                         + this.noLineOfSightTicks + " тиков без обзора) — сбрасываю");
+            } else if (target.isAlive()) {
+                GuardianTrace.event(this, "цель ушла далеко ("
+                        + (int) Math.sqrt(this.distanceToSqr(target)) + " бл.) — сбрасываю");
             }
             this.setTarget(null);
             this.clearRally();
@@ -1173,6 +1188,35 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
     /** Сколько монстров сейчас в памяти недостижимых (для диагностики). */
     public int getUnreachableTargetCount() {
         return this.unreachableTargets.size();
+    }
+
+    /**
+     * Запомнить того, кто ударил стража.
+     *
+     * <p>Цель из удара живёт дольше обычной: если игрок убежал и обзор
+     * пропал, страж всё равно должен снова взять его в цель, когда увидит,
+     * а не забыть навсегда.
+     */
+    public void noteProvoker(@Nullable LivingEntity attacker) {
+        if (attacker == null || attacker == this || !attacker.isAlive()
+                || attacker instanceof BaseGuardianEntity) {
+            return;
+        }
+        this.provokedBy = attacker;
+        this.provokedUntil = this.tickCount + GuardianTuning.PROVOKED_TARGET_TICKS;
+    }
+
+    /** Тот, кто ударил стража и ещё не забыт, иначе {@code null}. */
+    @Nullable
+    public LivingEntity getProvokedBy() {
+        if (this.provokedBy == null) {
+            return null;
+        }
+        if (!this.provokedBy.isAlive() || this.tickCount > this.provokedUntil) {
+            this.provokedBy = null;
+            return null;
+        }
+        return this.provokedBy;
     }
 
     /**

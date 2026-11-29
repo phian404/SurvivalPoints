@@ -63,7 +63,14 @@ public class GuardianRangedAttackGoal extends Goal {
 
     @Override
     public boolean canContinueToUse() {
-        return this.target != null && this.target.isAlive()
+        // Гол обязан сверяться с целью сущности, а не только со своей ссылкой.
+        // BaseGuardianEntity сбрасывает цель, когда та ушла из виду или слишком
+        // далеко (validateTarget). Раньше гол этого не замечал: оставался
+        // запущенным со старой целью, каждый тик держал рубеж и обнулял
+        // маршрут. Страж замирал, оружие не поднималось (getTarget() уже null),
+        // и выстрелов не было ни по старой цели, ни по новой.
+        return this.target != null && this.target == this.guardian.getTarget()
+                && this.target.isAlive()
                 && this.guardian.isAlive()
                 && (this.guardian.isPanicking() || !this.guardian.isMeleeActive());
     }
@@ -79,6 +86,10 @@ public class GuardianRangedAttackGoal extends Goal {
 
     @Override
     public void stop() {
+        if (this.target != null && this.guardian.isAlive()
+                && this.guardian.getTarget() != this.target) {
+            GuardianTrace.event(this.guardian, "цель потеряна — выхожу из боя");
+        }
         this.guardian.getNavigation().stop();
         this.guardian.standStill();
     }
@@ -99,7 +110,7 @@ public class GuardianRangedAttackGoal extends Goal {
 
     @Override
     public void tick() {
-        if (this.target == null) {
+        if (this.target == null || this.target != this.guardian.getTarget()) {
             return;
         }
 
