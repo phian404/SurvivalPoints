@@ -10,6 +10,7 @@ import com.tacz.guns.api.entity.IGunOperator;
 import com.tacz.guns.client.sound.SoundPlayManager;
 import com.tacz.guns.config.common.GunConfig;
 import com.tacz.guns.resource.pojo.data.gun.Bolt;
+import com.tacz.guns.sound.SoundManager;
 import net.minecraft.client.Minecraft;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
