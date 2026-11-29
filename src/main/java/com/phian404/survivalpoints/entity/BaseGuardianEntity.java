@@ -1293,6 +1293,10 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         if (!this.isWeaponRaised() || this.gunShotDelay > 0) {
             return;
         }
+        if (this.tickCount % 20 == 0) {
+            GuardianTrace.event(this, "gun: " + NpcGuns.lastResult(this)
+                    + " | " + NpcGuns.describe(this));
+        }
         NpcGuns.FireOutcome outcome = NpcGuns.fire(this, target);
         switch (outcome) {
             case FIRED -> this.gunShotDelay = 2;
