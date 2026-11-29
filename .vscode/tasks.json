@@ -7,7 +7,10 @@
       "command": "${workspaceFolder}\\gradlew.bat",
       "args": ["prepareRunClientCompile"],
       "options": {
-        "cwd": "${workspaceFolder}"
+        "cwd": "${workspaceFolder}",
+        "env": {
+          "JAVA_HOME": "C:\\Program Files\\Eclipse Adoptium\\jdk-17.0.6.10-hotspot"
+        }
       },
       "problemMatcher": []
     },
@@ -17,7 +20,10 @@
       "command": "${workspaceFolder}\\gradlew.bat",
       "args": ["prepareRunDataCompile"],
       "options": {
-        "cwd": "${workspaceFolder}"
+        "cwd": "${workspaceFolder}",
+        "env": {
+          "JAVA_HOME": "C:\\Program Files\\Eclipse Adoptium\\jdk-17.0.6.10-hotspot"
+        }
       },
       "problemMatcher": []
     },
@@ -27,7 +33,10 @@
       "command": "${workspaceFolder}\\gradlew.bat",
       "args": ["prepareRunGameTestServerCompile"],
       "options": {
-        "cwd": "${workspaceFolder}"
+        "cwd": "${workspaceFolder}",
+        "env": {
+          "JAVA_HOME": "C:\\Program Files\\Eclipse Adoptium\\jdk-17.0.6.10-hotspot"
+        }
       },
       "problemMatcher": []
     },
@@ -37,7 +46,10 @@
       "command": "${workspaceFolder}\\gradlew.bat",
       "args": ["prepareRunServerCompile"],
       "options": {
-        "cwd": "${workspaceFolder}"
+        "cwd": "${workspaceFolder}",
+        "env": {
+          "JAVA_HOME": "C:\\Program Files\\Eclipse Adoptium\\jdk-17.0.6.10-hotspot"
+        }
       },
       "problemMatcher": []
     },
@@ -47,7 +59,10 @@
       "command": "${workspaceFolder}\\gradlew.bat",
       "args": ["runClient"],
       "options": {
-        "cwd": "${workspaceFolder}"
+        "cwd": "${workspaceFolder}",
+        "env": {
+          "JAVA_HOME": "C:\\Program Files\\Eclipse Adoptium\\jdk-17.0.6.10-hotspot"
+        }
       },
       "group": "build",
       "problemMatcher": []

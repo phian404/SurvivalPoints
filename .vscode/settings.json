@@ -4,5 +4,11 @@
     "java.debug.settings.console": "internalConsole",
     "java.debug.settings.timeout": 300000,
     "java.debug.settings.shortenCommandLine": "argfile",
-    "java.debug.settings.onBuildFailureProceed": true
+    "java.debug.settings.onBuildFailureProceed": true,
+    "java.configuration.runtimes": [
+        {
+            "name": "JavaSE-17",
+            "path": "C:\\Program Files\\Eclipse Adoptium\\jdk-17.0.6.10-hotspot"
+        }
+    ]
 }
