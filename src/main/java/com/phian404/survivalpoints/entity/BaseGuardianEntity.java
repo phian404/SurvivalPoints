@@ -1243,12 +1243,23 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         boolean raised = false;
         if (gun || weapon.is(Items.CROSSBOW)) {
             LivingEntity target = this.getTarget();
-            if (this.isCombatGoalActive() && (!this.isMeleeActive() || this.isPanicking())
-                    && target != null && target.isAlive()) {
+            boolean combat = this.isCombatGoalActive();
+            boolean melee = this.isMeleeActive();
+            if (combat && (!melee || this.isPanicking()) && target != null && target.isAlive()) {
+                // У оружия TACZ окно шире: им достают и на подходе, и вплотную,
+                // когда страж пятится от крипера. Арбалет живёт по старым числам.
+                double max = gun ? GuardianTuning.GUN_FIRE_MAX_DISTANCE : GuardianTuning.FIRE_MAX_DISTANCE;
+                double min = gun ? GuardianTuning.GUN_FIRE_MIN_DISTANCE : GuardianTuning.FIRE_MIN_DISTANCE;
                 double distance = this.distanceTo(target);
-                boolean inWindow = distance <= GuardianTuning.FIRE_MAX_DISTANCE
-                        && distance >= GuardianTuning.FIRE_MIN_DISTANCE;
-                raised = inWindow && this.getSensing().hasLineOfSight(target);
+                boolean visible = this.getSensing().hasLineOfSight(target);
+                raised = distance <= max && distance >= min && visible;
+                if (gun && !raised && this.tickCount % 20 == 0) {
+                    GuardianTrace.event(this, "gun: не поднято dist=" + (Math.round(distance * 10) / 10.0D)
+                            + " окно=" + min + ".." + max + " видно=" + visible);
+                }
+            } else if (gun && target != null && this.tickCount % 20 == 0) {
+                GuardianTrace.event(this, "gun: не поднято бой=" + combat + " меч=" + melee
+                        + " паника=" + this.isPanicking());
             }
         }
         this.setWeaponRaised(raised);
