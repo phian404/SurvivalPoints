@@ -8,8 +8,10 @@ import com.tacz.guns.api.event.common.GunReloadEvent;
 import com.tacz.guns.api.item.IGun;
 import com.tacz.guns.api.entity.IGunOperator;
 import com.tacz.guns.client.sound.SoundPlayManager;
+import com.tacz.guns.config.common.GunConfig;
 import com.tacz.guns.resource.pojo.data.gun.Bolt;
 import net.minecraft.client.Minecraft;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.TickEvent;
@@ -90,8 +92,23 @@ public final class NpcReloadClientEvents {
                 })
                 .orElse(false);
 
-        // Используем тот же публичный путь, что и штатная перезарядка игрока TACZ.
-        TimelessAPI.getGunDisplay(gunStack).ifPresent(display ->
-                SoundPlayManager.playReloadSound(entity, display, noAmmo));
+        TimelessAPI.getGunDisplay(gunStack).ifPresent(display -> {
+            String selected = noAmmo ? SoundManager.RELOAD_EMPTY_SOUND : SoundManager.RELOAD_TACTICAL_SOUND;
+            String alternative = noAmmo ? SoundManager.RELOAD_TACTICAL_SOUND : SoundManager.RELOAD_EMPTY_SOUND;
+
+            // Основной путь совпадает со штатной перезарядкой игрока TACZ.
+            if (display.getSounds(selected) != null) {
+                SoundPlayManager.playReloadSound(entity, display, noAmmo);
+            } else if (display.getSounds(alternative) != null) {
+                // Некоторые gunpack задают только один из двух вариантов.
+                SoundPlayManager.playClientSound(entity, display.getSounds(alternative),
+                        1.0F, 1.0F, GunConfig.DEFAULT_GUN_OTHER_SOUND_DISTANCE.get());
+            } else {
+                // Не оставляем NPC полностью без звука, если в gunpack reload_* не заданы.
+                SoundPlayManager.playClientSound(entity,
+                        new ResourceLocation("minecraft", "item.crossbow.loading_middle"),
+                        0.85F, 1.0F, GunConfig.DEFAULT_GUN_OTHER_SOUND_DISTANCE.get());
+            }
+        });
     }
 }
