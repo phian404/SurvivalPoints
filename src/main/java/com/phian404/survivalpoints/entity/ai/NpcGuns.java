@@ -2,6 +2,8 @@ package com.phian404.survivalpoints.entity.ai;
 
 import com.tacz.guns.api.entity.IGunOperator;
 import com.tacz.guns.api.entity.ShootResult;
+import com.tacz.guns.api.item.IAmmo;
+import com.tacz.guns.api.item.IAmmoBox;
 import com.tacz.guns.api.item.IGun;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
@@ -35,6 +37,18 @@ public final class NpcGuns {
         }
         try {
             return stack.getItem() instanceof IGun;
+        } catch (LinkageError absentMod) {
+            return false;
+        }
+    }
+
+    /** Патроны TACZ (в том числе креативная коробка) ли это. */
+    public static boolean isAmmo(ItemStack stack) {
+        if (!isLoaded() || stack.isEmpty()) {
+            return false;
+        }
+        try {
+            return stack.getItem() instanceof IAmmo || stack.getItem() instanceof IAmmoBox;
         } catch (LinkageError absentMod) {
             return false;
         }

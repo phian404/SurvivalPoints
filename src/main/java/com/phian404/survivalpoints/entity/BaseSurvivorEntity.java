@@ -1,5 +1,6 @@
 package com.phian404.survivalpoints.entity;
 
+import com.phian404.survivalpoints.entity.ai.NpcGuns;
 import com.phian404.survivalpoints.entity.role.SurvivorGender;
 import com.phian404.survivalpoints.entity.role.SurvivorNames;
 import com.phian404.survivalpoints.entity.role.SurvivorProfession;
@@ -14,9 +15,15 @@ import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.util.Mth;
 import net.minecraft.core.Direction;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.PathfinderMob;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.minecraftforge.common.capabilities.Capability;
 import net.minecraftforge.common.capabilities.ForgeCapabilities;
@@ -155,6 +162,77 @@ public abstract class BaseSurvivorEntity extends PathfinderMob {
 
     protected BaseSurvivorEntity(EntityType<? extends PathfinderMob> type, Level level) {
         super(type, level);
+    }
+
+    // ==================== Снаряжение ====================
+
+    /**
+     * Снаряжение, которое NPC принимает в инвентарь: оружие и патроны TACZ,
+     * а из ванильного — арбалет, меч и стрелы.
+     *
+     * <p>Клик по NPC и подбор с земли идут через один фильтр, поэтому новая
+     * роль добавляет своё снаряжение в одном месте.
+     */
+    public static boolean isSupply(ItemStack stack) {
+        if (stack.isEmpty()) {
+            return false;
+        }
+        if (NpcGuns.isGun(stack) || NpcGuns.isAmmo(stack)) {
+            return true;
+        }
+        return stack.is(Items.CROSSBOW) || stack.is(Items.IRON_SWORD) || stack.is(Items.ARROW);
+    }
+
+    /**
+     * Подбор с земли: ванильный {@code Mob.pickUpItem} пытается надеть предмет
+     * в руку, поэтому подменяем его переносом в собственный инвентарь.
+     */
+    @Override
+    public boolean wantsToPickUp(ItemStack stack) {
+        return isSupply(stack);
+    }
+
+    @Override
+    public void pickUpItem(ItemEntity itemEntity) {
+        ItemStack stack = itemEntity.getItem();
+        if (!isSupply(stack)) {
+            return;
+        }
+        int taken = stack.getCount() - this.addItem(stack.copy()).getCount();
+        if (taken <= 0) {
+            return;
+        }
+        this.onItemPickup(itemEntity);
+        stack.shrink(taken);
+        if (stack.isEmpty()) {
+            itemEntity.discard();
+        }
+    }
+
+    /** Правый клик снаряжением по NPC: предмет уходит в его инвентарь. */
+    @Override
+    protected InteractionResult mobInteract(Player player, InteractionHand hand) {
+        if (hand != InteractionHand.MAIN_HAND) {
+            return InteractionResult.PASS;
+        }
+        ItemStack held = player.getMainHandItem();
+        if (!isSupply(held)) {
+            return super.mobInteract(player, hand);
+        }
+        if (this.level().isClientSide) {
+            return InteractionResult.SUCCESS;
+        }
+        ItemStack leftover = this.addItem(held.copy());
+        int taken = held.getCount() - leftover.getCount();
+        if (taken <= 0) {
+            // Инвентарь полон: предмет остаётся у игрока, клик считается обычным.
+            return InteractionResult.PASS;
+        }
+        if (!player.getAbilities().instabuild) {
+            held.shrink(taken);
+        }
+        this.playSound(SoundEvents.ITEM_PICKUP, 0.6F, 1.0F);
+        return InteractionResult.CONSUME;
     }
 
     @Override

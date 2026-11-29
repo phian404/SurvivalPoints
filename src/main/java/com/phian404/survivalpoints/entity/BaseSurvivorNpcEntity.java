@@ -80,7 +80,8 @@ public class BaseSurvivorNpcEntity extends BaseSurvivorEntity {
             return InteractionResult.PASS;
         }
         if (!RoleAssignmentService.isGuardianAssignmentItem(player.getMainHandItem())) {
-            return InteractionResult.PASS;
+            // Снаряжение (оружие, патроны) забирает общая логика NPC.
+            return super.mobInteract(player, hand);
         }
         if (this.level().isClientSide) {
             // Клиент не решает исход — сервер пришлёт актуальное состояние.
