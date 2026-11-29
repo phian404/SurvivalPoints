@@ -1224,6 +1224,7 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
             }
             this.getInventory().setStackInSlot(slot, current);
             this.setItemSlot(EquipmentSlot.MAINHAND, stored);
+            GuardianTrace.event(this, "оружие: TACZ из инвентаря, слот " + slot);
             return true;
         }
         return false;
@@ -1241,26 +1242,29 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         ItemStack weapon = this.getMainHandItem();
         boolean gun = NpcGuns.isGun(weapon);
         boolean raised = false;
-        if (gun || weapon.is(Items.CROSSBOW)) {
-            LivingEntity target = this.getTarget();
-            boolean combat = this.isCombatGoalActive();
-            boolean melee = this.isMeleeActive();
-            if (combat && (!melee || this.isPanicking()) && target != null && target.isAlive()) {
-                // У оружия TACZ окно шире: им достают и на подходе, и вплотную,
-                // когда страж пятится от крипера. Арбалет живёт по старым числам.
-                double max = gun ? GuardianTuning.GUN_FIRE_MAX_DISTANCE : GuardianTuning.FIRE_MAX_DISTANCE;
-                double min = gun ? GuardianTuning.GUN_FIRE_MIN_DISTANCE : GuardianTuning.FIRE_MIN_DISTANCE;
-                double distance = this.distanceTo(target);
-                boolean visible = this.getSensing().hasLineOfSight(target);
-                raised = distance <= max && distance >= min && visible;
-                if (gun && !raised && this.tickCount % 20 == 0) {
-                    GuardianTrace.event(this, "gun: не поднято dist=" + (Math.round(distance * 10) / 10.0D)
-                            + " окно=" + min + ".." + max + " видно=" + visible);
-                }
-            } else if (gun && target != null && this.tickCount % 20 == 0) {
-                GuardianTrace.event(this, "gun: не поднято бой=" + combat + " меч=" + melee
-                        + " паника=" + this.isPanicking());
+        boolean crossbow = weapon.is(Items.CROSSBOW);
+        LivingEntity target = this.getTarget();
+        boolean combat = this.isCombatGoalActive();
+        boolean melee = this.isMeleeActive();
+        if ((gun || crossbow) && combat && (!melee || this.isPanicking())
+                && target != null && target.isAlive()) {
+            // У оружия TACZ окно шире: им достают и на подходе, и вплотную,
+            // когда страж пятится от крипера. Арбалет живёт по старым числам.
+            double max = gun ? GuardianTuning.GUN_FIRE_MAX_DISTANCE : GuardianTuning.FIRE_MAX_DISTANCE;
+            double min = gun ? GuardianTuning.GUN_FIRE_MIN_DISTANCE : GuardianTuning.FIRE_MIN_DISTANCE;
+            double distance = this.distanceTo(target);
+            boolean visible = this.getSensing().hasLineOfSight(target);
+            raised = distance <= max && distance >= min && visible;
+            if (gun && !raised && this.tickCount % 20 == 0) {
+                GuardianTrace.event(this, "gun: не поднято dist=" + (Math.round(distance * 10) / 10.0D)
+                        + " окно=" + min + ".." + max + " видно=" + visible);
             }
+        } else if (target != null && target.isAlive() && this.tickCount % 20 == 0) {
+            // Сюда попадаем, когда стрелять нечем или сейчас не время: показываем,
+            // что реально в руке, — иначе «gun:» молчит и причину не видно.
+            GuardianTrace.event(this, "рука=" + weapon.getItem() + " gun=" + gun
+                    + " арбалет=" + crossbow + " бой=" + combat + " меч=" + melee
+                    + " паника=" + this.isPanicking());
         }
         this.setWeaponRaised(raised);
         if (gun && this.gunAiming != raised) {
