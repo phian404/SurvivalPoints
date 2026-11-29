@@ -337,7 +337,86 @@ public class ModEntityRenderers {
                 this.leftArm.zRot = 0.0F;
             }
 
-            // Анимацию удара мечом не трогаем: её рисует ванильная
+            // Процедурная перезарядка TACZ. Этот блок стоит ПОСЛЕ super.setupAnim(),
+            // поэтому накладывается поверх позы удержания/прицеливания, которую
+            // TACZ выставляет своим HumanoidModelMixin.
+            if (!currentEating && com.phian404.survivalpoints.entity.ai.NpcGuns.isGun(entity.getMainHandItem())) {
+                NpcReloadAnimation.Pose reloadPose = NpcReloadAnimation.getPose(
+                        entity, Minecraft.getInstance().getFrameTime());
+                float weight = reloadPose.weight();
+                if (weight > 0.001F) {
+                    float t = reloadPose.elapsedTicks();
+                    float lower = net.minecraft.util.Mth.clamp(t / 5.0F, 0.0F, 1.0F);
+                    lower = lower * lower * (3.0F - 2.0F * lower);
+
+                    // Правая рука удерживает оружие, но опускает его для перезарядки.
+                    float rightX = net.minecraft.util.Mth.lerp(lower, this.rightArm.xRot, -0.92F);
+                    float rightY = net.minecraft.util.Mth.lerp(lower, this.rightArm.yRot, -0.18F);
+
+                    float leftX;
+                    float leftY;
+                    float leftZ;
+                    if (t < 5.0F) {
+                        float p = smoothReloadStep(t, 0.0F, 5.0F);
+                        leftX = net.minecraft.util.Mth.lerp(p, this.leftArm.xRot, -1.02F);
+                        leftY = net.minecraft.util.Mth.lerp(p, this.leftArm.yRot, 0.92F);
+                        leftZ = net.minecraft.util.Mth.lerp(p, this.leftArm.zRot, -0.12F);
+                    } else if (t < 12.0F) {
+                        // Рука сходит с цевья и тянется к магазину.
+                        float p = smoothReloadStep(t, 5.0F, 12.0F);
+                        leftX = net.minecraft.util.Mth.lerp(p, -1.02F, -0.18F);
+                        leftY = net.minecraft.util.Mth.lerp(p, 0.92F, 1.08F);
+                        leftZ = net.minecraft.util.Mth.lerp(p, -0.12F, -0.30F);
+                    } else if (t < 18.0F) {
+                        // Извлечение магазина.
+                        float p = smoothReloadStep(t, 12.0F, 18.0F);
+                        leftX = net.minecraft.util.Mth.lerp(p, -0.18F, -0.72F);
+                        leftY = net.minecraft.util.Mth.lerp(p, 1.08F, 0.98F);
+                        leftZ = net.minecraft.util.Mth.lerp(p, -0.30F, -0.18F);
+                    } else if (t < 25.0F) {
+                        // Вставка нового магазина.
+                        float p = smoothReloadStep(t, 18.0F, 25.0F);
+                        leftX = net.minecraft.util.Mth.lerp(p, -0.72F, -0.92F);
+                        leftY = net.minecraft.util.Mth.lerp(p, 0.98F, 0.72F);
+                        leftZ = net.minecraft.util.Mth.lerp(p, -0.18F, 0.12F);
+                    } else if (t < 31.0F) {
+                        // Движение к затвору / рукояти взведения.
+                        float p = smoothReloadStep(t, 25.0F, 31.0F);
+                        leftX = net.minecraft.util.Mth.lerp(p, -0.92F, -1.18F);
+                        leftY = net.minecraft.util.Mth.lerp(p, 0.72F, 0.40F);
+                        leftZ = net.minecraft.util.Mth.lerp(p, 0.12F, 0.22F);
+                    } else if (t < 39.0F) {
+                        // Возврат руки на цевьё.
+                        float p = smoothReloadStep(t, 31.0F, 39.0F);
+                        leftX = net.minecraft.util.Mth.lerp(p, -1.18F, -1.40F);
+                        leftY = net.minecraft.util.Mth.lerp(p, 0.40F, 0.80F);
+                        leftZ = net.minecraft.util.Mth.lerp(p, 0.22F, 0.0F);
+                    } else {
+                        // Если конкретное оружие перезаряжается дольше, NPC
+                        // удерживает оружие в опущенной готовой стойке до события TACZ.
+                        leftX = -1.40F;
+                        leftY = 0.80F;
+                        leftZ = 0.0F;
+                    }
+
+                    if (t >= 8.0F && t <= 25.0F) {
+                        leftX += net.minecraft.util.Mth.sin(t * 0.65F) * 0.035F;
+                    }
+
+                    this.rightArm.xRot = net.minecraft.util.Mth.lerp(weight, this.rightArm.xRot, rightX);
+                    this.rightArm.yRot = net.minecraft.util.Mth.lerp(weight, this.rightArm.yRot, rightY);
+                    this.leftArm.xRot = net.minecraft.util.Mth.lerp(weight, this.leftArm.xRot, leftX);
+                    this.leftArm.yRot = net.minecraft.util.Mth.lerp(weight, this.leftArm.yRot, leftY);
+                    this.leftArm.zRot = net.minecraft.util.Mth.lerp(weight, this.leftArm.zRot, leftZ);
+                }
+            }
+
+            private static float smoothReloadStep(float value, float start, float end) {
+            float p = net.minecraft.util.Mth.clamp((value - start) / (end - start), 0.0F, 1.0F);
+            return p * p * (3.0F - 2.0F * p);
+        }
+
+        // Анимацию удара мечом не трогаем: её рисует ванильная
             // HumanoidModel (setupAttackAnimation по LivingEntity.swingAnimation).
         }
     }
