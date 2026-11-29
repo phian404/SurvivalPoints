@@ -6,6 +6,7 @@ import com.tacz.guns.api.entity.ShootResult;
 import com.tacz.guns.api.item.IAmmo;
 import com.tacz.guns.api.item.IAmmoBox;
 import com.tacz.guns.api.item.IGun;
+import com.tacz.guns.entity.shooter.ShooterDataHolder;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
@@ -174,11 +175,24 @@ public final class NpcGuns {
     }
 
     /**
+     * Знает ли TACZ, какое оружие в руке.
+     *
+     * <p>Это состояние заполняет только {@code draw()}. Пока оно пустое,
+     * {@code shoot()} отвечает {@code UNKNOWN_FAIL}, не доходя до своего
+     * тела, — то есть {@code NOT_DRAW} оттуда не приходит и сам себя такой
+     * тупик не лечит.
+     */
+    private static boolean needsDraw(IGunOperator operator) {
+        ShooterDataHolder data = operator.getDataHolder();
+        return data.currentGunItem == null || data.currentGunId == null || data.gunScriptFailed;
+    }
+
+    /**
      * Стреляет из оружия в руке по направлению на цель.
      *
      * <p>Углы считаем сами: TACZ ждёт направление выстрела, а не «в цель».
-     * Первый выстрел после смены оружия мод может отклонить как {@code NOT_DRAW} —
-     * тогда просим мод «достать» оружие и повторяем на следующем тике.
+     * Перед первым выстрелом просим мод показать оружие ({@code draw()}):
+     * без этого он не знает, из чего стреляют.
      */
     public static FireOutcome fire(LivingEntity shooter, LivingEntity target) {
         if (!isLoaded()) {
@@ -191,6 +205,10 @@ public final class NpcGuns {
         float pitch = (float) (-(Mth.atan2(dy, Math.sqrt(dx * dx + dz * dz)) * (180.0D / Math.PI)));
         try {
             IGunOperator operator = IGunOperator.fromLivingEntity(shooter);
+            if (isGun(shooter.getMainHandItem()) && needsDraw(operator)) {
+                operator.draw(shooter::getMainHandItem);
+                return FireOutcome.WAIT;
+            }
             ShootResult result = operator.shoot(() -> pitch, () -> yaw);
             LAST_RESULT.put(shooter, result);
             return switch (result) {
