@@ -49,6 +49,10 @@ public class GuardianEatBreadGoal extends Goal {
     public void start() {
         this.guardian.setEating(true);
         this.guardian.getNavigation().stop();
+        // Оружие TACZ прячем в инвентарь: хлеб затирает руку, и без этого
+        // ствол исчезал, а после еды в руке оказывался арбалет, оставшийся
+        // в инвентаре от первой смены оружия.
+        this.guardian.stowGunForEating();
         this.guardian.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.BREAD));
         this.duration = GuardianTuning.EAT_BREAD_TICKS_MIN
                 + this.random.nextInt(GuardianTuning.EAT_BREAD_TICKS_MAX - GuardianTuning.EAT_BREAD_TICKS_MIN + 1);
@@ -113,6 +117,12 @@ public class GuardianEatBreadGoal extends Goal {
     @Override
     public void stop() {
         this.guardian.setEating(false);
+        // Хлеб — виртуальный предмет: убираем его из руки, иначе
+        // syncEquipmentToState() увидит не-оружие и оставит хлеб в слоте
+        // инвентаря, куда вернулось оружие.
+        if (this.guardian.getMainHandItem().is(Items.BREAD)) {
+            this.guardian.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+        }
         // Возвращаем правильное оружие (меч или арбалет) по текущему состоянию ИИ.
         this.guardian.syncEquipmentToState();
 

@@ -1278,6 +1278,26 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
     }
 
     /**
+     * Убирает оружие TACZ из руки на время еды.
+     *
+     * <p>Хлеб кладётся в руку поверх стека, а NPC, в отличие от игрока, старое
+     * оружие не сохраняет — оно просто исчезало, и после еды в руке оказывался
+     * новый арбалет. Поэтому оружие переезжает в инвентарь и возвращается
+     * оттуда через {@link #equipGunFromInventory(ItemStack)}.
+     */
+    public void stowGunForEating() {
+        ItemStack held = this.getMainHandItem();
+        if (!NpcGuns.isGun(held)) {
+            return;
+        }
+        ItemStack leftover = this.getInventory().insertItem(0, held, false);
+        if (!leftover.isEmpty()) {
+            this.spawnAtLocation(leftover);
+        }
+        GuardianTrace.event(this, "оружие: убрано на время еды");
+    }
+
+    /**
      * Поза «оружие поднято» — визуальное состояние, не боевое.
      *
      * <p>Страж поднимает оружие к плечу, когда цель видна и попадает в окно
