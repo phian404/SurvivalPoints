@@ -170,8 +170,9 @@ public abstract class BaseSurvivorEntity extends PathfinderMob {
      * Снаряжение, которое NPC принимает в инвентарь: оружие и патроны TACZ,
      * а из ванильного — арбалет, меч и стрелы.
      *
-     * <p>Клик по NPC и подбор с земли идут через один фильтр, поэтому новая
-     * роль добавляет своё снаряжение в одном месте.
+     * <p>Через этот фильтр идут и подбор с земли, и приём кликом (кроме оружия
+     * TACZ: его клик не отдаёт, см. {@link #mobInteract}), поэтому новая роль
+     * добавляет своё снаряжение в одном месте.
      */
     public static boolean isSupply(ItemStack stack) {
         if (stack.isEmpty()) {
@@ -209,14 +210,21 @@ public abstract class BaseSurvivorEntity extends PathfinderMob {
         }
     }
 
-    /** Правый клик снаряжением по NPC: предмет уходит в его инвентарь. */
+    /**
+     * Правый клик снаряжением по NPC: предмет уходит в его инвентарь.
+     *
+     * <p>Оружие TACZ кликом не принимаем: у игрока с ним правая кнопка занята
+     * прицеливанием, и отдать оружие было невозможно. Страж подбирает его
+     * с земли сканом {@link #pickUpNearbySupplies()} — фильтр {@link #isSupply}
+     * для подбора остался прежним.
+     */
     @Override
     protected InteractionResult mobInteract(Player player, InteractionHand hand) {
         if (hand != InteractionHand.MAIN_HAND) {
             return InteractionResult.PASS;
         }
         ItemStack held = player.getMainHandItem();
-        if (!isSupply(held)) {
+        if (!isSupply(held) || NpcGuns.isGun(held)) {
             return super.mobInteract(player, hand);
         }
         if (this.level().isClientSide) {

@@ -38,10 +38,13 @@ public class CustomWeaponLayer<T extends LivingEntity, M extends HumanoidModel<T
 
             boolean isSword = itemstack.getItem() instanceof SwordItem;
             if (NpcGuns.isGun(itemstack)) {
-                // ОРУЖИЕ TACZ: мод сам ставит свою модель в контексте третьего
-                // лица, поэтому повороты арбалета ему только вредят — ствол
-                // уходил бы в землю. Оставляем смещение к кисти, без наклонов.
-                poseStack.translate(-0.1D, 0.55D, -0.10D);
+                // ОРУЖИЕ TACZ: модели мода рассчитаны на ванильную цепочку
+                // ItemInHandLayer — доворот кисти (X -90°, Y 180°) и смещение
+                // в ладонь. Без неё ствол стоит вертикально перед лицом.
+                poseStack.translate(1.0D / 16.0D, 0.125D, 0.0D);
+                poseStack.mulPose(new Quaternionf().rotationX((float) Math.toRadians(-90)));
+                poseStack.mulPose(new Quaternionf().rotationY((float) Math.toRadians(180)));
+                poseStack.translate(1.0D / 16.0D, 0.125D, -0.625D);
             } else if (isSword) {
                 // МЕЧ: Смещаем вниз к кисти (увеличиваем Y) и центрируем
                 poseStack.translate(-0.05D, 0.4D, -0.10D); // <-- ИЗМЕНЕНО ЗДЕСЬ

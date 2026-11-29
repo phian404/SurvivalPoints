@@ -108,7 +108,13 @@ public final class NpcGuns {
                     operator.draw(shooter::getMainHandItem);
                     yield FireOutcome.WAIT;
                 }
-                case IS_RELOADING, IS_DRAWING, IS_BOLTING, IS_SPRINTING, IS_MELEE,
+                case NEED_BOLT -> {
+                    // Ручной затвор: мод ждёт от стрелка досылания патрона.
+                    // Без bolt() такая винтовка не выстрелит никогда.
+                    operator.bolt();
+                    yield FireOutcome.WAIT;
+                }
+                case COOL_DOWN, IS_RELOADING, IS_DRAWING, IS_BOLTING, IS_SPRINTING, IS_MELEE,
                      OVERHEATED, FORGE_EVENT_CANCEL, NETWORK_FAIL -> FireOutcome.WAIT;
                 default -> FireOutcome.FAILED;
             };
