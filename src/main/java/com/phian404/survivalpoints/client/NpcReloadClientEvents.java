@@ -77,6 +77,14 @@ public final class NpcReloadClientEvents {
                         .getSynReloadState().getStateType().isReloading());
     }
 
+    private static void playFallbackReloadSound(BaseGuardianEntity entity) {
+        // TACZ gunpack может не предоставлять reload_empty/reload_tactical
+        // либо клиентский ресурс конкретного звука может отсутствовать.
+        SoundPlayManager.playClientSound(entity,
+                new ResourceLocation("minecraft", "item.crossbow.loading_middle"),
+                0.85F, 1.0F, GunConfig.DEFAULT_GUN_OTHER_SOUND_DISTANCE.get());
+    }
+
     private static void playGunpackReloadSound(BaseGuardianEntity entity, ItemStack gunStack) {
         if (!(gunStack.getItem() instanceof IGun gun)) {
             return;
@@ -93,23 +101,21 @@ public final class NpcReloadClientEvents {
                 })
                 .orElse(false);
 
-        TimelessAPI.getGunDisplay(gunStack).ifPresent(display -> {
+        TimelessAPI.getGunDisplay(gunStack).ifPresentOrElse(display -> {
             String selected = noAmmo ? SoundManager.RELOAD_EMPTY_SOUND : SoundManager.RELOAD_TACTICAL_SOUND;
             String alternative = noAmmo ? SoundManager.RELOAD_TACTICAL_SOUND : SoundManager.RELOAD_EMPTY_SOUND;
+            int distance = GunConfig.DEFAULT_GUN_OTHER_SOUND_DISTANCE.get();
 
-            // Основной путь совпадает со штатной перезарядкой игрока TACZ.
-            if (display.getSounds(selected) != null) {
-                SoundPlayManager.playReloadSound(entity, display, noAmmo);
-            } else if (display.getSounds(alternative) != null) {
-                // Некоторые gunpack задают только один из двух вариантов.
-                SoundPlayManager.playClientSound(entity, display.getSounds(alternative),
-                        1.0F, 1.0F, GunConfig.DEFAULT_GUN_OTHER_SOUND_DISTANCE.get());
-            } else {
-                // Не оставляем NPC полностью без звука, если в gunpack reload_* не заданы.
-                SoundPlayManager.playClientSound(entity,
-                        new ResourceLocation("minecraft", "item.crossbow.loading_middle"),
-                        0.85F, 1.0F, GunConfig.DEFAULT_GUN_OTHER_SOUND_DISTANCE.get());
+            // Сначала пробуем подходящий звук оружия, затем второй вариант gunpack.
+            com.tacz.guns.client.sound.GunSoundInstance played =
+                    SoundPlayManager.playClientSound(entity, display.getSounds(selected), 1.0F, 1.0F, distance);
+            if (played == null) {
+                played = SoundPlayManager.playClientSound(
+                        entity, display.getSounds(alternative), 1.0F, 1.0F, distance);
             }
-        });
+            if (played == null) {
+                playFallbackReloadSound(entity);
+            }
+        }, () -> playFallbackReloadSound(entity));
     }
 }
