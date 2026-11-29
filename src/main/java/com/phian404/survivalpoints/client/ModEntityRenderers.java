@@ -21,6 +21,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.EntityRenderersEvent;
 import net.minecraftforge.client.event.ModelEvent;
+import net.minecraftforge.client.event.RegisterClientReloadListenersEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import org.joml.Quaternionf;
@@ -287,6 +288,18 @@ public class ModEntityRenderers {
         event.register(net.minecraft.client.resources.model.ModelResourceLocation.vanilla("crossbow_pulling_2", "inventory"));
     }
 
+    /**
+     * TaCZ stores third-person animation clips in gun-pack resource packs.
+     * Register our parser only when the optional client PlayerAnimator mod is present.
+     */
+    @SubscribeEvent
+    public static void registerReloadListeners(RegisterClientReloadListenersEvent event) {
+        if (net.minecraftforge.fml.ModList.get().isLoaded("tacz")
+                && net.minecraftforge.fml.ModList.get().isLoaded("playeranimator")) {
+            event.registerReloadListener(NpcReloadAnimationAssets.get());
+        }
+    }
+
     // GuardianModel class definition
     public static class GuardianModel extends SurvivorBodyModel<BaseGuardianEntity> {
 
@@ -337,10 +350,16 @@ public class ModEntityRenderers {
                 this.leftArm.zRot = 0.0F;
             }
 
-            // Процедурная перезарядка TACZ. Этот блок стоит ПОСЛЕ super.setupAnim(),
-            // поэтому накладывается поверх позы удержания/прицеливания, которую
-            // TACZ выставляет своим HumanoidModelMixin.
-            if (!currentEating && com.phian404.survivalpoints.entity.ai.NpcGuns.isGun(entity.getMainHandItem())) {
+            // Prefer the real gun-pack PlayerAnimator clip. It is applied after the
+            // vanilla/TaCZ pose has been calculated. The procedural pose remains a
+            // fallback when PlayerAnimator or this weapon's reload_upper clip is absent.
+            boolean playerAnimatorApplied = false;
+            if (!currentEating && net.minecraftforge.fml.ModList.get().isLoaded("playeranimator")) {
+                playerAnimatorApplied = NpcReloadPlayerAnimator.apply(
+                        entity, this, Minecraft.getInstance().getFrameTime());
+            }
+            if (!playerAnimatorApplied && !currentEating
+                    && com.phian404.survivalpoints.entity.ai.NpcGuns.isGun(entity.getMainHandItem())) {
                 NpcReloadAnimation.Pose reloadPose = NpcReloadAnimation.getPose(
                         entity, Minecraft.getInstance().getFrameTime());
                 float weight = reloadPose.weight();
