@@ -51,6 +51,11 @@ public class ModEntityRenderers {
      */
     @SubscribeEvent
     public static void onClientSetup(net.minecraftforge.fml.event.lifecycle.FMLClientSetupEvent event) {
+        // TACZ необязателен: клиентские обработчики его событий регистрируем только при наличии мода.
+        if (net.minecraftforge.fml.ModList.get().isLoaded("tacz")) {
+            event.enqueueWork(NpcReloadClientEvents::register);
+        }
+
         net.minecraft.client.renderer.ItemBlockRenderTypes.setRenderLayer(
                 com.phian404.survivalpoints.init.ModBlocks.CAMP_GATE.get(),
                 net.minecraft.client.renderer.RenderType.cutout());
