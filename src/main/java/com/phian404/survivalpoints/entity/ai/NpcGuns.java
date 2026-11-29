@@ -1,14 +1,21 @@
 package com.phian404.survivalpoints.entity.ai;
 
+import com.tacz.guns.api.TimelessAPI;
 import com.tacz.guns.api.entity.IGunOperator;
 import com.tacz.guns.api.entity.ShootResult;
 import com.tacz.guns.api.item.IAmmo;
 import com.tacz.guns.api.item.IAmmoBox;
 import com.tacz.guns.api.item.IGun;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
+import net.minecraftforge.common.capabilities.ForgeCapabilities;
 import net.minecraftforge.fml.ModList;
+import net.minecraftforge.items.IItemHandler;
+
+import java.util.Map;
+import java.util.WeakHashMap;
 
 /**
  * Мост к API оружия TACZ.
@@ -22,6 +29,9 @@ import net.minecraftforge.fml.ModList;
 public final class NpcGuns {
 
     private static final String MOD_ID = "tacz";
+
+    /** Последний ответ TACZ на попытку выстрела — только для трассировки. */
+    private static final Map<LivingEntity, ShootResult> LAST_RESULT = new WeakHashMap<>();
 
     private NpcGuns() {
     }
@@ -70,6 +80,87 @@ public final class NpcGuns {
         }
     }
 
+    /** Последний ответ TACZ: {@code null}, если выстрелов ещё не было. */
+    public static ShootResult lastResult(LivingEntity shooter) {
+        return LAST_RESULT.get(shooter);
+    }
+
+    /**
+     * Что видит TACZ в руке и в инвентаре стрелка.
+     *
+     * <p>Нужен, потому что и мод, и {@link #fire} молчат в самом частом
+     * тупике: магазин пуст, а перезарядка отклонена. Строка показывает
+     * требуемый калибр, состояние магазина и каждый патрон в инвентаре с
+     * вердиктом {@code IAmmo.isAmmoOfGun}.
+     */
+    public static String describe(LivingEntity shooter) {
+        if (!isLoaded()) {
+            return "TACZ не загружен";
+        }
+        ItemStack hand = shooter.getMainHandItem();
+        if (!isGun(hand)) {
+            return "в руке не ствол";
+        }
+        try {
+            IGun gun = (IGun) hand.getItem();
+            ResourceLocation gunId = gun.getGunId(hand);
+            ResourceLocation wanted = TimelessAPI.getCommonGunIndex(gunId)
+                    .map(index -> index.getGunData().getAmmoId())
+                    .orElse(null);
+            StringBuilder line = new StringBuilder();
+            line.append("ствол=").append(gunId)
+                    .append(" нужен=").append(wanted)
+                    .append(" магазин=").append(gun.getCurrentAmmoCount(hand))
+                    .append(" в_стволе=").append(gun.hasBulletInBarrel(hand))
+                    .append(" из_инвентаря=").append(gun.useInventoryAmmo(hand));
+            shooter.getCapability(ForgeCapabilities.ITEM_HANDLER, null)
+                    .ifPresent(handler -> appendAmmoSlots(line, gun, hand, handler));
+            return line.toString();
+        } catch (LinkageError absentMod) {
+            return "TACZ не отвечает";
+        }
+    }
+
+    private static void appendAmmoSlots(StringBuilder line, IGun gun, ItemStack hand, IItemHandler handler) {
+        line.append(" | слоты:");
+        boolean any = false;
+        for (int slot = 0; slot < handler.getSlots(); slot++) {
+            ItemStack stack = handler.getStackInSlot(slot);
+            if (!isAmmo(stack)) {
+                continue;
+            }
+            any = true;
+            line.append(" [").append(slot).append(']').append(stack.getCount())
+                    .append(' ').append(stack.getItem())
+                    .append(" x").append(ammoIdOf(stack))
+                    .append(matches(gun, hand, stack) ? " ПОДХОДИТ" : " не_тот_калибр");
+        }
+        if (!any) {
+            line.append(" нет патронов TACZ");
+        }
+    }
+
+    private static String ammoIdOf(ItemStack stack) {
+        if (stack.getItem() instanceof IAmmo ammo) {
+            return String.valueOf(ammo.getAmmoId(stack));
+        }
+        if (stack.getItem() instanceof IAmmoBox box) {
+            return String.valueOf(box.getAmmoId(stack));
+        }
+        return "?";
+    }
+
+    /** Тот же критерий, по которому TACZ решает, есть ли чем перезаряжать. */
+    private static boolean matches(IGun gun, ItemStack hand, ItemStack stack) {
+        if (stack.getItem() instanceof IAmmo ammo) {
+            return ammo.isAmmoOfGun(hand, stack);
+        }
+        if (stack.getItem() instanceof IAmmoBox box) {
+            return box.isAmmoBoxOfGun(hand, stack);
+        }
+        return false;
+    }
+
     /** Что делать после попытки выстрела; решает вызывающая сторона. */
     public enum FireOutcome {
         /** Выстрел состоялся. */
@@ -101,6 +192,7 @@ public final class NpcGuns {
         try {
             IGunOperator operator = IGunOperator.fromLivingEntity(shooter);
             ShootResult result = operator.shoot(() -> pitch, () -> yaw);
+            LAST_RESULT.put(shooter, result);
             return switch (result) {
                 case SUCCESS -> FireOutcome.FIRED;
                 case NO_AMMO -> FireOutcome.NEEDS_RELOAD;
