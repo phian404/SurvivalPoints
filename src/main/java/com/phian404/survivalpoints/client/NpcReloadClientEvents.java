@@ -8,9 +8,7 @@ import com.tacz.guns.api.event.common.GunReloadEvent;
 import com.tacz.guns.api.item.IGun;
 import com.tacz.guns.api.entity.IGunOperator;
 import com.tacz.guns.client.sound.SoundPlayManager;
-import com.tacz.guns.config.common.GunConfig;
 import com.tacz.guns.resource.pojo.data.gun.Bolt;
-import com.tacz.guns.sound.SoundManager;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.common.MinecraftForge;
@@ -81,25 +79,19 @@ public final class NpcReloadClientEvents {
             return;
         }
 
-        boolean emptyReload = TimelessAPI.getCommonGunIndex(gun.getGunId(gunStack))
+        boolean noAmmo = TimelessAPI.getCommonGunIndex(gun.getGunId(gunStack))
                 .map(index -> {
                     Bolt bolt = index.getGunData().getBolt();
-                    int ammoCount = gun.getCurrentAmmoCount(gunStack)
-                            + (gun.hasBulletInBarrel(gunStack) && bolt != Bolt.OPEN_BOLT ? 1 : 0);
-                    return ammoCount <= 0;
+                    // Повторяем классификацию TACZ: для open-bolt проверяется магазин,
+                    // для остальных систем — наличие патрона в патроннике.
+                    return bolt == Bolt.OPEN_BOLT
+                            ? gun.getCurrentAmmoCount(gunStack) <= 0
+                            : !gun.hasBulletInBarrel(gunStack);
                 })
                 .orElse(false);
 
-        TimelessAPI.getGunDisplay(gunStack).ifPresent(display -> {
-            String soundName = emptyReload
-                    ? SoundManager.RELOAD_EMPTY_SOUND
-                    : SoundManager.RELOAD_TACTICAL_SOUND;
-            SoundPlayManager.playClientSound(
-                    entity,
-                    display.getSounds(soundName),
-                    1.0F,
-                    1.0F,
-                    GunConfig.DEFAULT_GUN_OTHER_SOUND_DISTANCE.get());
-        });
+        // Используем тот же публичный путь, что и штатная перезарядка игрока TACZ.
+        TimelessAPI.getGunDisplay(gunStack).ifPresent(display ->
+                SoundPlayManager.playReloadSound(entity, display, noAmmo));
     }
 }
