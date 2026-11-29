@@ -44,6 +44,9 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.ServerLevelAccessor;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
@@ -1301,7 +1304,8 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
             raised = distance <= max && distance >= min && visible;
             if (gun && !raised && this.tickCount % 20 == 0) {
                 GuardianTrace.event(this, "gun: не поднято dist=" + (Math.round(distance * 10) / 10.0D)
-                        + " окно=" + min + ".." + max + " видно=" + visible);
+                        + " окно=" + min + ".." + max + " видно=" + visible
+                        + (visible ? "" : " мешает=" + describeLineBlocker(target)));
             }
         } else if (target != null && target.isAlive() && this.tickCount % 20 == 0) {
             // Сюда попадаем, когда стрелять нечем или сейчас не время: показываем,
@@ -1318,6 +1322,24 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
     }
 
     // ==================== Стрельба ====================
+
+    /**
+     * Какой блок закрывает линию огня до цели.
+     *
+     * <p>Нужен трассировке: «видно=false» без причины не отличить от ошибки
+     * в самой проверке обзора. «нет преграды» — обзор режет не блок.
+     */
+    private String describeLineBlocker(LivingEntity target) {
+        ClipContext context = new ClipContext(
+                this.getEyePosition(), target.getEyePosition(),
+                ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, this);
+        BlockHitResult hit = this.level().clip(context);
+        if (hit.getType() == HitResult.Type.MISS) {
+            return "нет преграды";
+        }
+        BlockPos pos = hit.getBlockPos();
+        return this.level().getBlockState(pos).getBlock() + " @" + pos.toShortString();
+    }
 
     /**
      * Стрельба из оружия TACZ: решение принимает мод, мы держим ритм.
