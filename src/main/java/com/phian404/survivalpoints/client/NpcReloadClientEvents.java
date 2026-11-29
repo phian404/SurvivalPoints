@@ -17,6 +17,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.fml.LogicalSide;
+import net.minecraftforge.fml.ModList;
 
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -51,6 +52,11 @@ public final class NpcReloadClientEvents {
         }
 
         NpcReloadAnimation.begin(guardian);
+        // PlayerAnimator is optional and client-only. Keep the procedural fallback
+        // available when it is absent or the active gun pack has no reload_upper clip.
+        if (ModList.get().isLoaded("playeranimator")) {
+            NpcReloadPlayerAnimator.begin(guardian, gunStack);
+        }
         playGunpackReloadSound(guardian, gunStack);
     }
 
@@ -58,6 +64,9 @@ public final class NpcReloadClientEvents {
         if (event.getLogicalSide() == LogicalSide.CLIENT
                 && event.getEntity() instanceof BaseGuardianEntity guardian) {
             NpcReloadAnimation.finish(guardian);
+            if (ModList.get().isLoaded("playeranimator")) {
+                NpcReloadPlayerAnimator.finish(guardian);
+            }
         }
     }
 
@@ -69,12 +78,18 @@ public final class NpcReloadClientEvents {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.level == null) {
             NpcReloadAnimation.clear();
+            if (ModList.get().isLoaded("playeranimator")) {
+                NpcReloadPlayerAnimator.clearAll();
+            }
             return;
         }
 
         NpcReloadAnimation.tick(minecraft.level, guardian ->
                 IGunOperator.fromLivingEntity(guardian)
                         .getSynReloadState().getStateType().isReloading());
+        if (ModList.get().isLoaded("playeranimator")) {
+            NpcReloadPlayerAnimator.tick(minecraft.level);
+        }
     }
 
     private static void playFallbackReloadSound(BaseGuardianEntity entity) {
