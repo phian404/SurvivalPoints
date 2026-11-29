@@ -1,0 +1,12 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.phian404.survivalpoints.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "client": [
+    "client.HumanoidModelReloadMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}
