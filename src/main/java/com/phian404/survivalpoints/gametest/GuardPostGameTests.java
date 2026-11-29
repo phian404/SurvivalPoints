@@ -17,11 +17,14 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlaceSettings;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
 import net.minecraft.util.Mth;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.ai.goal.WrappedGoal;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
@@ -561,6 +564,66 @@ public class GuardPostGameTests {
                     + size.getX() + "x" + size.getY() + "x" + size.getZ());
         }
         helper.succeed();
+    }
+
+    /**
+     * Правый клик снаряжением по стражу: предмет уходит в его инвентарь.
+     *
+     * <p>Проверяем на арбалете — ванильном аналоге оружия. Оружие TACZ в
+     * GameTest не резолвится: клиентские моды вырезаны из прогона.
+     */
+    @GameTest(template = "empty3x3x3", timeoutTicks = 100)
+    public static void guard_takes_weapon_from_player_hand(GameTestHelper helper) {
+        platform(helper);
+        BaseGuardianEntity guard = spawnGuardian(helper, new BlockPos(2, 1, 2));
+        Player player = helper.makeMockPlayer();
+        player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.CROSSBOW));
+
+        guard.interact(player, InteractionHand.MAIN_HAND);
+
+        if (!guard.hasItem(new ItemStack(Items.CROSSBOW))) {
+            throw new IllegalStateException("арбалет не попал в инвентарь стража");
+        }
+        if (!player.getAbilities().instabuild && !player.getMainHandItem().isEmpty()) {
+            throw new IllegalStateException("арбалет остался в руке игрока: " + player.getMainHandItem());
+        }
+        helper.succeed();
+    }
+
+    /**
+     * Страж подбирает патроны с земли, но не любой мусор.
+     *
+     * <p>Подбор вызывает {@code Mob.aiStep}, поэтому предмет должен лежать в
+     * хитбоксе — кладём его прямо под ноги стражу. Рядом оставляем камень:
+     * он не снаряжение и обязан остаться на земле.
+     */
+    @GameTest(template = "empty3x3x3", timeoutTicks = 200)
+    public static void guard_picks_up_ammo_from_ground(GameTestHelper helper) {
+        platform(helper);
+        BaseGuardianEntity guard = spawnGuardian(helper, new BlockPos(2, 1, 2));
+        ServerLevel level = helper.getLevel();
+
+        ItemEntity ammo = new ItemEntity(level, guard.getX() + 0.3D, guard.getY(), guard.getZ() + 0.3D,
+                new ItemStack(Items.ARROW, 5));
+        ammo.setPickUpDelay(0);
+        level.addFreshEntity(ammo);
+
+        ItemEntity junk = new ItemEntity(level, guard.getX() - 0.3D, guard.getY(), guard.getZ() - 0.3D,
+                new ItemStack(Items.COBBLESTONE, 5));
+        junk.setPickUpDelay(0);
+        level.addFreshEntity(junk);
+
+        pollUntil(helper, 60, "страж подобрал стрелы", helper::succeed, () -> {
+            if (ammo.isAlive()) {
+                throw new IllegalStateException("стрелы лежат на земле");
+            }
+            if (!guard.hasItem(new ItemStack(Items.ARROW))) {
+                throw new IllegalStateException("стрел нет в инвентаре стража");
+            }
+            if (!junk.isAlive()) {
+                throw new IllegalStateException("страж подобрал камень — не своё снаряжение");
+            }
+        });
     }
 
     @Nullable
