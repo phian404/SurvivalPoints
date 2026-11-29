@@ -75,17 +75,17 @@ public final class NpcReloadPlayerAnimator {
      */
     public static boolean apply(BaseGuardianEntity entity, HumanoidModel<?> model, float partialTick) {
         State state = ACTIVE.get(entity.getId());
-        if (state == null || !state.uuid.equals(entity.getUUID()) || state.finishing) {
+        if (state == null || !state.uuid.equals(entity.getUUID())) {
             return false;
         }
 
-        if (state.player != null && state.player.isActive()) {
-            state.applier.setTickDelta(Mth.clamp(partialTick, 0.0F, 1.0F));
-            state.applier.updatePart("head", model.head);
-            state.applier.updatePart("torso", model.body);
-            state.applier.updatePart("rightArm", model.rightArm);
-            state.applier.updatePart("leftArm", model.leftArm);
-        }
+        // Keep ownership through the finish fade so the procedural fallback does
+        // not take over for the last few frames.
+        state.applier.setTickDelta(Mth.clamp(partialTick, 0.0F, 1.0F));
+        state.applier.updatePart("head", model.head);
+        state.applier.updatePart("torso", model.body);
+        state.applier.updatePart("rightArm", model.rightArm);
+        state.applier.updatePart("leftArm", model.leftArm);
         return true;
     }
 
@@ -171,7 +171,6 @@ public final class NpcReloadPlayerAnimator {
         private final ModifierLayer<IAnimation> once = new ModifierLayer<>(null, speed);
         private final AnimationApplier applier;
         private final KeyframeAnimationPlayer player;
-        private final ResourceLocation animationSet;
         private boolean finishing;
         private long finishedAt = -1L;
 
@@ -179,7 +178,6 @@ public final class NpcReloadPlayerAnimator {
                       KeyframeAnimation animation, float playbackSpeed) {
             this.uuid = entity.getUUID();
             this.startedAt = entity.level().getGameTime();
-            this.animationSet = animationSet;
             this.speed.speed = playbackSpeed;
             this.player = new KeyframeAnimationPlayer(animation);
             this.expectedDurationTicks = (long) Math.ceil(animation.getLength() / playbackSpeed);
