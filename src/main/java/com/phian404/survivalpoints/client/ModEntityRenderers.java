@@ -337,29 +337,6 @@ public class ModEntityRenderers {
                 this.leftArm.zRot = 0.0F;
             }
 
-            // Перезарядка TACZ накладывается поверх обычной позы прицеливания.
-            // Оружие слегка опускается, левая рука тянется к магазину и удерживается
-            // там до завершения серверной перезарядки.
-            if (!currentEating && com.phian404.survivalpoints.entity.ai.NpcGuns.isGun(entity.getMainHandItem())) {
-                NpcReloadAnimation.Pose reloadPose = NpcReloadAnimation.getPose(
-                        entity, Minecraft.getInstance().getFrameTime());
-                float weight = reloadPose.weight();
-                if (weight > 0.001F) {
-                    float elapsed = reloadPose.elapsedTicks();
-                    float reach = net.minecraft.util.Mth.clamp((elapsed - 2.0F) / 7.0F, 0.0F, 1.0F);
-                    float handMotion = net.minecraft.util.Mth.sin(elapsed * 0.32F) * 0.035F;
-
-                    this.rightArm.xRot = net.minecraft.util.Mth.lerp(weight, this.rightArm.xRot, -0.82F);
-                    this.rightArm.yRot = net.minecraft.util.Mth.lerp(weight, this.rightArm.yRot, -0.24F);
-                    this.leftArm.xRot = net.minecraft.util.Mth.lerp(weight, this.leftArm.xRot,
-                            net.minecraft.util.Mth.lerp(reach, -1.05F, -0.42F) + handMotion);
-                    this.leftArm.yRot = net.minecraft.util.Mth.lerp(weight, this.leftArm.yRot,
-                            net.minecraft.util.Mth.lerp(reach, 0.72F, 0.34F));
-                    this.leftArm.zRot = net.minecraft.util.Mth.lerp(weight, this.leftArm.zRot,
-                            net.minecraft.util.Mth.lerp(reach, 0.0F, -0.48F));
-                }
-            }
-
             // Анимацию удара мечом не трогаем: её рисует ванильная
             // HumanoidModel (setupAttackAnimation по LivingEntity.swingAnimation).
         }
