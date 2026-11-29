@@ -340,7 +340,7 @@ public class ModEntityRenderers {
             // Перезарядка TACZ накладывается поверх обычной позы прицеливания.
             // Оружие слегка опускается, левая рука тянется к магазину и удерживается
             // там до завершения серверной перезарядки.
-            if (!currentEating && NpcGuns.isGun(entity.getMainHandItem())) {
+            if (!currentEating && com.phian404.survivalpoints.entity.ai.NpcGuns.isGun(entity.getMainHandItem())) {
                 NpcReloadAnimation.Pose reloadPose = NpcReloadAnimation.getPose(
                         entity, Minecraft.getInstance().getFrameTime());
                 float weight = reloadPose.weight();
