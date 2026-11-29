@@ -3,6 +3,7 @@ package com.phian404.survivalpoints.mixin.client;
 import com.phian404.survivalpoints.client.NpcReloadAnimation;
 import com.phian404.survivalpoints.entity.BaseGuardianEntity;
 import com.phian404.survivalpoints.entity.ai.NpcGuns;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.util.Mth;
@@ -35,7 +36,7 @@ public abstract class HumanoidModelReloadMixin<T extends LivingEntity> {
             return;
         }
 
-        NpcReloadAnimation.Pose pose = NpcReloadAnimation.getPose(guardian, ageInTicks - (float) guardian.tickCount);
+        NpcReloadAnimation.Pose pose = NpcReloadAnimation.getPose(guardian, Minecraft.getInstance().getFrameTime());
         float weight = pose.weight();
         if (weight <= 0.001F) {
             return;
