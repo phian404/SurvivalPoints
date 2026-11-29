@@ -60,6 +60,11 @@ public class GuardianMeleeAttackGoal extends MeleeAttackGoal {
         if (this.guardian.isOnTowerDuty()) {
             return false;
         }
+        // С огнестрелом TACZ в руке врукопашную не идём: активный меч-гол
+        // опускал оружие (isMeleeActive), и страж вообще не стрелял.
+        if (NpcGuns.isGun(this.guardian.getMainHandItem())) {
+            return false;
+        }
         LivingEntity target = this.guardian.getTarget();
         if (target == null || !target.isAlive()) {
             return false;
@@ -76,6 +81,11 @@ public class GuardianMeleeAttackGoal extends MeleeAttackGoal {
     public boolean canContinueToUse() {
         if (!this.guardian.isAlive() || this.guardian.isPanicking()
                 || this.guardian.isOnTowerDuty()) {
+            return false;
+        }
+        // Ствол появился в руке уже в бою — выходим из рукопашной сразу,
+        // иначе оружие останется опущенным до дистанции выхода.
+        if (NpcGuns.isGun(this.guardian.getMainHandItem())) {
             return false;
         }
         LivingEntity target = this.guardian.getTarget();
