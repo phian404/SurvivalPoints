@@ -41,6 +41,9 @@ public class GuardianRangedAttackGoal extends Goal {
     /** Цель, для которой страж уже выходил на рабочий рубеж. */
     private LivingEntity standoffTarget;
 
+    /** Сколько тиков подряд на занятом рубеже нет линии огня. */
+    private int blindTicks;
+
     public GuardianRangedAttackGoal(BaseGuardianEntity guardian) {
         this.guardian = guardian;
         this.setFlags(EnumSet.of(Goal.Flag.MOVE, Goal.Flag.LOOK));
@@ -78,6 +81,7 @@ public class GuardianRangedAttackGoal extends Goal {
     @Override
     public void start() {
         this.guardian.resetNavigationTarget();
+        this.blindTicks = 0;
         // Флаг рабочего рубежа намеренно НЕ сбрасывается здесь: гол перезапускается
         // при каждом переходе MELEE ↔ RANGED, и сброс в этом месте возвращал
         // качели «приблизился — отошёл — приблизился». Рубеж сбрасывается только
@@ -140,9 +144,14 @@ public class GuardianRangedAttackGoal extends Goal {
         if (this.standoffTarget != this.target) {
             this.standoffTarget = this.target;
             this.guardian.resetStandoff();
+            this.blindTicks = 0;
         }
 
         boolean standoffEnabled = GuardianFeatureFlags.isEnabled(GuardianFeatureFlags.Flag.STANDOFF);
+
+        // Линия огня проверяется один раз за тик: от неё зависит и поза оружия
+        // (BaseGuardianEntity.updateWeaponRaised), и решение занять рубеж.
+        boolean visible = this.guardian.getSensing().hasLineOfSight(this.target);
 
         // Дежурный на вышке ведёт огонь с настила: и сближение, и пятящийся
         // отход увели бы его с поста. Меч-гол ближнего боя этим не отключён —
@@ -160,10 +169,41 @@ public class GuardianRangedAttackGoal extends Goal {
             // Но отступать страж по-прежнему должен: если враг подошёл слишком
             // близко — пятится, сохраняя дистанцию (лицом к врагу, стреляя).
             if (this.shouldRetreat(distance)) {
+                this.blindTicks = 0;
                 this.retreatFromTarget();
                 return;
             }
-            this.holdPosition();
+            if (!visible) {
+                // Рубеж есть, а цели не видно: оружие не поднимается и выстрелов
+                // не будет. Несколько тиков ждём (цель нырнула за укрытие на
+                // мгновение), потом рубеж сдаём и выходим из-за препятствия.
+                // Паника не двигает рубеж: паникующий страж не идёт на врага.
+                if (this.guardian.isPanicking()) {
+                    this.holdPosition();
+                    return;
+                }
+                this.blindTicks++;
+                if (this.blindTicks < GuardianTuning.STANDOFF_BLIND_TICKS) {
+                    this.holdPosition();
+                    return;
+                }
+                GuardianTrace.event(this.guardian, "рубеж без линии огня — меняю позицию");
+                this.guardian.resetStandoff();
+                this.blindTicks = 0;
+                // Рубеж сдан — проваливаемся к сближению ниже.
+            } else {
+                this.blindTicks = 0;
+                this.holdPosition();
+                return;
+            }
+        }
+
+        if (standoffEnabled && !visible && !this.guardian.isPanicking()) {
+            // Рабочий рубеж ещё не занят, а цели не видно: занимать его здесь
+            // нельзя — страж замер бы слепым. Сближаемся по маршруту, пока цель
+            // не появится в поле зрения, и только потом встаём на рубеж.
+            this.guardian.followPath(this.target.getX(), this.target.getY(), this.target.getZ(),
+                    GuardianTuning.ADVANCE_SPEED);
             return;
         }
 

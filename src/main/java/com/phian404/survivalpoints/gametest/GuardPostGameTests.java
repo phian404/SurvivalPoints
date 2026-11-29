@@ -30,6 +30,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
 
@@ -552,6 +553,81 @@ public class GuardPostGameTests {
                 }
             });
         }, () -> requireInCell(guard, postPos, "на посту"));
+    }
+
+    /**
+     * Страж покидает рубеж, с которого не видно цель.
+     *
+     * <p>Раньше рубеж держался бессрочно: страж вставал в рабочей дистанции,
+     * между ним и врагом вырастало укрытие — и он замирал на месте с опущенным
+     * оружием (стрелять нечем, цели не видно) навсегда. Теперь, простояв слепым
+     * {@code STANDOFF_BLIND_TICKS}, он сдаёт рубеж, выходит из-за укрытия и
+     * снова получает линию огня.
+     */
+    @GameTest(template = "empty3x3x3", timeoutTicks = 900)
+    public static void guard_leaves_blind_standoff_position(GameTestHelper helper) {
+        platform(helper);
+        ServerLevel level = helper.getLevel();
+
+        BlockPos center = helper.absolutePos(new BlockPos(2, 1, 2));
+        BlockPos postPos = helper.absolutePos(new BlockPos(4, 1, 2));
+        BaseGuardianEntity guard = spawnGuardian(helper, new BlockPos(0, 1, 4));
+
+        CampRecord camp = new CampRecord("gametest_guard_blind", center, 8, null);
+        CampPost post = new CampPost(CampPost.Type.WALL, postPos, 45.0F);
+        camp.addPost(post);
+        camp.assignGuardian(guard.getIdentityId(), post);
+        CampSavedData.get(level).addCamp(camp);
+        guard.setCampId(camp.getId());
+        guard.setCampPostId(post.getId());
+
+        pollUntil(helper, 200, "страж занял рубеж", () -> {
+            Mob zombie = (Mob) EntityType.ZOMBIE.create(level);
+            if (zombie == null) {
+                throw new IllegalStateException("зомби не создан");
+            }
+            zombie.setNoAi(true);
+            // Шлем — чтобы зомби не горел на солнце, пока стоит за стеной.
+            zombie.setItemSlot(EquipmentSlot.HEAD, new ItemStack(Items.IRON_HELMET));
+            BlockPos zombiePos = helper.absolutePos(new BlockPos(0, 1, 0));
+            zombie.moveTo(zombiePos.getX() + 0.5D, zombiePos.getY(), zombiePos.getZ() + 0.5D);
+            level.addFreshEntity(zombie);
+
+            pollUntil(helper, 200, "страж занял рубеж перед зомби", () -> {
+                // Укрытие вырастает, когда рубеж уже занят: с этого тика линии
+                // огня нет, и страж не должен стоять слепым вечно.
+                for (int y = 1; y <= 3; y++) {
+                    level.setBlock(helper.absolutePos(new BlockPos(0, y, 2)),
+                            Blocks.STONE.defaultBlockState(), 3);
+                }
+                Vec3 anchor = guard.getStandoffAnchor();
+                pollUntil(helper, 300, "страж покинул слепой рубеж и снова видит цель",
+                        helper::succeed, () -> {
+                            if (guard.getTarget() != zombie) {
+                                throw new IllegalStateException("страж потерял цель: "
+                                        + describe(postGoal(guard), guard));
+                            }
+                            if (guard.position().distanceToSqr(anchor) < 0.5D) {
+                                throw new IllegalStateException("страж стоит на слепом рубеже: "
+                                        + describe(postGoal(guard), guard));
+                            }
+                            if (!guard.hasLineOfSight(zombie)) {
+                                throw new IllegalStateException("линия огня не восстановлена: "
+                                        + describe(postGoal(guard), guard));
+                            }
+                        });
+            }, () -> {
+                if (!guard.isStandoffReached()) {
+                    throw new IllegalStateException("рубеж не занят: "
+                            + describe(postGoal(guard), guard));
+                }
+            });
+        }, () -> {
+            if (guard.getTarget() == null) {
+                throw new IllegalStateException("страж не взял цель: "
+                        + describe(postGoal(guard), guard));
+            }
+        });
     }
 
     /**
