@@ -18,6 +18,7 @@ import net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlac
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.Mob;
@@ -28,6 +29,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.AABB;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
 
@@ -661,6 +663,10 @@ public class GuardPostGameTests {
     }
 
     private static void platform(GameTestHelper helper) {
+        // Сценарии идут по одному в общей области, но страж и предметы прошлого
+        // сценария её переживают: оставшийся в клетке поста страж физически не
+        // пускает следующего. Чистим площадку до раскладки камня.
+        clearScene(helper);
         // Пост занимается по расписанию: днём — свой, ночью — вышка. Сценарии
         // расписания перематывают сутки в общем мире, поэтому день выставляем сами.
         helper.getLevel().setDayTime(1000L);
@@ -669,6 +675,23 @@ public class GuardPostGameTests {
                 helper.getLevel().setBlock(helper.absolutePos(new BlockPos(x, 0, z)),
                         Blocks.STONE.defaultBlockState(), 3);
             }
+        }
+    }
+
+    /**
+     * Убирает с площадки стражей и предметы прошлого сценария.
+     *
+     * <p>Стражей спавним напрямую в мир, поэтому GameTest их не убирает сам, а
+     * геометрия у всех сценариев файла одна и та же. Соседние параллельные
+     * тесты стоят дальше краёв площадки, их это не задевает.
+     */
+    private static void clearScene(GameTestHelper helper) {
+        BlockPos from = helper.absolutePos(new BlockPos(-1, -2, -1));
+        BlockPos to = helper.absolutePos(new BlockPos(5, 4, 5)).offset(1, 1, 1);
+        AABB area = new AABB(from, to);
+        for (Entity leftover : helper.getLevel().getEntitiesOfClass(Entity.class, area,
+                entity -> entity instanceof BaseGuardianEntity || entity instanceof ItemEntity)) {
+            leftover.discard();
         }
     }
 
