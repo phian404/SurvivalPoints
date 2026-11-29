@@ -490,6 +490,71 @@ public class GuardPostGameTests {
     }
 
     /**
+     * Цель снята, но враг жив: гол дальнего боя обязан остановиться, а страж —
+     * вернуться на пост.
+     *
+     * <p>Раньше гол хранил собственную ссылку на цель и не сверял её с
+     * {@code getTarget()}. После сброса цели (убежала из виду или ушла
+     * далеко) гол оставался запущенным: каждый тик держал рубеж и обнулял
+     * маршрут. Страж замирал, оружие не поднималось, потому что цель сущности
+     * уже {@code null}, и выстрелов не было ни по старой цели, ни по новой.
+     */
+    @GameTest(template = "empty3x3x3", timeoutTicks = 900)
+    public static void guard_leaves_combat_when_target_dropped(GameTestHelper helper) {
+        platform(helper);
+        ServerLevel level = helper.getLevel();
+
+        BlockPos center = helper.absolutePos(new BlockPos(2, 1, 2));
+        BlockPos postPos = helper.absolutePos(new BlockPos(4, 1, 2));
+        BaseGuardianEntity guard = spawnGuardian(helper, new BlockPos(0, 1, 2));
+
+        CampRecord camp = new CampRecord("gametest_guard_drop", center, 8, null);
+        CampPost post = new CampPost(CampPost.Type.WALL, postPos, 90.0F);
+        camp.addPost(post);
+        camp.assignGuardian(guard.getIdentityId(), post);
+        CampSavedData.get(level).addCamp(camp);
+        guard.setCampId(camp.getId());
+        guard.setCampPostId(post.getId());
+
+        pollUntil(helper, 300, "страж встал на пост", () -> {
+            Mob zombie = (Mob) EntityType.ZOMBIE.create(level);
+            if (zombie == null) {
+                throw new IllegalStateException("зомби не создан");
+            }
+            zombie.setNoAi(true);
+            BlockPos zombiePos = helper.absolutePos(new BlockPos(1, 1, 2));
+            zombie.moveTo(zombiePos.getX() + 0.5D, zombiePos.getY(), zombiePos.getZ() + 0.5D);
+            level.addFreshEntity(zombie);
+
+            pollUntil(helper, 200, "страж взял цель и сошёл с поста", () -> {
+                // Враг жив, но уходит далеко: BaseGuardianEntity сбрасывает
+                // цель, гол не должен остаться со старой ссылкой.
+                zombie.moveTo(zombie.getX() + 40.0D, zombie.getY(), zombie.getZ());
+                guard.setTarget(null);
+                pollUntil(helper, 200, "страж вышел из боя после сброса цели", () ->
+                        pollUntil(helper, 400, "страж вернулся на пост после сброса цели",
+                                helper::succeed,
+                                () -> requireInCell(guard, postPos, "после сброса цели")),
+                        () -> {
+                            if (guard.isCombatGoalActive()) {
+                                throw new IllegalStateException("страж остался в бою без цели: "
+                                        + describe(postGoal(guard), guard));
+                            }
+                        });
+            }, () -> {
+                if (guard.getTarget() != zombie) {
+                    throw new IllegalStateException("страж не взял цель: "
+                            + describe(postGoal(guard), guard));
+                }
+                if (guard.blockPosition().equals(postPos)) {
+                    throw new IllegalStateException("страж остался на посту при враге: "
+                            + describe(postGoal(guard), guard));
+                }
+            });
+        }, () -> requireInCell(guard, postPos, "на посту"));
+    }
+
+    /**
      * Смена фазы во время боя: страж занимает пост новой фазы, а не старый.
      */
     @GameTest(template = "empty3x3x3", timeoutTicks = 900, batch = "guardTowerNight")

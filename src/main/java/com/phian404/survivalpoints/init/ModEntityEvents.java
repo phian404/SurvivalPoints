@@ -138,6 +138,10 @@ public class ModEntityEvents {
 
             if (event.getSource().getEntity() instanceof LivingEntity attacker) {
                 guardian.setTarget(attacker);
+                // Цель из удара должна пережить потерю обзора: иначе
+                // убежавший игрок выпадает из целей навсегда (поиск цели
+                // берёт только монстров).
+                guardian.noteProvoker(attacker);
             }
         }
     }
