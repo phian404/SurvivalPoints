@@ -6,7 +6,7 @@ import com.tacz.guns.api.TimelessAPI;
 import com.tacz.guns.api.event.common.GunFinishReloadEvent;
 import com.tacz.guns.api.event.common.GunReloadEvent;
 import com.tacz.guns.api.item.IGun;
-import com.tacz.guns.client.resource.GunDisplayInstance;
+import com.tacz.guns.api.entity.IGunOperator;
 import com.tacz.guns.client.sound.SoundPlayManager;
 import com.tacz.guns.config.common.GunConfig;
 import com.tacz.guns.resource.pojo.data.gun.Bolt;
@@ -15,9 +15,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.TickEvent;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.LogicalSide;
-import net.minecraftforge.fml.common.Mod;
 
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -74,7 +72,7 @@ public final class NpcReloadClientEvents {
         }
 
         NpcReloadAnimation.tick(minecraft.level, guardian ->
-                com.tacz.guns.api.entity.IGunOperator.fromLivingEntity(guardian)
+                IGunOperator.fromLivingEntity(guardian)
                         .getSynReloadState().getStateType().isReloading());
     }
 
