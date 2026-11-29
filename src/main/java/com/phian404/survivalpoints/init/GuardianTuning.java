@@ -336,6 +336,19 @@ public final class GuardianTuning {
      */
     public static final double TARGET_DETECT_DISTANCE = 20.0D;
 
+    /**
+     * Окно стрельбы для оружия TACZ.
+     *
+     * <p>Ванильные 2..16 блоков для винтовки — брак: цель замечают с
+     * {@link #TARGET_DETECT_DISTANCE}, а стрелять страж начинал только с 16 и
+     * вплотную (ближе двух блоков) молчал. Из-за этого он «стоял и смотрел» на
+     * подходящего крипера и не отвечал огнём, даже пятясь.
+     */
+    public static final double GUN_FIRE_MAX_DISTANCE = TARGET_DETECT_DISTANCE;
+
+    /** Ближе этой дистанции оружие TACZ не поднимаем: ствол уже в противнике. */
+    public static final double GUN_FIRE_MIN_DISTANCE = 1.0D;
+
     /** Радиус поиска союзников при зове о помощи. */
     public static final double ALLY_SEARCH_RADIUS = 32.0D;
 
