@@ -1278,7 +1278,8 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         if (!this.isWeaponRaised() || this.gunShotDelay > 0) {
             return;
         }
-        switch (NpcGuns.fire(this, target)) {
+        NpcGuns.FireOutcome outcome = NpcGuns.fire(this, target);
+        switch (outcome) {
             case FIRED -> this.gunShotDelay = 2;
             case NEEDS_RELOAD -> {
                 this.gunShotDelay = 10;
@@ -1287,7 +1288,12 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
                     this.gunReloadCooldown = 40;
                 }
             }
-            default -> this.gunShotDelay = 5;
+            default -> {
+                this.gunShotDelay = 5;
+                if (this.tickCount % 20 == 0) {
+                    GuardianTrace.event(this, "gun: " + outcome);
+                }
+            }
         }
     }
 
