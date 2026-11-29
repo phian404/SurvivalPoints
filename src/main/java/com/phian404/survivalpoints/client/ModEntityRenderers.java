@@ -411,13 +411,13 @@ public class ModEntityRenderers {
                 }
             }
 
-            private static float smoothReloadStep(float value, float start, float end) {
-            float p = net.minecraft.util.Mth.clamp((value - start) / (end - start), 0.0F, 1.0F);
-            return p * p * (3.0F - 2.0F * p);
+            // Анимацию удара мечом не трогаем: её рисует ванильная
+            // HumanoidModel (setupAttackAnimation по LivingEntity.swingAnimation).
         }
 
-        // Анимацию удара мечом не трогаем: её рисует ванильная
-            // HumanoidModel (setupAttackAnimation по LivingEntity.swingAnimation).
+        private static float smoothReloadStep(float value, float start, float end) {
+            float p = net.minecraft.util.Mth.clamp((value - start) / (end - start), 0.0F, 1.0F);
+            return p * p * (3.0F - 2.0F * p);
         }
     }
 }
