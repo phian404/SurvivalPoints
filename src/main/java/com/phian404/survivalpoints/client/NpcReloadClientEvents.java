@@ -3,32 +3,40 @@ package com.phian404.survivalpoints.client;
 import com.phian404.survivalpoints.entity.BaseGuardianEntity;
 import com.phian404.survivalpoints.entity.ai.NpcGuns;
 import com.tacz.guns.api.TimelessAPI;
-import com.tacz.guns.api.event.common.GunFinishReloadEvent;
+import com.tacz.guns.api.entity.IGunOperator;
 import com.tacz.guns.api.event.common.GunMeleeEvent;
 import com.tacz.guns.api.event.common.GunShootEvent;
-import com.tacz.guns.api.event.common.GunReloadEvent;
 import com.tacz.guns.api.item.IGun;
-import com.tacz.guns.api.entity.IGunOperator;
 import com.tacz.guns.client.sound.SoundPlayManager;
 import com.tacz.guns.config.common.GunConfig;
 import com.tacz.guns.resource.pojo.data.gun.Bolt;
 import com.tacz.guns.sound.SoundManager;
 import net.minecraft.client.Minecraft;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.fml.LogicalSide;
 import net.minecraftforge.fml.ModList;
 
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Клиентский адаптер событий TACZ для перезарядки NPC.
- * Загружается и регистрируется только если TACZ присутствует.
+ * Client-side bridge for TaCZ Guardian reload, firing and melee presentation.
+ *
+ * <p>Reload presentation is driven by the synchronized TaCZ reload state rather
+ * than GunReloadEvent: NPC reloads are initiated by server AI, while that event
+ * is primarily emitted by TaCZ's client input path for players.
  */
 public final class NpcReloadClientEvents {
     private static final AtomicBoolean REGISTERED = new AtomicBoolean();
+    private static final Map<Integer, ReloadTrack> RELOAD_TRACKING = new HashMap<>();
 
     private NpcReloadClientEvents() {
     }
@@ -37,41 +45,9 @@ public final class NpcReloadClientEvents {
         if (!REGISTERED.compareAndSet(false, true)) {
             return;
         }
-        MinecraftForge.EVENT_BUS.addListener(NpcReloadClientEvents::onGunReload);
-        MinecraftForge.EVENT_BUS.addListener(NpcReloadClientEvents::onGunFinishReload);
         MinecraftForge.EVENT_BUS.addListener(NpcReloadClientEvents::onGunShoot);
         MinecraftForge.EVENT_BUS.addListener(NpcReloadClientEvents::onGunMelee);
         MinecraftForge.EVENT_BUS.addListener(NpcReloadClientEvents::onClientTick);
-    }
-
-    private static void onGunReload(GunReloadEvent event) {
-        if (event.getLogicalSide() != LogicalSide.CLIENT
-                || !(event.getEntity() instanceof BaseGuardianEntity guardian)) {
-            return;
-        }
-
-        ItemStack gunStack = event.getGunItemStack();
-        if (!NpcGuns.isGun(gunStack)) {
-            return;
-        }
-
-        NpcReloadAnimation.begin(guardian);
-        // PlayerAnimator is optional and client-only. Keep the procedural fallback
-        // available when it is absent or the active gun pack has no reload_upper clip.
-        if (ModList.get().isLoaded("playeranimator")) {
-            NpcReloadPlayerAnimator.begin(guardian, gunStack);
-        }
-        playGunpackReloadSound(guardian, gunStack);
-    }
-
-    private static void onGunFinishReload(GunFinishReloadEvent event) {
-        if (event.getLogicalSide() == LogicalSide.CLIENT
-                && event.getEntity() instanceof BaseGuardianEntity guardian) {
-            NpcReloadAnimation.finish(guardian);
-            if (ModList.get().isLoaded("playeranimator")) {
-                NpcReloadPlayerAnimator.finish(guardian);
-            }
-        }
     }
 
     private static void onGunShoot(GunShootEvent event) {
@@ -101,6 +77,7 @@ public final class NpcReloadClientEvents {
 
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.level == null) {
+            RELOAD_TRACKING.clear();
             NpcReloadAnimation.clear();
             if (ModList.get().isLoaded("playeranimator")) {
                 NpcReloadPlayerAnimator.clearAll();
@@ -108,6 +85,7 @@ public final class NpcReloadClientEvents {
             return;
         }
 
+        tickReloadPresentation(minecraft);
         NpcReloadAnimation.tick(minecraft.level, guardian ->
                 IGunOperator.fromLivingEntity(guardian)
                         .getSynReloadState().getStateType().isReloading());
@@ -116,24 +94,82 @@ public final class NpcReloadClientEvents {
         }
     }
 
+    /**
+     * Detects the synchronized false -> true reload transition on the client.
+     * This works for AI-controlled entities even when TaCZ does not post its
+     * client-input GunReloadEvent for them.
+     */
+    private static void tickReloadPresentation(Minecraft minecraft) {
+        for (Entity entity : minecraft.level.entitiesForRendering()) {
+            if (!(entity instanceof BaseGuardianEntity guardian)) {
+                continue;
+            }
+
+            int entityId = guardian.getId();
+            UUID uuid = guardian.getUUID();
+            ReloadTrack track = RELOAD_TRACKING.get(entityId);
+            if (track == null || !track.uuid.equals(uuid)) {
+                track = new ReloadTrack(uuid);
+                RELOAD_TRACKING.put(entityId, track);
+            }
+
+            boolean hasGun = NpcGuns.isGun(guardian.getMainHandItem());
+            boolean reloading = hasGun && IGunOperator.fromLivingEntity(guardian)
+                    .getSynReloadState().getStateType().isReloading();
+
+            if (reloading && !track.reloading) {
+                track.reloading = true;
+                NpcReloadAnimation.begin(guardian);
+                ItemStack gunStack = guardian.getMainHandItem();
+                if (ModList.get().isLoaded("playeranimator")) {
+                    NpcReloadPlayerAnimator.begin(guardian, gunStack);
+                }
+                playGunpackReloadSound(guardian, gunStack);
+                com.mojang.logging.LogUtils.getLogger().debug(
+                        "Detected TaCZ NPC reload start: entity={}, gun={}", uuid, gunStack.getItem());
+            } else if (!reloading && track.reloading) {
+                track.reloading = false;
+                NpcReloadAnimation.finish(guardian);
+                if (ModList.get().isLoaded("playeranimator")) {
+                    NpcReloadPlayerAnimator.finish(guardian);
+                }
+            }
+        }
+
+        Iterator<Map.Entry<Integer, ReloadTrack>> iterator = RELOAD_TRACKING.entrySet().iterator();
+        while (iterator.hasNext()) {
+            Map.Entry<Integer, ReloadTrack> entry = iterator.next();
+            Entity tracked = minecraft.level.getEntity(entry.getKey());
+            if (!(tracked instanceof BaseGuardianEntity guardian)
+                    || !guardian.getUUID().equals(entry.getValue().uuid)
+                    || guardian.isRemoved()) {
+                iterator.remove();
+            }
+        }
+    }
+
     private static void playFallbackReloadSound(BaseGuardianEntity entity) {
-        // TACZ gunpack может не предоставлять reload_empty/reload_tactical
-        // либо клиентский ресурс конкретного звука может отсутствовать.
-        SoundPlayManager.playClientSound(entity,
-                new ResourceLocation("minecraft", "item.crossbow.loading_middle"),
-                0.85F, 1.0F, GunConfig.DEFAULT_GUN_OTHER_SOUND_DISTANCE.get());
+        // A direct vanilla client-level sound is the guaranteed fallback if the
+        // active gun pack does not define either reload sound.
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft.level != null) {
+            minecraft.level.playLocalSound(
+                    entity.getX(), entity.getY(), entity.getZ(),
+                    SoundEvents.CROSSBOW_LOADING_MIDDLE,
+                    SoundSource.PLAYERS, 0.9F, 1.0F, false);
+        }
     }
 
     private static void playGunpackReloadSound(BaseGuardianEntity entity, ItemStack gunStack) {
         if (!(gunStack.getItem() instanceof IGun gun)) {
+            playFallbackReloadSound(entity);
             return;
         }
 
         boolean noAmmo = TimelessAPI.getCommonGunIndex(gun.getGunId(gunStack))
                 .map(index -> {
                     Bolt bolt = index.getGunData().getBolt();
-                    // Повторяем классификацию TACZ: для open-bolt проверяется магазин,
-                    // для остальных систем — наличие патрона в патроннике.
+                    // Match TaCZ's own empty/tactical reload classification.
                     return bolt == Bolt.OPEN_BOLT
                             ? gun.getCurrentAmmoCount(gunStack) <= 0
                             : !gun.hasBulletInBarrel(gunStack);
@@ -145,7 +181,6 @@ public final class NpcReloadClientEvents {
             String alternative = noAmmo ? SoundManager.RELOAD_TACTICAL_SOUND : SoundManager.RELOAD_EMPTY_SOUND;
             int distance = GunConfig.DEFAULT_GUN_OTHER_SOUND_DISTANCE.get();
 
-            // Сначала пробуем подходящий звук оружия, затем второй вариант gunpack.
             com.tacz.guns.client.sound.GunSoundInstance played =
                     SoundPlayManager.playClientSound(entity, display.getSounds(selected), 1.0F, 1.0F, distance);
             if (played == null) {
@@ -153,8 +188,19 @@ public final class NpcReloadClientEvents {
                         entity, display.getSounds(alternative), 1.0F, 1.0F, distance);
             }
             if (played == null) {
+                com.mojang.logging.LogUtils.getLogger().debug(
+                        "No TaCZ reload sound in gun pack for {}; using vanilla fallback", gun.getGunId(gunStack));
                 playFallbackReloadSound(entity);
             }
         }, () -> playFallbackReloadSound(entity));
+    }
+
+    private static final class ReloadTrack {
+        private final UUID uuid;
+        private boolean reloading;
+
+        private ReloadTrack(UUID uuid) {
+            this.uuid = uuid;
+        }
     }
 }
