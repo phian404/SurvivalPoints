@@ -62,6 +62,7 @@ public final class NpcReloadClientEvents {
             return;
         }
 
+        NpcReloadAnimation.interruptByShot(guardian);
         GuardianAnimation.shot(guardian, event.getGunItemStack());
     }
 

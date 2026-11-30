@@ -21,6 +21,8 @@ import java.util.function.Predicate;
 public final class NpcReloadAnimation {
     private static final int ENTER_TICKS = 8;
     private static final int EXIT_TICKS = 7;
+    /** Страховка: клиентское состояние TaCZ для NPC может не прийти в «не перезаряжаюсь». */
+    private static final int MAX_RELOAD_TICKS = 200;
 
     private static final Map<Integer, ReloadAnimation> ACTIVE = new HashMap<>();
 
@@ -45,6 +47,14 @@ public final class NpcReloadAnimation {
     }
 
     /**
+     * Выстрел доказывает, что перезарядки уже нет: снимаем позу сразу, не дожидаясь
+     * клиентского состояния TaCZ, которое для NPC может залипнуть.
+     */
+    public static void interruptByShot(BaseGuardianEntity entity) {
+        finish(entity);
+    }
+
+    /**
      * Проверяет только NPC, которые сейчас действительно перезаряжаются.
      * Predicate получает сущность, для которой TACZ сообщает состояние reload.
      */
@@ -66,6 +76,12 @@ public final class NpcReloadAnimation {
             // TACZ отправляет событие начала до синхронизации reload-state.
             // Небольшая задержка исключает ложное завершение на первом тике.
             if (animation.finishedAt < 0L && elapsed > 3L && !isReloading.test(guardian)) {
+                animation.finishedAt = level.getGameTime();
+            }
+            // Страховка от залипания: клиентское состояние TaCZ для NPC может
+            // остаться в «перезаряжаюсь» навсегда, и тогда руки висят внизу,
+            // пока сервер уже стреляет. Снимаем позу по времени.
+            if (animation.finishedAt < 0L && elapsed > MAX_RELOAD_TICKS) {
                 animation.finishedAt = level.getGameTime();
             }
         }
