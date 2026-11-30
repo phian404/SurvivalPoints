@@ -71,6 +71,9 @@ final class PlayerAnimatorBackend implements GuardianAnimationBackend {
      */
     @Override
     public boolean beginReload(BaseGuardianEntity entity, ItemStack gunStack) {
+        if (!isActiveGunAction(entity, gunStack)) {
+            return false;
+        }
         State state = getOrCreateState(entity, gunStack);
         if (state == null) {
             return false;
@@ -91,6 +94,9 @@ final class PlayerAnimatorBackend implements GuardianAnimationBackend {
 
     @Override
     public void shot(BaseGuardianEntity entity, ItemStack gunStack) {
+        if (!isActiveGunAction(entity, gunStack)) {
+            return;
+        }
         State state = getOrCreateState(entity, gunStack);
         if (state == null) {
             return;
@@ -113,6 +119,11 @@ final class PlayerAnimatorBackend implements GuardianAnimationBackend {
 
     @Override
     public void melee(BaseGuardianEntity entity, ItemStack gunStack) {
+        // This is TaCZ's firearm melee/bash event, not the Guardian sword goal.
+        // PlayerAnimator remains exclusive to a TaCZ gun actually held in hand.
+        if (!isActiveGunAction(entity, gunStack)) {
+            return;
+        }
         State state = getOrCreateState(entity, gunStack);
         if (state == null) {
             return;
@@ -216,6 +227,12 @@ final class PlayerAnimatorBackend implements GuardianAnimationBackend {
     @Override
     public void resetAll() {
         active.clear();
+    }
+
+    private static boolean isActiveGunAction(BaseGuardianEntity entity, ItemStack eventGun) {
+        return entity.level().isClientSide
+                && NpcGuns.isGun(eventGun)
+                && NpcGuns.isGun(entity.getMainHandItem());
     }
 
     private State getState(BaseGuardianEntity entity) {
