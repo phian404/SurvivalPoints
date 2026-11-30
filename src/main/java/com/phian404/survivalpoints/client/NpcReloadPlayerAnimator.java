@@ -42,6 +42,7 @@ public final class NpcReloadPlayerAnimator {
     private static final int UPPER_LOOP_LAYER_PRIORITY = 20;
     private static final int UPPER_ACTION_LAYER_PRIORITY = 30;
     private static final int LOOP_FADE_TICKS = 8;
+    private static final int LOWER_STOP_FADE_TICKS = 4;
     private static final int ACTION_FADE_TICKS = 5;
     private static final Map<Integer, State> ACTIVE = new HashMap<>();
 
@@ -322,6 +323,8 @@ public final class NpcReloadPlayerAnimator {
                 new ModifierLayer<>(null, new SpeedModifier(1.0F));
         private final AnimationApplier applier;
         private String lowerLoopName = "";
+        // Длина (в тиках) текущего нижнего клипа — для нормализованной фазы.
+        private float lowerLoopTicks = 1.0F;
         private String upperLoopName = "";
         private boolean reloadClipAvailable;
 
@@ -358,15 +361,36 @@ public final class NpcReloadPlayerAnimator {
                 return;
             }
 
+            int fadeTicks = LOOP_FADE_TICKS;
+            KeyframeAnimationPlayer next = new KeyframeAnimationPlayer(animation.get());
+            if (!upper) {
+                if (name.endsWith("hold_lower")) {
+                    // Остановка: короткий переход в стойку, чтобы после
+                    // короткого движения не доигрывалась часть шага.
+                    fadeTicks = LOWER_STOP_FADE_TICKS;
+                } else if (hasLowerClip()) {
+                    // Ходьба↔бег: переносим нормализованную фазу цикла,
+                    // чтобы шаг не начинался заново с нулевого тика.
+                    next = new KeyframeAnimationPlayer(animation.get(), carriedStartTick(animation.get()));
+                }
+                lowerLoopTicks = Math.max(1, animation.get().getLength());
+            }
             layer.replaceAnimationWithFade(
-                    AbstractFadeModifier.standardFadeIn(LOOP_FADE_TICKS, Ease.INOUTSINE),
-                    new KeyframeAnimationPlayer(animation.get()));
+                    AbstractFadeModifier.standardFadeIn(fadeTicks, Ease.INOUTSINE), next);
 
             if (upper) {
                 upperLoopName = name;
             } else {
                 lowerLoopName = name;
             }
+        }
+
+        private int carriedStartTick(KeyframeAnimation target) {
+            if (lowerLoop.getAnimation() instanceof KeyframeAnimationPlayer current && current.isActive()) {
+                float phase = (current.getCurrentTick() % lowerLoopTicks) / lowerLoopTicks;
+                return (int) (phase * target.getLength());
+            }
+            return 0;
         }
 
         private boolean playOnce(String name, boolean replaceCurrent) {
