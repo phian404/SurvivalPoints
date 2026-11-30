@@ -44,6 +44,12 @@ public final class NpcReloadPlayerAnimator {
     private static final int LOOP_FADE_TICKS = 8;
     private static final int LOWER_STOP_FADE_TICKS = 2;
     private static final int ACTION_FADE_TICKS = 5;
+    // Шкала walkAnimation: сигнал = горизонтальное смещение за тик × 4.
+    // 0.24 — 6 см/тик (реальный шаг), 0.08 — 2 см/тик (практически ноль).
+    private static final float LOWER_START_SPEED = 0.24F;
+    private static final float LOWER_STOP_SPEED = 0.08F;
+    private static final int LOWER_START_TICKS = 2;
+    private static final int LOWER_STOP_TICKS = 3;
     private static final Map<Integer, State> ACTIVE = new HashMap<>();
 
     private NpcReloadPlayerAnimator() {
@@ -123,7 +129,7 @@ public final class NpcReloadPlayerAnimator {
             state.reloadClipAvailable = false;
         }
 
-        float aimProgress = state.updateLocomotion(entity);
+        float aimProgress = state.aimProgress;
         state.applier.setTickDelta(Mth.clamp(partialTick, 0.0F, 1.0F));
         // Верхний слой пока применяется только поворотом. Имена частей у
         // PlayerAnimator — camelCase, поэтому snake_case для рук ничего не делает:
@@ -173,8 +179,8 @@ public final class NpcReloadPlayerAnimator {
                 continue;
             }
 
+            state.tickLocomotion(guardian);
             state.stack.tick();
-            state.updateLocomotion(guardian);
             state.cleanupFinishedAction();
         }
     }
@@ -263,17 +269,20 @@ public final class NpcReloadPlayerAnimator {
         return "hold_upper";
     }
 
-    private static String lowerLoopName(BaseGuardianEntity entity, float movement) {
+    private static String lowerLoopName(BaseGuardianEntity entity, boolean moving) {
         if (entity.getVehicle() != null) {
             return "ride_lower";
         }
         if (!entity.onGround()) {
             return "hold_lower";
         }
-        if (entity.isSprinting() || movement > 0.05F) {
-            return entity.isCrouching() ? "crouch_walk_lower" : (entity.isSprinting() ? "run_lower" : "walk_lower");
+        if (!moving && !entity.isSprinting()) {
+            return entity.isCrouching() ? "crouch_lower" : "hold_lower";
         }
-        return entity.isCrouching() ? "crouch_lower" : "hold_lower";
+        if (entity.isSprinting()) {
+            return entity.isCrouching() ? "crouch_walk_lower" : "run_lower";
+        }
+        return entity.isCrouching() ? "crouch_walk_lower" : "walk_lower";
     }
 
     /**
@@ -325,6 +334,14 @@ public final class NpcReloadPlayerAnimator {
         private String lowerLoopName = "";
         // Длина (в тиках) текущего нижнего клипа — для нормализованной фазы.
         private float lowerLoopTicks = 1.0F;
+        // Фазу считаем сами: слой отдаёт наружу TransitionModifier, а не
+        // KeyframeAnimationPlayer, поэтому тик у него не прочитать.
+        private float lowerPhaseTicks = 0.0F;
+        private boolean lowerLocomotion = false;
+        private boolean moving = false;
+        private int movingTicks = 0;
+        private int idleTicks = 0;
+        private float aimProgress = 0.0F;
         private String upperLoopName = "";
         private boolean reloadClipAvailable;
 
@@ -341,13 +358,39 @@ public final class NpcReloadPlayerAnimator {
             return !lowerLoopName.isEmpty();
         }
 
-        private float updateLocomotion(BaseGuardianEntity entity) {
+        private void tickLocomotion(BaseGuardianEntity entity) {
             float movement = entity.walkAnimation.speed();
-            float aimProgress = aimingProgress(entity);
+            moving = resolveMoving(movement);
+            aimProgress = aimingProgress(entity);
             boolean aiming = aimProgress > 0.05F;
             setLoop(upperLoop, upperLoopName(entity, movement, aiming), true);
-            setLoop(lowerLoop, lowerLoopName(entity, movement), false);
-            return aimProgress;
+            setLoop(lowerLoop, lowerLoopName(entity, moving), false);
+            if (lowerLocomotion) {
+                lowerPhaseTicks += 1.0F;
+            }
+        }
+
+        /**
+         * Гистерезис с антидребезгом: шаг включается только после двух тиков
+         * выше {@link #LOWER_START_SPEED} и выключается после трёх тиков ниже
+         * {@link #LOWER_STOP_SPEED}. Между порогами состояние не меняется,
+         * поэтому у нулевой скорости walk/hold не переключаются подряд.
+         */
+        private boolean resolveMoving(float movement) {
+            if (moving) {
+                idleTicks = movement < LOWER_STOP_SPEED ? idleTicks + 1 : 0;
+                if (idleTicks >= LOWER_STOP_TICKS) {
+                    moving = false;
+                    idleTicks = 0;
+                }
+            } else {
+                movingTicks = movement > LOWER_START_SPEED ? movingTicks + 1 : 0;
+                if (movingTicks >= LOWER_START_TICKS) {
+                    moving = true;
+                    movingTicks = 0;
+                }
+            }
+            return moving;
         }
 
         private void setLoop(ModifierLayer<IAnimation> layer, String name, boolean upper) {
@@ -364,16 +407,22 @@ public final class NpcReloadPlayerAnimator {
             int fadeTicks = LOOP_FADE_TICKS;
             KeyframeAnimationPlayer next = new KeyframeAnimationPlayer(animation.get());
             if (!upper) {
-                if (name.endsWith("hold_lower")) {
-                    // Остановка: короткий переход в стойку, чтобы после
-                    // короткого движения не доигрывалась часть шага.
+                // Покой — любой нижний клип без шага/бега: hold_lower,
+                // crouch_lower, ride_lower.
+                boolean idle = !name.contains("walk") && !name.contains("run");
+                if (idle) {
+                    // Остановка: короткий переход в стойку, шаг не доигрываем.
                     fadeTicks = LOWER_STOP_FADE_TICKS;
-                } else if (hasLowerClip()) {
+                    lowerPhaseTicks = 0.0F;
+                } else if (lowerLocomotion) {
                     // Ходьба↔бег: переносим нормализованную фазу цикла,
                     // чтобы шаг не начинался заново с нулевого тика.
                     next = new KeyframeAnimationPlayer(animation.get(), carriedStartTick(animation.get()));
+                } else {
+                    lowerPhaseTicks = 0.0F;
                 }
                 lowerLoopTicks = Math.max(1, animation.get().getLength());
+                lowerLocomotion = !idle;
             }
             layer.replaceAnimationWithFade(
                     AbstractFadeModifier.standardFadeIn(fadeTicks, Ease.INOUTSINE), next);
@@ -386,11 +435,8 @@ public final class NpcReloadPlayerAnimator {
         }
 
         private int carriedStartTick(KeyframeAnimation target) {
-            if (lowerLoop.getAnimation() instanceof KeyframeAnimationPlayer current && current.isActive()) {
-                float phase = (current.getCurrentTick() % lowerLoopTicks) / lowerLoopTicks;
-                return (int) (phase * target.getLength());
-            }
-            return 0;
+            float phase = (lowerPhaseTicks % lowerLoopTicks) / lowerLoopTicks;
+            return (int) (phase * target.getLength());
         }
 
         private boolean playOnce(String name, boolean replaceCurrent) {
