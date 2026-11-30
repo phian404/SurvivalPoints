@@ -1402,18 +1402,6 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
             return;
         }
 
-        // Raised means only that the target is visible and within range. TaCZ
-        // raises the weapon asynchronously, so do not fire until its synced aim
-        // progress is complete and both body and head have actually settled.
-        com.tacz.guns.api.entity.IGunOperator operator =
-                com.tacz.guns.api.entity.IGunOperator.fromLivingEntity(this);
-        if (!operator.getSynIsAiming()
-                || operator.getSynAimingProgress() < 0.95F
-                || !this.isBodyAlignedWithTarget(target)
-                || !this.isHeadAlignedWithTarget(target)) {
-            return;
-        }
-
         if (this.tickCount % 20 == 0) {
             GuardianTrace.event(this, "gun: " + NpcGuns.lastResult(this)
                     + " | " + NpcGuns.describe(this));
