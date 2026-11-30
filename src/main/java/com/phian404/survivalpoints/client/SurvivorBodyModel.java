@@ -334,8 +334,11 @@ public class SurvivorBodyModel<T extends BaseSurvivorEntity> extends HumanoidMod
         if (progress <= 0.001F) {
             return;
         }
-        float pitch = headPitch * Mth.DEG_TO_RAD;
-        float yaw = netHeadYaw * Mth.DEG_TO_RAD;
+        float pitch = Mth.clamp(headPitch, -60.0F, 60.0F) * Mth.DEG_TO_RAD;
+        // netHeadYaw приходит без нормализации: у стража он доходил до -360°,
+        // и руки за время подъёма проворачивались на полный оборот (цель
+        // -6.6 рад при прогрессе 0→1). Это и читалось как «поднял и опустил».
+        float yaw = Mth.clamp(Mth.wrapDegrees(netHeadYaw), -80.0F, 80.0F) * Mth.DEG_TO_RAD;
         this.rightArm.xRot = Mth.lerp(progress, this.rightArm.xRot, -1.4F + pitch);
         this.rightArm.yRot = Mth.lerp(progress, this.rightArm.yRot, -0.3F + yaw);
         this.rightArm.zRot = Mth.lerp(progress, this.rightArm.zRot, 0.0F);
