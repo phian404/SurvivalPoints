@@ -72,6 +72,6 @@ public final class NpcReloadAnimationAssets
                                       ResourceManager manager, ProfilerFiller profiler) {
         animations.clear();
         animations.putAll(prepared);
-        NpcReloadPlayerAnimator.clearAll();
+        GuardianAnimation.resetAll();
     }
 }

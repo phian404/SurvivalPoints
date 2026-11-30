@@ -186,14 +186,15 @@ Action-клипы (reload/fire/melee) могут временно управля
 - `GuardianAnimation` — статический фасад в пакете `client`, единственное, что зовёт остальной код: `tick(ClientLevel)`, `apply(BaseGuardianEntity, HumanoidModel<?>, float)`, `beginReload(entity, stack)`, `finishReload(entity)`, `shot(entity, stack)`, `melee(entity, stack)`, `forget(entity)`, `resetAll()`. Ни одного типа `dev.kosmx.*` в импортах и сигнатурах.
 - `GuardianAnimationBackend` — тот же набор методов экземпляром; реализуют `PlayerAnimatorBackend` и `NativeGuardianBackend`.
 - `GuardianPoseInputs` — запись данных, которые сейчас считаются внутри адаптера: прогресс прицеливания, prone, crouch, sprint, vehicle, onGround, фактическое горизонтальное смещение за тик. Считается в фасаде раз за вызов и передаётся backend'у.
-- Выбор backend'а — приватный holder внутри фасада: поле типа интерфейса, `ModList.isLoaded("playeranimator")` один раз за сессию (не на кадр), создание PA-backend'а в `try/catch (Throwable)` с падением на Native и одной записью в лог.
+- Выбор backend'а — приватный holder внутри фасада: поле типа интерфейса, `ModList.isLoaded("playeranimator")` один раз за сессию (не на кадр), создание PA-backend'а в `try/catch` с падением на Native и одной записью в лог. Ловятся только ожидаемые ошибки загрузки и инициализации PlayerAnimator: `LinkageError` (включая `NoClassDefFoundError`), `ExceptionInInitializerError`, `RuntimeException` и его подтипы. Безусловный `catch (Throwable)` не используется — `OutOfMemoryError`, `ThreadDeath` и прочие `Error` вне перечисленного не перехватываются и не маскируются.
 
 Что переходит в PlayerAnimator Backend — целиком внутренности нынешнего `NpcReloadPlayerAnimator`: `State` с `AnimationStack`, тремя `ModifierLayer` и `AnimationApplier` (`:325-480`), `setLoop`, `carriedStartTick`, `resolveMoving`, `tickLocomotion`, `playOnce`, `fadeAction`, `cleanupFinishedAction`, `updateRotationOnly` (`:159`), `applyStationaryCombatStance` (`:297`), `upperLoopName`/`lowerLoopName`, `getOrCreateState` (TaCZ `getPlayerAnimator3rd()` плюс кэш клипов) и сам `apply`.
 
 В общий слой уходит: `aimingProgress`/`isProne`/признаки движения (в `GuardianPoseInputs`) и `model.hat.copyFrom(model.head)` (`NpcReloadPlayerAnimator.java:155`) — после разделения копирование выполняется в `GuardianModel` для обоих backend'ов (для Native это no-op: ванильный `setupAnim` уже копирует hat).
 
-Native Backend без дублирования:
+Native Backend — строго pass-through:
 
+- на этапе 0 Native Backend не реализует собственных процедурных поз: существующая ванильная походка, оружейная стойка, прицеливание и процедурная перезарядка продолжают работать через текущий модельный конвейер (`SurvivorBodyModel`/`GuardianModel.setupAnim`), дублирование запрещено;
 - базовое поведение без PlayerAnimator уже реализовано и лежит не в адаптере, а в `SurvivorBodyModel.applyWeaponAim` (`SurvivorBodyModel.java:325`) и в процедурном оверлее перезарядки внутри `GuardianModel.setupAnim` (`ModEntityRenderers.java:365`), который берёт вес из `NpcReloadAnimation.getPose`;
 - поэтому `NativeGuardianBackend` делается сквозным: `apply` сразу возвращает управление, `tick` и события пустые; он ничего не переписывает и ничего не дублирует, а `NpcReloadAnimation` остаётся нетронутым — его по-прежнему читает модель;
 - честная оговорка: процедурный оверлей перезарядки и сейчас пишет в руки поверх клипа `reload_upper` — это существующее двойное владение руками, а не приобретённое этапом 0; его разбор остаётся на этап C.

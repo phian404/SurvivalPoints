@@ -35,9 +35,10 @@ import java.util.UUID;
  * uses for players, but on SurvivalPoints Guardian humanoid models.
  *
  * <p>All state is client-only and keyed per entity. TaCZ remains authoritative
- * for aiming, shooting, melee and reload gameplay state.
+ * for aiming, shooting, melee and reload gameplay state. Все типы
+ * {@code dev.kosmx.*} живут только здесь и в {@link NpcReloadAnimationAssets}.
  */
-public final class NpcReloadPlayerAnimator {
+final class PlayerAnimatorBackend implements GuardianAnimationBackend {
     private static final int LOWER_LAYER_PRIORITY = 10;
     private static final int UPPER_LOOP_LAYER_PRIORITY = 20;
     private static final int UPPER_ACTION_LAYER_PRIORITY = 30;
@@ -52,16 +53,18 @@ public final class NpcReloadPlayerAnimator {
     private static final float LOWER_STOP_SPEED = 0.004F;
     private static final int LOWER_START_TICKS = 2;
     private static final int LOWER_STOP_TICKS = 3;
-    private static final Map<Integer, State> ACTIVE = new HashMap<>();
 
-    private NpcReloadPlayerAnimator() {
+    private final Map<Integer, State> active = new HashMap<>();
+
+    PlayerAnimatorBackend() {
     }
 
     /**
      * Called by the TaCZ reload event. The action layer takes priority over
      * locomotion while the lower-body walk cycle can continue independently.
      */
-    public static boolean begin(BaseGuardianEntity entity, ItemStack gunStack) {
+    @Override
+    public boolean beginReload(BaseGuardianEntity entity, ItemStack gunStack) {
         State state = getOrCreateState(entity, gunStack);
         if (state == null) {
             return false;
@@ -72,14 +75,16 @@ public final class NpcReloadPlayerAnimator {
         return state.reloadClipAvailable;
     }
 
-    public static void finish(BaseGuardianEntity entity) {
+    @Override
+    public void finishReload(BaseGuardianEntity entity) {
         State state = getState(entity);
         if (state != null) {
             state.fadeAction();
         }
     }
 
-    public static void shoot(BaseGuardianEntity entity, ItemStack gunStack) {
+    @Override
+    public void shot(BaseGuardianEntity entity, ItemStack gunStack) {
         State state = getOrCreateState(entity, gunStack);
         if (state == null) {
             return;
@@ -93,7 +98,8 @@ public final class NpcReloadPlayerAnimator {
         state.playOnce(animation, false);
     }
 
-    public static void melee(BaseGuardianEntity entity, ItemStack gunStack) {
+    @Override
+    public void melee(BaseGuardianEntity entity, ItemStack gunStack) {
         State state = getOrCreateState(entity, gunStack);
         if (state == null) {
             return;
@@ -111,10 +117,12 @@ public final class NpcReloadPlayerAnimator {
      * Applies the current upper/lower animation stack after vanilla and TaCZ
      * have calculated the Guardian's base humanoid pose.
      */
-    public static boolean apply(BaseGuardianEntity entity, HumanoidModel<?> model, float partialTick) {
+    @Override
+    public boolean apply(BaseGuardianEntity entity, HumanoidModel<?> model, float partialTick,
+            GuardianPoseInputs inputs) {
         ItemStack held = entity.getMainHandItem();
         if (!NpcGuns.isGun(held)) {
-            clear(entity);
+            forget(entity);
             return false;
         }
 
@@ -131,7 +139,7 @@ public final class NpcReloadPlayerAnimator {
             state.reloadClipAvailable = false;
         }
 
-        float aimProgress = state.aimProgress;
+        float aimProgress = inputs.aimProgress();
         state.applier.setTickDelta(Mth.clamp(partialTick, 0.0F, 1.0F));
         // Верхний слой пока применяется только поворотом. Имена частей у
         // PlayerAnimator — camelCase, поэтому snake_case для рук ничего не делает:
@@ -156,18 +164,9 @@ public final class NpcReloadPlayerAnimator {
         return true;
     }
 
-    private static void updateRotationOnly(AnimationApplier applier, String partName, ModelPart part) {
-        float x = part.x;
-        float y = part.y;
-        float z = part.z;
-        applier.updatePart(partName, part);
-        part.x = x;
-        part.y = y;
-        part.z = z;
-    }
-
-    public static void tick(ClientLevel level) {
-        Iterator<Map.Entry<Integer, State>> iterator = ACTIVE.entrySet().iterator();
+    @Override
+    public void tick(ClientLevel level) {
+        Iterator<Map.Entry<Integer, State>> iterator = active.entrySet().iterator();
         while (iterator.hasNext()) {
             Map.Entry<Integer, State> entry = iterator.next();
             State state = entry.getValue();
@@ -187,23 +186,25 @@ public final class NpcReloadPlayerAnimator {
         }
     }
 
-    public static void clear(BaseGuardianEntity entity) {
-        State state = ACTIVE.get(entity.getId());
+    @Override
+    public void forget(BaseGuardianEntity entity) {
+        State state = active.get(entity.getId());
         if (state != null && state.uuid.equals(entity.getUUID())) {
-            ACTIVE.remove(entity.getId());
+            active.remove(entity.getId());
         }
     }
 
-    public static void clearAll() {
-        ACTIVE.clear();
+    @Override
+    public void resetAll() {
+        active.clear();
     }
 
-    private static State getState(BaseGuardianEntity entity) {
-        State state = ACTIVE.get(entity.getId());
+    private State getState(BaseGuardianEntity entity) {
+        State state = active.get(entity.getId());
         return state != null && state.uuid.equals(entity.getUUID()) ? state : null;
     }
 
-    private static State getOrCreateState(BaseGuardianEntity entity, ItemStack gunStack) {
+    private State getOrCreateState(BaseGuardianEntity entity, ItemStack gunStack) {
         if (!entity.level().isClientSide || !(gunStack.getItem() instanceof IGun)) {
             return null;
         }
@@ -228,7 +229,7 @@ public final class NpcReloadPlayerAnimator {
         }
 
         State created = new State(entity, animationSet);
-        ACTIVE.put(entity.getId(), created);
+        active.put(entity.getId(), created);
         com.mojang.logging.LogUtils.getLogger().info(
                 "NPC PlayerAnimator enabled: entity={}, set={}, hold_upper={}, walk_upper={}, run_upper={}, aim_upper={}, hold_lower={}, walk_lower={}, run_lower={}, reload_upper={}",
                 entity.getUUID(), animationSet,
@@ -320,6 +321,16 @@ public final class NpcReloadPlayerAnimator {
         model.leftLeg.yRot += legYaw;
         model.rightLeg.zRot += legRoll;
         model.leftLeg.zRot -= legRoll;
+    }
+
+    private static void updateRotationOnly(AnimationApplier applier, String partName, ModelPart part) {
+        float x = part.x;
+        float y = part.y;
+        float z = part.z;
+        applier.updatePart(partName, part);
+        part.x = x;
+        part.y = y;
+        part.z = z;
     }
 
     private static final class State {

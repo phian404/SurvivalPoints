@@ -1,0 +1,85 @@
+package com.phian404.survivalpoints.client;
+
+import com.phian404.survivalpoints.entity.BaseGuardianEntity;
+import net.minecraft.client.model.HumanoidModel;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.world.item.ItemStack;
+import net.minecraftforge.fml.ModList;
+
+/**
+ * Общий фасад анимаций стража. Единственное, что вызывает остальной код —
+ * модель ({@code GuardianModel.setupAnim}) и клиентские события TaCZ.
+ *
+ * <p>Выбор backend'а выполняется один раз за сессию в {@link Holder}:
+ * {@code ModList.isLoaded("playeranimator")} проверяется при первом обращении,
+ * а не на каждый кадр, и результат сохраняется до конца работы клиента.
+ * Если создание PlayerAnimator-backend'а падает с ожидаемой ошибкой загрузки
+ * ({@link LinkageError}, включая {@code NoClassDefFoundError} и
+ * {@code ExceptionInInitializerError}, либо {@link RuntimeException}),
+ * фасад остаётся на {@link NativeGuardianBackend} и пишет одну запись в лог.
+ * Прочие {@code Error} ({@code OutOfMemoryError}, {@code ThreadDeath} и т.п.)
+ * намеренно не перехватываются.
+ */
+public final class GuardianAnimation {
+    private GuardianAnimation() {
+    }
+
+    /**
+     * Накладывает анимацию на готовую позу модели. Возвращает true, когда
+     * backend менял позу и модель должна обновить оверлей скина на голове.
+     */
+    public static boolean apply(BaseGuardianEntity entity, HumanoidModel<?> model, float partialTick) {
+        return Holder.BACKEND.apply(entity, model, partialTick, GuardianPoseInputs.of(entity));
+    }
+
+    public static void tick(ClientLevel level) {
+        Holder.BACKEND.tick(level);
+    }
+
+    public static boolean beginReload(BaseGuardianEntity entity, ItemStack gunStack) {
+        return Holder.BACKEND.beginReload(entity, gunStack);
+    }
+
+    public static void finishReload(BaseGuardianEntity entity) {
+        Holder.BACKEND.finishReload(entity);
+    }
+
+    public static void shot(BaseGuardianEntity entity, ItemStack gunStack) {
+        Holder.BACKEND.shot(entity, gunStack);
+    }
+
+    public static void melee(BaseGuardianEntity entity, ItemStack gunStack) {
+        Holder.BACKEND.melee(entity, gunStack);
+    }
+
+    public static void forget(BaseGuardianEntity entity) {
+        Holder.BACKEND.forget(entity);
+    }
+
+    public static void resetAll() {
+        Holder.BACKEND.resetAll();
+    }
+
+    /**
+     * Ленивый holder: инициализация — при первом обращении к анимациям, уже
+     * после того как клиентские моды загружены. Единственная точка, где
+     * упоминается {@link PlayerAnimatorBackend}.
+     */
+    private static final class Holder {
+        private static final GuardianAnimationBackend BACKEND = createBackend();
+
+        private static GuardianAnimationBackend createBackend() {
+            if (!ModList.get().isLoaded("playeranimator")) {
+                return NativeGuardianBackend.INSTANCE;
+            }
+            try {
+                return new PlayerAnimatorBackend();
+            } catch (LinkageError | RuntimeException failure) {
+                com.mojang.logging.LogUtils.getLogger().error(
+                        "PlayerAnimator backend is unavailable, using the native model pipeline",
+                        failure);
+                return NativeGuardianBackend.INSTANCE;
+            }
+        }
+    }
+}
