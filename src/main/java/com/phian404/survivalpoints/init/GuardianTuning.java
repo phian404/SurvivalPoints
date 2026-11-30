@@ -44,6 +44,15 @@ public final class GuardianTuning {
      */
     public static final int EAT_PULSE_TIMEOUT_TICKS = 20;
 
+    /**
+     * Скорость возврата головы к курсу корпуса во время еды, градусов за тик.
+     *
+     * <p>Гол еды держит {@code Flag.LOOK}, LookControl молчит, и без этого
+     * голова застывает в боевом развороте до конца еды — на клиенте из-за неё
+     * скручивает корпус и позу рук.
+     */
+    public static final float EAT_HEAD_RELAX_SPEED_DEG = 10.0F;
+
     // ==================== Диагностика ====================
 
     /**

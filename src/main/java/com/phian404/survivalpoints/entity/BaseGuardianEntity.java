@@ -893,6 +893,16 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         // остаётся висеть после отбрасывания.
         GuardianHangDetector.check(this);
 
+        // Во время еды голова не застывает в боевом развороте: гол еды держит
+        // Flag.LOOK, LookControl молчит, и без этого страж доедает хлеб с
+        // головой, свёрнутой на цель, — из-за неё на клиенте скручивает и позу.
+        if (this.isEating()) {
+            float offset = Mth.clamp(Mth.wrapDegrees(this.getYRot() - this.headYaw),
+                    -GuardianTuning.EAT_HEAD_RELAX_SPEED_DEG, GuardianTuning.EAT_HEAD_RELAX_SPEED_DEG);
+            this.headYaw = Mth.wrapDegrees(this.headYaw + offset);
+            this.setYHeadRot(this.headYaw);
+        }
+
         // В покое голова держится строго ровно. LookControl каждый тик сбрасывает
         // наклон в ноль, но если активен LookAtPlayerGoal, он тут же снова наклоняет
         // голову к игроку. Гасим наклон принудительно — в покое страж смотрит перед собой.
@@ -1365,6 +1375,16 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
      * новый арбалет. Поэтому оружие переезжает в инвентарь и возвращается
      * оттуда через {@link #equipGunFromInventory(ItemStack)}.
      */
+    public boolean canStowGunForEating() {
+        ItemStack held = this.getMainHandItem();
+        if (!NpcGuns.isGun(held)) {
+            return true;
+        }
+        // Симуляция: если положить оружие некуда, еда не должна начинаться —
+        // иначе оружие упало бы на землю прямо на глазах у игрока.
+        return this.getInventory().insertItem(0, held.copy(), true).isEmpty();
+    }
+
     public void stowGunForEating() {
         ItemStack held = this.getMainHandItem();
         if (!NpcGuns.isGun(held)) {
