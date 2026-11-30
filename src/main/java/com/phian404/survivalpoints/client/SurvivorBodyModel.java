@@ -2,6 +2,7 @@ package com.phian404.survivalpoints.client;
 
 import com.phian404.survivalpoints.ModModelLayers;
 import com.phian404.survivalpoints.entity.BaseSurvivorEntity;
+import com.phian404.survivalpoints.entity.ai.NpcGuns;
 import com.phian404.survivalpoints.entity.role.SurvivorGender;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.HumanoidModel;
@@ -308,7 +309,10 @@ public class SurvivorBodyModel<T extends BaseSurvivorEntity> extends HumanoidMod
             underside.visible = showChest;
         }
         super.setupAnim(entity, limbSwing, limbSwingAmount, ageInTicks, netHeadYaw, headPitch);
-        if (!deferWeaponAimToSubclass()) {
+        // Владелец рук задаётся оружием, а не backend'ом: с оружием TaCZ руки
+        // ставит его HumanoidModelMixin каждый кадр, и процедурный прицел поверх
+        // ломает его собственную анимацию показа — «поднял, опустил, выстрелил».
+        if (!deferWeaponAimToSubclass() && !NpcGuns.isGun(entity.getMainHandItem())) {
             applyWeaponAim(entity, netHeadYaw, headPitch);
         }
     }
