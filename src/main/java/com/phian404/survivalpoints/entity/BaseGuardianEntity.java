@@ -2369,10 +2369,19 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
             this.advanceHeadYaw(desiredYaw);
         }
 
+        boolean gunAiming = NpcGuns.isGun(this.getMainHandItem())
+                && this.gunFacingGraceTicks > 0;
+        boolean bodyOnTarget = this.bodyFacesTarget || gunAiming;
+
         // Голова никогда не выходит за допустимый угол относительно корпуса.
-        float headOffset = Mth.clamp(Mth.wrapDegrees(this.headYaw - this.bodyYaw),
+        // Отсчёт идёт от того курса, который увидит клиент: при движении по
+        // маршруту корпус ведёт путь (yRot), а не доворот к цели (bodyYaw).
+        // Если мерить от bodyYaw, корпус и голова на клиенте расходятся больше
+        // человеческого предела, и руки разворачиваются на пол-оборота.
+        float visibleBodyYaw = bodyOnTarget ? this.bodyYaw : this.getYRot();
+        float headOffset = Mth.clamp(Mth.wrapDegrees(this.headYaw - visibleBodyYaw),
                 -GuardianTuning.MAX_HEAD_YAW_OFFSET, GuardianTuning.MAX_HEAD_YAW_OFFSET);
-        this.headYaw = Mth.wrapDegrees(this.bodyYaw + headOffset);
+        this.headYaw = Mth.wrapDegrees(visibleBodyYaw + headOffset);
 
         // Наклон головы ведётся отдельно от yaw и ограничен по вертикали.
         double horizontal = Math.sqrt(dx * dx + dz * dz);
@@ -2384,9 +2393,7 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
                 -GuardianTuning.MAX_HEAD_PITCH, GuardianTuning.MAX_HEAD_PITCH);
         this.headPitch = Mth.lerp(GuardianTuning.FACE_PITCH_SPEED, this.headPitch, desiredPitch);
 
-        boolean gunAiming = NpcGuns.isGun(this.getMainHandItem())
-                && this.gunFacingGraceTicks > 0;
-        if (this.bodyFacesTarget || gunAiming) {
+        if (bodyOnTarget) {
             // При strafe bodyFacesTarget уже true: сохраняем штатный курс тела.
             // На маршруте поворот остаётся прежним и не меняет вектор движения.
             this.setYRot(this.bodyYaw);
