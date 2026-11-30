@@ -12,8 +12,6 @@ import com.tacz.guns.config.common.GunConfig;
 import com.tacz.guns.resource.pojo.data.gun.Bolt;
 import com.tacz.guns.sound.SoundManager;
 import net.minecraft.client.Minecraft;
-import net.minecraft.sounds.SoundEvents;
-import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.common.MinecraftForge;
@@ -148,21 +146,16 @@ public final class NpcReloadClientEvents {
         }
     }
 
-    private static void playFallbackReloadSound(BaseGuardianEntity entity) {
-        // A direct vanilla client-level sound is the guaranteed fallback if the
-        // active gun pack does not define either reload sound.
-        Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft.level != null) {
-            minecraft.level.playLocalSound(
-                    entity.getX(), entity.getY(), entity.getZ(),
-                    SoundEvents.CROSSBOW_LOADING_MIDDLE,
-                    SoundSource.PLAYERS, 0.9F, 1.0F, false);
-        }
+    private static void logMissingReloadSound(IGun gun, ItemStack gunStack) {
+        com.mojang.logging.LogUtils.getLogger().warn(
+                "No reload sound could be resolved from TaCZ gun pack: gun={}, item={}",
+                gun.getGunId(gunStack), gunStack.getItem());
     }
 
     private static void playGunpackReloadSound(BaseGuardianEntity entity, ItemStack gunStack) {
         if (!(gunStack.getItem() instanceof IGun gun)) {
-            playFallbackReloadSound(entity);
+            com.mojang.logging.LogUtils.getLogger().warn(
+                    "Cannot resolve TaCZ reload sound for non-TaCZ NPC weapon: {}", gunStack.getItem());
             return;
         }
 
@@ -188,11 +181,9 @@ public final class NpcReloadClientEvents {
                         entity, display.getSounds(alternative), 1.0F, 1.0F, distance);
             }
             if (played == null) {
-                com.mojang.logging.LogUtils.getLogger().info(
-                        "No TaCZ reload sound in gun pack for {}; using vanilla fallback", gun.getGunId(gunStack));
-                playFallbackReloadSound(entity);
+                logMissingReloadSound(gun, gunStack);
             }
-        }, () -> playFallbackReloadSound(entity));
+        }, () -> logMissingReloadSound(gun, gunStack));
     }
 
     private static final class ReloadTrack {
