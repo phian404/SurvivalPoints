@@ -121,7 +121,7 @@ public final class NpcReloadPlayerAnimator {
             state.reloadClipAvailable = false;
         }
 
-        state.updateLocomotion(entity);
+        float aimProgress = state.updateLocomotion(entity);
         state.applier.setTickDelta(Mth.clamp(partialTick, 0.0F, 1.0F));
         state.applier.updatePart("head", model.head);
         state.applier.updatePart("torso", model.body);
@@ -144,6 +144,7 @@ public final class NpcReloadPlayerAnimator {
         model.leftLeg.x = leftLegX;
         model.leftLeg.y = leftLegY;
         model.leftLeg.z = leftLegZ;
+        applyStationaryCombatStance(entity, model, aimProgress);
         // Ванильный setupAnim копирует оверлей скина с головы до того, как клип её
         // поворачивает, поэтому волосы отстают от головы. Копируем после позы.
         model.hat.copyFrom(model.head);
@@ -268,6 +269,40 @@ public final class NpcReloadPlayerAnimator {
         return entity.isCrouching() ? "crouch_lower" : "hold_lower";
     }
 
+    /**
+     * Небольшая процедурная стойка поверх hold_lower: TaCZ не предоставляет
+     * универсальный aim_lower, поэтому при неподвижном прицеливании добавляем
+     * симметричное расставление ног и лёгкий перенос в готовую стойку.
+     * Ходьбу, бег, приседание, плавание и посадку не переопределяем.
+     */
+    private static void applyStationaryCombatStance(
+            BaseGuardianEntity entity, HumanoidModel<?> model, float aimProgress) {
+        if (aimProgress <= 0.05F
+                || !entity.onGround()
+                || entity.isCrouching()
+                || entity.isSprinting()
+                || entity.getVehicle() != null
+                || entity.walkAnimation.speed() > 0.05F
+                || isProne(entity)) {
+            return;
+        }
+
+        float weight = Mth.clamp(aimProgress, 0.0F, 1.0F);
+        float spread = 0.5F * weight;
+        float legBend = 0.12F * weight;
+        float legYaw = 0.10F * weight;
+        float legRoll = 0.025F * weight;
+
+        model.rightLeg.x -= spread;
+        model.leftLeg.x += spread;
+        model.rightLeg.xRot += legBend;
+        model.leftLeg.xRot += legBend;
+        model.rightLeg.yRot -= legYaw;
+        model.leftLeg.yRot += legYaw;
+        model.rightLeg.zRot += legRoll;
+        model.leftLeg.zRot -= legRoll;
+    }
+
     private static final class State {
         private final UUID uuid;
         private final ResourceLocation animationSet;
@@ -292,11 +327,13 @@ public final class NpcReloadPlayerAnimator {
             applier = new AnimationApplier(stack);
         }
 
-        private void updateLocomotion(BaseGuardianEntity entity) {
+        private float updateLocomotion(BaseGuardianEntity entity) {
             float movement = entity.walkAnimation.speed();
-            boolean aiming = aimingProgress(entity) > 0.05F;
+            float aimProgress = aimingProgress(entity);
+            boolean aiming = aimProgress > 0.05F;
             setLoop(upperLoop, upperLoopName(entity, movement, aiming), true);
             setLoop(lowerLoop, lowerLoopName(entity, movement), false);
+            return aimProgress;
         }
 
         private void setLoop(ModifierLayer<IAnimation> layer, String name, boolean upper) {
