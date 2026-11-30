@@ -5,6 +5,7 @@ import com.phian404.survivalpoints.entity.BaseGuardianEntity;
 import com.phian404.survivalpoints.entity.BaseSurvivorEntity;
 import com.phian404.survivalpoints.entity.BaseSurvivorNpcEntity;
 import com.phian404.survivalpoints.entity.SurvivorSkin;
+import com.phian404.survivalpoints.entity.ai.NpcGuns;
 import com.phian404.survivalpoints.entity.role.SurvivorGender;
 import com.phian404.survivalpoints.init.ModEntities;
 import net.minecraft.client.Minecraft;
@@ -451,7 +452,14 @@ public class ModEntityRenderers {
             // Прицел применяется последним, но уступает клипу перезарядки:
             // пока он играет, руки принадлежат ему, а прицел возвращается сразу
             // после — иначе анимация перезарядки не видна.
-            if (!currentEating && reloadWeight <= 0.001F && GuardianAnimation.usesNativeBackend()) {
+            //
+            // Владелец рук задаётся контрактом, а не backend'ом: для оружия TACZ
+            // руки каждый кадр ставит сам TaCZ (HumanoidModelMixin → InnerThirdPersonManager),
+            // и наша поза лишь перезаписывает его прицеливание стойкой удержания.
+            // Поэтому при оружии TaCZ процедурный прицел не применяется; безоружный
+            // страж и остальные предметы идут прежним путём.
+            if (!currentEating && reloadWeight <= 0.001F && GuardianAnimation.usesNativeBackend()
+                    && !NpcGuns.isGun(entity.getMainHandItem())) {
                 applyWeaponAim(entity, netHeadYaw, headPitch);
             }
 
