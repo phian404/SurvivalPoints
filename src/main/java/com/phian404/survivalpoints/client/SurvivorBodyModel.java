@@ -335,7 +335,13 @@ public class SurvivorBodyModel<T extends BaseSurvivorEntity> extends HumanoidMod
             return;
         }
         float pitch = headPitch * Mth.DEG_TO_RAD;
-        float yaw = netHeadYaw * Mth.DEG_TO_RAD;
+        // netHeadYaw — угол головы относительно корпуса, и он приходит без
+        // нормализации: когда голова и корпус оказываются по разные стороны
+        // стыка ±180, разница доходит до ±360. Для головы это безвредно
+        // (полный оборот равен нулю), но lerp к такому углу ведёт руку по
+        // всему кругу. wrapDegrees оставляет обычные кадры без изменений и
+        // сводит стык к эквивалентному углу в (-180, 180].
+        float yaw = Mth.wrapDegrees(netHeadYaw) * Mth.DEG_TO_RAD;
         this.rightArm.xRot = Mth.lerp(progress, this.rightArm.xRot, -1.4F + pitch);
         this.rightArm.yRot = Mth.lerp(progress, this.rightArm.yRot, -0.3F + yaw);
         this.rightArm.zRot = Mth.lerp(progress, this.rightArm.zRot, 0.0F);
