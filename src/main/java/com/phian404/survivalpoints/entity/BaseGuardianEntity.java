@@ -1494,11 +1494,13 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
             return;
         }
 
-        if (this.tickCount % 20 == 0) {
-            GuardianTrace.event(this, "gun: " + NpcGuns.lastResult(this)
-                    + " | " + NpcGuns.describe(this));
-        }
         NpcGuns.FireOutcome outcome = NpcGuns.fire(this, target);
+        if (this.tickCount % 20 == 0) {
+            GuardianTrace.event(this, "gun: result=" + NpcGuns.lastResult(this)
+                    + " outcome=" + outcome
+                    + " | " + NpcGuns.describe(this)
+                    + " | " + NpcGuns.describeOperatorState(this));
+        }
         switch (outcome) {
             case FIRED -> this.gunShotDelay = 2;
             case NEEDS_RELOAD -> {
