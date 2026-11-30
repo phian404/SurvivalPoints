@@ -69,10 +69,12 @@ public final class GuardianAnimation {
         private static final GuardianAnimationBackend BACKEND = createBackend();
 
         private static GuardianAnimationBackend createBackend() {
-            // Временный debug-переключатель: dev-клиент всегда грузит
-            // PlayerAnimator, поэтому поведение без него проверяется файлом
-            // native-anim.debug в каталоге игры (run/).
-            if (new java.io.File("native-anim.debug").exists()) {
+            // Временный debug-переключатель: dev-клиент может грузить
+            // PlayerAnimator даже при compileOnly, поэтому поведение без него
+            // проверяется файлом native-anim.debug в каталоге игры (run/) или
+            // в корне проекта (рабочая папка launch-конфигурации VS Code).
+            if (new java.io.File("native-anim.debug").exists()
+                    || new java.io.File("run/native-anim.debug").exists()) {
                 com.mojang.logging.LogUtils.getLogger().info(
                         "native-anim.debug found: PlayerAnimator backend is off for this session");
                 return NativeGuardianBackend.INSTANCE;
