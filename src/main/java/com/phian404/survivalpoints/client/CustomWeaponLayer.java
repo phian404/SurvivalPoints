@@ -22,6 +22,8 @@ import com.phian404.survivalpoints.entity.ai.NpcGuns;
 
 public class CustomWeaponLayer<T extends LivingEntity, M extends HumanoidModel<T>> extends RenderLayer<T, M> {
 
+    private int lastDrawTraceTick = -1;
+
     public CustomWeaponLayer(RenderLayerParent<T, M> renderer) {
         super(renderer);
     }
@@ -32,6 +34,22 @@ public class CustomWeaponLayer<T extends LivingEntity, M extends HumanoidModel<T
 
         if (!itemstack.isEmpty()) {
             M model = this.getParentModel();
+
+            // Снимок в момент отрисовки: тот же model=, что и в [SP-POSE],
+            // показывает, доехала ли поза прицела до слоя оружия. Одна строка
+            // на 10 тиков сущности, не на кадр.
+            if (entity.tickCount % 10 == 0 && this.lastDrawTraceTick != entity.tickCount) {
+                this.lastDrawTraceTick = entity.tickCount;
+                com.mojang.logging.LogUtils.getLogger().info(
+                        "[SP-DRAW] g{} model={} item={} right=({},{},{}) left=({},{},{})",
+                        entity.getId(), System.identityHashCode(model), itemstack.getItem(),
+                        String.format(java.util.Locale.ROOT, "%.3f", model.rightArm.xRot),
+                        String.format(java.util.Locale.ROOT, "%.3f", model.rightArm.yRot),
+                        String.format(java.util.Locale.ROOT, "%.3f", model.rightArm.zRot),
+                        String.format(java.util.Locale.ROOT, "%.3f", model.leftArm.xRot),
+                        String.format(java.util.Locale.ROOT, "%.3f", model.leftArm.yRot),
+                        String.format(java.util.Locale.ROOT, "%.3f", model.leftArm.zRot));
+            }
 
             poseStack.pushPose();
             model.rightArm.translateAndRotate(poseStack);
