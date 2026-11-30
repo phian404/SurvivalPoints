@@ -308,6 +308,12 @@ public class ModEntityRenderers {
         }
 
         @Override
+        protected boolean deferWeaponAimToSubclass() {
+            // In native mode the final aim pose must be applied after guardian overlays.
+            return GuardianAnimation.usesNativeBackend();
+        }
+
+        @Override
         public void setupAnim(BaseGuardianEntity entity, float limbSwing, float limbSwingAmount, float ageInTicks, float netHeadYaw, float headPitch) {
             // Поза арбалета определяется предметом в руке, а не состоянием:
             // предмет доступен клиенту и не зависит от синхронизации enum.
@@ -430,6 +436,12 @@ public class ModEntityRenderers {
                     this.leftArm.yRot = net.minecraft.util.Mth.lerp(weight, this.leftArm.yRot, leftY);
                     this.leftArm.zRot = net.minecraft.util.Mth.lerp(weight, this.leftArm.zRot, leftZ);
                 }
+            }
+
+            // Native aiming is applied last: reload/action overlays above must not
+            // leave a raised guardian holding the gun in the lowered reload pose.
+            if (!currentEating && GuardianAnimation.usesNativeBackend()) {
+                applyWeaponAim(entity, netHeadYaw, headPitch);
             }
 
             // Анимацию удара мечом не трогаем: её рисует ванильная
