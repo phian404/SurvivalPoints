@@ -32,6 +32,11 @@ public final class GuardianAnimation {
         return Holder.BACKEND.apply(entity, model, partialTick, GuardianPoseInputs.of(entity));
     }
 
+    /** True when the no-PlayerAnimator procedural model pipeline is active. */
+    public static boolean usesNativeBackend() {
+        return Holder.BACKEND instanceof NativeGuardianBackend;
+    }
+
     public static void tick(ClientLevel level) {
         Holder.BACKEND.tick(level);
     }
