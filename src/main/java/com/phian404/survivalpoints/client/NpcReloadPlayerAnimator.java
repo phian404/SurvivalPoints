@@ -125,11 +125,10 @@ public final class NpcReloadPlayerAnimator {
         state.applier.setTickDelta(Mth.clamp(partialTick, 0.0F, 1.0F));
         state.applier.updatePart("head", model.head);
         state.applier.updatePart("torso", model.body);
-        state.applier.updatePart("body", model.body);
-        state.applier.updatePart("rightArm", model.rightArm);
-        state.applier.updatePart("leftArm", model.leftArm);
-        state.applier.updatePart("rightLeg", model.rightLeg);
-        state.applier.updatePart("leftLeg", model.leftLeg);
+        state.applier.updatePart("right_arm", model.rightArm);
+        state.applier.updatePart("left_arm", model.leftArm);
+        state.applier.updatePart("right_leg", model.rightLeg);
+        state.applier.updatePart("left_leg", model.leftLeg);
         return true;
     }
 
@@ -196,6 +195,17 @@ public final class NpcReloadPlayerAnimator {
 
         State created = new State(entity, animationSet);
         ACTIVE.put(entity.getId(), created);
+        com.mojang.logging.LogUtils.getLogger().debug(
+                "NPC PlayerAnimator enabled: entity={}, set={}, hold_upper={}, walk_upper={}, run_upper={}, aim_upper={}, hold_lower={}, walk_lower={}, run_lower={}, reload_upper={}",
+                entity.getUUID(), animationSet,
+                NpcReloadAnimationAssets.get().find(animationSet, "hold_upper").isPresent(),
+                NpcReloadAnimationAssets.get().find(animationSet, "walk_upper").isPresent(),
+                NpcReloadAnimationAssets.get().find(animationSet, "run_upper").isPresent(),
+                NpcReloadAnimationAssets.get().find(animationSet, "aim_upper").isPresent(),
+                NpcReloadAnimationAssets.get().find(animationSet, "hold_lower").isPresent(),
+                NpcReloadAnimationAssets.get().find(animationSet, "walk_lower").isPresent(),
+                NpcReloadAnimationAssets.get().find(animationSet, "run_lower").isPresent(),
+                NpcReloadAnimationAssets.get().find(animationSet, "reload_upper").isPresent());
         return created;
     }
 
