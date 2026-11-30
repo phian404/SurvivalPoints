@@ -1,6 +1,7 @@
 package com.phian404.survivalpoints.entity;
 
 import com.phian404.survivalpoints.entity.ai.NpcGuns;
+import com.phian404.survivalpoints.init.GuardianTrace;
 import com.phian404.survivalpoints.entity.role.SurvivorGender;
 import com.phian404.survivalpoints.entity.role.SurvivorNames;
 import com.phian404.survivalpoints.entity.role.SurvivorProfession;
@@ -345,6 +346,12 @@ public abstract class BaseSurvivorEntity extends PathfinderMob {
             float target = this.isWeaponRaised() ? 1.0F : 0.0F;
             this.weaponRaise += Mth.clamp(target - this.weaponRaise,
                     -WEAPON_RAISE_STEP, WEAPON_RAISE_STEP);
+            // Временная диагностика: что реально видит модель — синхронизированный
+            // флаг и сглаженный прогресс, вместе с серверным снимком gunAimTicks.
+            if (this instanceof BaseGuardianEntity guardian && this.tickCount % 5 == 0) {
+                GuardianTrace.event(guardian, "клиент: raised=" + this.isWeaponRaised()
+                        + " progress=" + (Math.round(this.getWeaponRaiseProgress(0.0F) * 100) / 100.0F));
+            }
         }
     }
 

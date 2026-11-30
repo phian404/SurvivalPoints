@@ -1416,7 +1416,15 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
                             : Math.round(this.distanceTo(traceTarget) * 10) / 10.0D)
                     + " видно=" + (traceTarget != null && this.getSensing().hasLineOfSight(traceTarget))
                     + " бой=" + this.isCombatGoalActive() + " меч=" + this.isMeleeActive()
-                    + " перезарядка=" + NpcGuns.isReloading(this));
+                    + " перезарядка=" + NpcGuns.isReloading(this)
+                    + " aim=" + this.gunAimTicks);
+        }
+        // Временная диагностика: серверный снимок для сопоставления с клиентским
+        // прогрессом — raised, gunAimTicks и номер текущей цели.
+        if (gun && this.tickCount % 20 == 0) {
+            GuardianTrace.event(this, "gun: снимок raised=" + raised
+                    + " aim=" + this.gunAimTicks + "/" + GuardianTuning.GUN_AIM_SETTLE_TICKS
+                    + " цель=" + (this.getTarget() == null ? "-" : this.getTarget().getId()));
         }
     }
 
