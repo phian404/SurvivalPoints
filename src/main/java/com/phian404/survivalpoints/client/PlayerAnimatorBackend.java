@@ -1,7 +1,9 @@
 package com.phian404.survivalpoints.client;
 
+import com.mojang.logging.LogUtils;
 import com.phian404.survivalpoints.entity.BaseGuardianEntity;
 import com.phian404.survivalpoints.entity.ai.NpcGuns;
+import com.phian404.survivalpoints.init.GuardianTrace;
 import com.tacz.guns.api.TimelessAPI;
 import com.tacz.guns.api.entity.IGunOperator;
 import com.tacz.guns.api.item.IGun;
@@ -24,6 +26,8 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.item.ItemStack;
 
+import org.slf4j.Logger;
+
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.Map;
@@ -39,6 +43,7 @@ import java.util.UUID;
  * {@code dev.kosmx.*} живут только здесь и в {@link NpcReloadAnimationAssets}.
  */
 final class PlayerAnimatorBackend implements GuardianAnimationBackend {
+    private static final Logger LOGGER = LogUtils.getLogger();
     private static final int LOWER_LAYER_PRIORITY = 10;
     private static final int UPPER_LOOP_LAYER_PRIORITY = 20;
     private static final int UPPER_ACTION_LAYER_PRIORITY = 30;
@@ -95,7 +100,14 @@ final class PlayerAnimatorBackend implements GuardianAnimationBackend {
         String animation = prone
                 ? (aiming ? "lie_aim_fire" : "lie_normal_fire")
                 : (aiming ? "aim_fire_upper" : "normal_fire_upper");
-        state.playOnce(animation, false);
+        boolean played = state.playOnce(animation, false);
+        // Временная диагностика (убрать после разбора «при стрельбе
+        // опускается»): какой fire-клип выбран и взял ли его action-слой.
+        if (GuardianTrace.isEnabled()) {
+            LOGGER.info("[SP-клиент] g{} выстрел: тик={} aimProgress={} клип={} сыгран={} верхнийЦикл={}",
+                    entity.getId(), entity.tickCount, String.format("%.2f", aimingProgress(entity)),
+                    animation, played, state.upperLoopName);
+        }
     }
 
     @Override
@@ -420,6 +432,13 @@ final class PlayerAnimatorBackend implements GuardianAnimationBackend {
             Optional<KeyframeAnimation> animation = NpcReloadAnimationAssets.get().find(animationSet, name);
             if (animation.isEmpty()) {
                 return;
+            }
+
+            // Временная диагностика (убрать после разбора «при стрельбе
+            // опускается»): переключение верхнего цикла — так видно, роняет ли
+            // синхронный aimProgress стойку прицела aim_upper -> hold_upper.
+            if (upper && GuardianTrace.isEnabled()) {
+                LOGGER.info("[SP-клиент] верхний слой: {} -> {}", previous, name);
             }
 
             int fadeTicks = LOOP_FADE_TICKS;
