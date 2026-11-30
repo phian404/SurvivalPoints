@@ -1406,17 +1406,17 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
                 lowerReason = "ready";
             }
             if (gun) {
-                // Не занимаем стойку прицеливания во время перезарядки.
+                // Перезарядка не снимает стойку: игрок с зажатой ПКМ тоже
+                // продолжает целиться, пока меняет магазин. Флаг отвечает
+                // только за позу, а выстрел запрещён отдельно — через gunAimTicks.
                 // Если магазин и патронник пусты, сначала перезаряжаемся,
                 // но только когда в инвентаре есть подходящие патроны.
                 if (reloadActive) {
-                    raised = false;
                     lowerReason = "reload_active";
                 } else if (raised) {
                     needsReload = NpcGuns.needsReloadBeforeAiming(this);
                     needsReloadChecked = true;
                     if (needsReload) {
-                        raised = false;
                         lowerReason = "needs_reload";
                         if (this.gunReloadCooldown <= 0) {
                             if (NpcGuns.prepareForReload(this)) {
@@ -1444,7 +1444,7 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
                     + " паника=" + this.isPanicking());
         }
         this.setWeaponRaised(raised);
-        this.gunAimTicks = gun && raised && !NpcGuns.isReloading(this)
+        this.gunAimTicks = gun && raised && !NpcGuns.isReloading(this) && !needsReload
                 ? Math.min(this.gunAimTicks + 1, GuardianTuning.GUN_AIM_SETTLE_TICKS)
                 : 0;
         if (gun) {

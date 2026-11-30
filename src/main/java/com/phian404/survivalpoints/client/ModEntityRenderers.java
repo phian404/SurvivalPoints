@@ -368,11 +368,13 @@ public class ModEntityRenderers {
             // return value must not suppress the independent reload overlay.
             // Keep the proven procedural reload pose layered over the base/action
             // animation until the synchronized TaCZ reload state finishes.
+            float reloadWeight = 0.0F;
             if (!currentEating
                     && com.phian404.survivalpoints.entity.ai.NpcGuns.isGun(entity.getMainHandItem())) {
                 NpcReloadAnimation.Pose reloadPose = NpcReloadAnimation.getPose(
                         entity, Minecraft.getInstance().getFrameTime());
                 float weight = reloadPose.weight();
+                reloadWeight = weight;
                 if (weight > 0.001F) {
                     float t = reloadPose.elapsedTicks();
                     float lower = net.minecraft.util.Mth.clamp(t / 5.0F, 0.0F, 1.0F);
@@ -440,9 +442,10 @@ public class ModEntityRenderers {
                 }
             }
 
-            // Native aiming is applied last: reload/action overlays above must not
-            // leave a raised guardian holding the gun in the lowered reload pose.
-            if (!currentEating && GuardianAnimation.usesNativeBackend()) {
+            // Native aiming is applied last, кроме времени, когда руками владеет
+            // action-клип: пока играет перезарядка, прицел её не перезаписывает,
+            // а возвращается сразу после неё — ровно как у игрока с зажатой ПКМ.
+            if (!currentEating && reloadWeight <= 0.001F && GuardianAnimation.usesNativeBackend()) {
                 applyWeaponAim(entity, netHeadYaw, headPitch);
             }
 
