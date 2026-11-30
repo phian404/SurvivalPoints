@@ -1422,21 +1422,31 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         this.gunAimTicks = gun && raised && !NpcGuns.isReloading(this)
                 ? Math.min(this.gunAimTicks + 1, GuardianTuning.GUN_AIM_SETTLE_TICKS)
                 : 0;
-        if (gun && this.gunAiming != raised) {
-            this.gunAiming = raised;
-            NpcGuns.setAiming(this, raised);
-            // Временная диагностика (убрать после разбора «при стрельбе
-            // опускается»): переворот флага с причиной — отличить серверное
-            // опускание от клиентской позы.
-            LivingEntity traceTarget = this.getTarget();
-            GuardianTrace.event(this, (raised ? "gun: поднят" : "gun: опущен")
-                    + " тик=" + this.tickCount
-                    + " dist=" + (traceTarget == null ? -1.0D
-                            : Math.round(this.distanceTo(traceTarget) * 10) / 10.0D)
-                    + " видно=" + (traceTarget != null && this.getSensing().hasLineOfSight(traceTarget))
-                    + " бой=" + this.isCombatGoalActive() + " меч=" + this.isMeleeActive()
-                    + " перезарядка=" + NpcGuns.isReloading(this)
-                    + " aim=" + this.gunAimTicks);
+        if (gun) {
+            boolean reloading = NpcGuns.isReloading(this);
+            boolean bolting = NpcGuns.isBolting(this);
+            boolean taczAiming = NpcGuns.isAiming(this);
+            // TACZ сам сбрасывает aim при перезарядке/досылании, в том числе
+            // при forceAimExitOnReload. Одного локального gunAiming недостаточно:
+            // после такого сброса он может считать, что команда aim(true) уже отправлена.
+            // Сверяем фактическое состояние TACZ и восстанавливаем прицел после
+            // завершения операции, не заспамливая API во время самой операции.
+            boolean needsAimSync = this.gunAiming != raised
+                    || (!reloading && !bolting && taczAiming != raised);
+            if (needsAimSync) {
+                this.gunAiming = raised;
+                NpcGuns.setAiming(this, raised);
+                LivingEntity traceTarget = this.getTarget();
+                GuardianTrace.event(this, (raised ? "gun: поднят" : "gun: опущен")
+                        + " тик=" + this.tickCount
+                        + " dist=" + (traceTarget == null ? -1.0D
+                                : Math.round(this.distanceTo(traceTarget) * 10) / 10.0D)
+                        + " видно=" + (traceTarget != null && this.getSensing().hasLineOfSight(traceTarget))
+                        + " бой=" + this.isCombatGoalActive() + " меч=" + this.isMeleeActive()
+                        + " перезарядка=" + reloading + " досылание=" + bolting
+                        + " TACZ_aim_до=" + taczAiming
+                        + " aim=" + this.gunAimTicks);
+            }
         }
         // Временная диагностика: серверный снимок для сопоставления с клиентским
         // прогрессом — raised, gunAimTicks и номер текущей цели.
