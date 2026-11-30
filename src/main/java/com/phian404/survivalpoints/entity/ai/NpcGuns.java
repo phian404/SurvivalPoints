@@ -32,7 +32,7 @@ public final class NpcGuns {
     private static final String MOD_ID = "tacz";
 
     /** Последний ответ TACZ на попытку выстрела — только для трассировки. */
-    private static final Map<LivingEntity, ShootResult> LAST_RESULT = new WeakHashMap<>();
+    private static final Map<LivingEntity, String> LAST_RESULT = new WeakHashMap<>();
 
     private NpcGuns() {
     }
@@ -82,7 +82,7 @@ public final class NpcGuns {
     }
 
     /** Последний ответ TACZ: {@code null}, если выстрелов ещё не было. */
-    public static ShootResult lastResult(LivingEntity shooter) {
+    public static String lastResult(LivingEntity shooter) {
         return LAST_RESULT.get(shooter);
     }
 
@@ -210,7 +210,7 @@ public final class NpcGuns {
                 return FireOutcome.WAIT;
             }
             ShootResult result = operator.shoot(() -> pitch, () -> yaw);
-            LAST_RESULT.put(shooter, result);
+            LAST_RESULT.put(shooter, result.name());
             return switch (result) {
                 case SUCCESS -> FireOutcome.FIRED;
                 case NO_AMMO -> FireOutcome.NEEDS_RELOAD;
