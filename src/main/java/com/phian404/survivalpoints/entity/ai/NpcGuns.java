@@ -106,6 +106,62 @@ public final class NpcGuns {
     }
 
     /**
+     * Нужно ли перезарядиться до занятия стойки прицеливания.
+     *
+     * <p>Патрон в патроннике учитывается отдельно: оружие с пустым магазином,
+     * но заряженным патронником должно иметь возможность сделать последний выстрел.
+     * Перезаряжаемся заранее только если в инвентаре есть совместимые патроны.
+     */
+    public static boolean needsReloadBeforeAiming(LivingEntity entity) {
+        if (!isLoaded()) {
+            return false;
+        }
+        ItemStack hand = entity.getMainHandItem();
+        if (!isGun(hand)) {
+            return false;
+        }
+        try {
+            IGun gun = (IGun) hand.getItem();
+            if (gun.getCurrentAmmoCount(hand) > 0 || gun.hasBulletInBarrel(hand)) {
+                return false;
+            }
+            boolean[] compatibleAmmoFound = {false};
+            entity.getCapability(ForgeCapabilities.ITEM_HANDLER, null).ifPresent(handler -> {
+                for (int slot = 0; slot < handler.getSlots(); slot++) {
+                    if (matches(gun, hand, handler.getStackInSlot(slot))) {
+                        compatibleAmmoFound[0] = true;
+                        break;
+                    }
+                }
+            });
+            return compatibleAmmoFound[0];
+        } catch (LinkageError absentMod) {
+            return false;
+        }
+    }
+
+    /**
+     * Гарантирует, что TACZ уже распознал оружие перед запросом перезарядки.
+     * Первый вызов может только выполнить draw; в таком случае вернёт false,
+     * чтобы вызывающая сторона повторила reload на следующем тике.
+     */
+    public static boolean prepareForReload(LivingEntity entity) {
+        if (!isLoaded() || !isGun(entity.getMainHandItem())) {
+            return false;
+        }
+        try {
+            IGunOperator operator = IGunOperator.fromLivingEntity(entity);
+            if (needsDraw(operator)) {
+                operator.draw(entity::getMainHandItem);
+                return false;
+            }
+            return true;
+        } catch (LinkageError absentMod) {
+            return false;
+        }
+    }
+
+    /**
      * Что видит TACZ в руке и в инвентаре стрелка.
      *
      * <p>Нужен, потому что и мод, и {@link #fire} молчат в самом частом
