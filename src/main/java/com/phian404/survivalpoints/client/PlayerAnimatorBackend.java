@@ -154,13 +154,19 @@ final class PlayerAnimatorBackend implements GuardianAnimationBackend {
 
         float aimProgress = inputs.aimProgress();
         state.applier.setTickDelta(Mth.clamp(partialTick, 0.0F, 1.0F));
-        // Верхний слой пока применяется только поворотом. Имена частей у
-        // PlayerAnimator — camelCase, поэтому snake_case для рук ничего не делает:
-        // голову и торс клип ведёт, руки остаются на процедурной позе.
+        // Верхний слой применяется только к голове и торсу. Руки не наши:
+        // с оружием TaCZ их каждый кадр ставит сам (процедурная поза прицела),
+        // а на время перезарядки — процедурный оверлей; применять руки из
+        // клипа нельзя, его хвост опускает их в стойку «держит» (−0.39) и
+        // выстрел снова заканчивался бы опусканием оружия.
+        // Направление головы принадлежит синхронизации, а не клипу: в клипах
+        // TaCZ yaw головы нулевой, и без этой защиты голова смотрит строго
+        // вперёд относительно корпуса — head-first turn пропадает. Клип задаёт
+        // только наклон и крен.
+        float headYaw = model.head.yRot;
         updateRotationOnly(state.applier, "head", model.head);
+        model.head.yRot = headYaw;
         updateRotationOnly(state.applier, "torso", model.body);
-        updateRotationOnly(state.applier, "right_arm", model.rightArm);
-        updateRotationOnly(state.applier, "left_arm", model.leftArm);
         // Нижние клипы несут готовую стойку ног: их позиции — пивоты рига
         // (rightLeg -1.9/12/0.1, leftLeg 1.9/12/0.1 плюс смещение), а модель
         // стража собрана из ванильной сетки игрока. Поэтому позиция и поворот
