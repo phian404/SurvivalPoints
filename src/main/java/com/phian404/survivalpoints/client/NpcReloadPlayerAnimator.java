@@ -124,16 +124,23 @@ public final class NpcReloadPlayerAnimator {
 
         float aimProgress = state.updateLocomotion(entity);
         state.applier.setTickDelta(Mth.clamp(partialTick, 0.0F, 1.0F));
-        // Клипы TaCZ несут абсолютные координаты рига. На модели стража они уводят
-        // конечности из суставов: ноги съезжают в центр, а рука с оружием смещается
-        // в сторону. Поэтому из клипа берём только поворот, позиция остаётся ванильной.
+        // Верхний слой пока применяется только поворотом. Имена частей у
+        // PlayerAnimator — camelCase, поэтому snake_case для рук ничего не делает:
+        // голову и торс клип ведёт, руки остаются на процедурной позе.
         updateRotationOnly(state.applier, "head", model.head);
         updateRotationOnly(state.applier, "torso", model.body);
         updateRotationOnly(state.applier, "right_arm", model.rightArm);
         updateRotationOnly(state.applier, "left_arm", model.leftArm);
-        updateRotationOnly(state.applier, "right_leg", model.rightLeg);
-        updateRotationOnly(state.applier, "left_leg", model.leftLeg);
-        applyStationaryCombatStance(entity, model, aimProgress);
+        // Нижние клипы несут готовую стойку ног: их позиции — пивоты рига
+        // (rightLeg -1.9/12/0.1, leftLeg 1.9/12/0.1 плюс смещение), а модель
+        // стража собрана из ванильной сетки игрока. Поэтому позиция и поворот
+        // ног применяются из клипа как есть, без пересчёта.
+        if (state.hasLowerClip()) {
+            state.applier.updatePart("rightLeg", model.rightLeg);
+            state.applier.updatePart("leftLeg", model.leftLeg);
+        } else {
+            applyStationaryCombatStance(entity, model, aimProgress);
+        }
         // Ванильный setupAnim копирует оверлей скина с головы до того, как клип её
         // поворачивает, поэтому волосы отстают от головы. Копируем после позы.
         model.hat.copyFrom(model.head);
@@ -269,10 +276,11 @@ public final class NpcReloadPlayerAnimator {
     }
 
     /**
-     * Небольшая процедурная стойка поверх hold_lower: TaCZ не предоставляет
-     * универсальный aim_lower, поэтому при неподвижном прицеливании добавляем
-     * симметричное расставление ног и лёгкий перенос в готовую стойку.
-     * Ходьбу, бег, приседание, плавание и посадку не переопределяем.
+     * Запасная процедурная стойка на случай, когда клип нижнего слоя не найден:
+     * TaCZ не предоставляет универсальный aim_lower, поэтому при неподвижном
+     * прицеливании добавляем симметричное расставление ног и лёгкий перенос в
+     * готовую стойку. Пока нижний клип играет, стойку задаёт он, и добавка не
+     * применяется, чтобы не складывать две разные стойки.
      */
     private static void applyStationaryCombatStance(
             BaseGuardianEntity entity, HumanoidModel<?> model, float aimProgress) {
@@ -324,6 +332,10 @@ public final class NpcReloadPlayerAnimator {
             stack.addAnimLayer(UPPER_LOOP_LAYER_PRIORITY, upperLoop);
             stack.addAnimLayer(UPPER_ACTION_LAYER_PRIORITY, upperAction);
             applier = new AnimationApplier(stack);
+        }
+
+        private boolean hasLowerClip() {
+            return !lowerLoopName.isEmpty();
         }
 
         private float updateLocomotion(BaseGuardianEntity entity) {
