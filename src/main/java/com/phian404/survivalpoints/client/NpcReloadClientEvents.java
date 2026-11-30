@@ -197,12 +197,17 @@ public final class NpcReloadClientEvents {
      *
      * <p>TACZ проигрывает звук перезарядки только в клиентском пути локального
      * игрока, у NPC его нет ни у кого, поэтому без фолбэка перезарядка стража
-     * проходит молча — а это выглядит поломкой.
+     * проходит молча — а это выглядит поломкой. Магазин дефолтного пака TaCZ
+     * лежит в jar мода, поэтому звучит одинаково у любого оружия.
      */
     private static void playReloadFallback(BaseGuardianEntity entity, IGun gun, ItemStack gunStack) {
         logMissingReloadSound(gun, gunStack);
+        int distance = GunConfig.DEFAULT_GUN_OTHER_SOUND_DISTANCE.get();
+        if (SoundPlayManager.playClientSound(entity, PACK_RELOAD_MAG_IN, 1.0F, 1.0F, distance) != null) {
+            return;
+        }
         entity.level().playLocalSound(entity.getX(), entity.getY(), entity.getZ(),
-                SoundEvents.CROSSBOW_LOADING_MIDDLE, SoundSource.PLAYERS, 1.0F, 1.0F, false);
+                SoundEvents.LEVER_CLICK, SoundSource.PLAYERS, 0.8F, 0.9F, false);
     }
 
     private static final class ReloadTrack {
