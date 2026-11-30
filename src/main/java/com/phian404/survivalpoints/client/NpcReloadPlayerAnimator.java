@@ -195,7 +195,7 @@ public final class NpcReloadPlayerAnimator {
 
         State created = new State(entity, animationSet);
         ACTIVE.put(entity.getId(), created);
-        com.mojang.logging.LogUtils.getLogger().debug(
+        com.mojang.logging.LogUtils.getLogger().info(
                 "NPC PlayerAnimator enabled: entity={}, set={}, hold_upper={}, walk_upper={}, run_upper={}, aim_upper={}, hold_lower={}, walk_lower={}, run_lower={}, reload_upper={}",
                 entity.getUUID(), animationSet,
                 NpcReloadAnimationAssets.get().find(animationSet, "hold_upper").isPresent(),
