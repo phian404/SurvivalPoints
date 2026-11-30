@@ -4,6 +4,8 @@ import com.phian404.survivalpoints.entity.BaseGuardianEntity;
 import com.phian404.survivalpoints.entity.ai.NpcGuns;
 import com.tacz.guns.api.TimelessAPI;
 import com.tacz.guns.api.event.common.GunFinishReloadEvent;
+import com.tacz.guns.api.event.common.GunMeleeEvent;
+import com.tacz.guns.api.event.common.GunShootEvent;
 import com.tacz.guns.api.event.common.GunReloadEvent;
 import com.tacz.guns.api.item.IGun;
 import com.tacz.guns.api.entity.IGunOperator;
@@ -37,6 +39,8 @@ public final class NpcReloadClientEvents {
         }
         MinecraftForge.EVENT_BUS.addListener(NpcReloadClientEvents::onGunReload);
         MinecraftForge.EVENT_BUS.addListener(NpcReloadClientEvents::onGunFinishReload);
+        MinecraftForge.EVENT_BUS.addListener(NpcReloadClientEvents::onGunShoot);
+        MinecraftForge.EVENT_BUS.addListener(NpcReloadClientEvents::onGunMelee);
         MinecraftForge.EVENT_BUS.addListener(NpcReloadClientEvents::onClientTick);
     }
 
@@ -68,6 +72,26 @@ public final class NpcReloadClientEvents {
                 NpcReloadPlayerAnimator.finish(guardian);
             }
         }
+    }
+
+    private static void onGunShoot(GunShootEvent event) {
+        if (event.getLogicalSide() != LogicalSide.CLIENT
+                || !(event.getShooter() instanceof BaseGuardianEntity guardian)
+                || !ModList.get().isLoaded("playeranimator")) {
+            return;
+        }
+
+        NpcReloadPlayerAnimator.shoot(guardian, event.getGunItemStack());
+    }
+
+    private static void onGunMelee(GunMeleeEvent event) {
+        if (event.getLogicalSide() != LogicalSide.CLIENT
+                || !(event.getShooter() instanceof BaseGuardianEntity guardian)
+                || !ModList.get().isLoaded("playeranimator")) {
+            return;
+        }
+
+        NpcReloadPlayerAnimator.melee(guardian, event.getGunItemStack());
     }
 
     private static void onClientTick(TickEvent.ClientTickEvent event) {
