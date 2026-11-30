@@ -115,6 +115,15 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
     /** Пауза между попытками выстрела из оружия TACZ, в тиках. */
     private int gunShotDelay;
 
+    /**
+     * Сколько тиков страж держит прицел по текущей цели.
+     *
+     * <p>Первый выстрел ждёт {@link GuardianTuning#GUN_AIM_SETTLE_TICKS}: иначе
+     * пуля уходила в тот же тик, что и подъём оружия, и прицеливание
+     * происходило уже под выстрелами.
+     */
+    private int gunAimTicks;
+
     /** Пауза между запросами перезарядки: мод нельзя дёргать каждый тик. */
     private int gunReloadCooldown;
 
@@ -1357,6 +1366,9 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
                     + " паника=" + this.isPanicking());
         }
         this.setWeaponRaised(raised);
+        this.gunAimTicks = gun && raised && !NpcGuns.isReloading(this)
+                ? Math.min(this.gunAimTicks + 1, GuardianTuning.GUN_AIM_SETTLE_TICKS)
+                : 0;
         if (gun && this.gunAiming != raised) {
             this.gunAiming = raised;
             NpcGuns.setAiming(this, raised);
@@ -1399,6 +1411,14 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
             this.gunReloadCooldown--;
         }
         if (!this.isWeaponRaised() || this.gunShotDelay > 0) {
+            return;
+        }
+        // Сначала прицел, потом выстрел: TACZ доводит оружие к глазу не мгновенно.
+        if (this.gunAimTicks < GuardianTuning.GUN_AIM_SETTLE_TICKS) {
+            if (this.tickCount % 20 == 0) {
+                GuardianTrace.event(this, "gun: прицел " + this.gunAimTicks
+                        + "/" + GuardianTuning.GUN_AIM_SETTLE_TICKS);
+            }
             return;
         }
 
