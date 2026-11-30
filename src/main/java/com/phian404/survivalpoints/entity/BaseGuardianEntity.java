@@ -1096,12 +1096,15 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
             this.headLedTurnTarget = null;
             return;
         }
-        // В ближнем бою тоже используем общий faceTarget(): vanilla LookControl
-        // обновляет только голову относительно курса тела, который может
-        // меняться от навигации. При синхронизации этого раздельного состояния
-        // рендер получал несовместимые yaw и визуально скручивал модель при
-        // обходе стража игроком. Общий путь держит head/body yaw согласованными
-        // и использует wrapDegrees для перехода через ±180°.
+        if (this.isMeleeActive()) {
+            this.headLedBodyTurnActive = false;
+            this.headLedTurnTarget = null;
+            // Направление корпуса определяется ванильной системой движения,
+            // взгляд — ванильным LookControl. Синхронизируем фактическую голову.
+            this.entityData.set(DATA_HEAD_PITCH, this.getXRot());
+            this.entityData.set(DATA_HEAD_YAW, this.getYHeadRot());
+            return;
+        }
         LivingEntity target = this.getTarget();
         if (target != null && target.isAlive()) {
             this.faceTarget(target);
