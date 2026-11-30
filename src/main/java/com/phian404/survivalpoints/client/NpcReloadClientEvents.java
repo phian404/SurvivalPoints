@@ -125,7 +125,7 @@ public final class NpcReloadClientEvents {
                     NpcReloadPlayerAnimator.begin(guardian, gunStack);
                 }
                 playGunpackReloadSound(guardian, gunStack);
-                com.mojang.logging.LogUtils.getLogger().debug(
+                com.mojang.logging.LogUtils.getLogger().info(
                         "Detected TaCZ NPC reload start: entity={}, gun={}", uuid, gunStack.getItem());
             } else if (!reloading && track.reloading) {
                 track.reloading = false;
@@ -188,7 +188,7 @@ public final class NpcReloadClientEvents {
                         entity, display.getSounds(alternative), 1.0F, 1.0F, distance);
             }
             if (played == null) {
-                com.mojang.logging.LogUtils.getLogger().debug(
+                com.mojang.logging.LogUtils.getLogger().info(
                         "No TaCZ reload sound in gun pack for {}; using vanilla fallback", gun.getGunId(gunStack));
                 playFallbackReloadSound(entity);
             }
