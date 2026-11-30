@@ -124,6 +124,12 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
      */
     private int gunAimTicks;
 
+    /**
+     * Короткое окно сохранения визуального наведения после временного сброса GoalSelector.
+     * Не участвует в разрешении выстрела и не меняет состояние оружия.
+     */
+    private int gunFacingGraceTicks;
+
     /** Пауза между запросами перезарядки: мод нельзя дёргать каждый тик. */
     private int gunReloadCooldown;
 
@@ -746,8 +752,20 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
             this.entityData.set(DATA_AI_STATE, id);
         }
 
-        // Синхронный флаг разворота — для рендера. isAggressive() тут не годится:
-        // в дальнем бою он false, а тело всё равно должно смотреть на цель.
+        // Синхронный флаг разворота — для рендера. Короткое окно grace не даёт
+        // GoalSelector на один тик погасить визуальный разворот, пока TaCZ ещё
+        // проигрывает позу прицеливания. Это только визуальное состояние.
+        LivingEntity facingTarget = this.getTarget();
+        boolean hasFacingTarget = facingTarget != null && facingTarget.isAlive();
+        boolean combatGoalActive = this.isCombatGoalActive();
+        boolean gunInHand = NpcGuns.isGun(this.getMainHandItem());
+        if (!hasFacingTarget || !gunInHand) {
+            this.gunFacingGraceTicks = 0;
+        } else if (combatGoalActive && this.isWeaponRaised()) {
+            this.gunFacingGraceTicks = 5;
+        } else if (this.gunFacingGraceTicks > 0) {
+            this.gunFacingGraceTicks--;
+        }
         boolean facing = this.shouldFaceTarget();
         if (this.entityData.get(DATA_FACING_TARGET) != facing) {
             this.entityData.set(DATA_FACING_TARGET, facing);
@@ -1037,7 +1055,9 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
     }
 
     private void applyFacing() {
-        if (!this.shouldFaceTarget()) {
+        // Используем тот же флаг, который уже вычислен в updateStateCache():
+        // рендер и серверное наведение не должны расходиться в один тик.
+        if (!this.isFacingTarget()) {
             return;
         }
         if (this.isMeleeActive()) {
@@ -2188,9 +2208,15 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         desiredPitch = Mth.clamp(desiredPitch, -GuardianTuning.MAX_HEAD_PITCH, GuardianTuning.MAX_HEAD_PITCH);
         this.headPitch = Mth.lerp(GuardianTuning.FACE_PITCH_SPEED, this.headPitch, desiredPitch);
 
-        if (this.bodyFacesTarget) {
-            // Тело развёрнуто на врага — курс применяем. При ходьбе по маршруту
-            // тело ведёт маршрут, и курс трогать нельзя.
+        boolean gunAiming = NpcGuns.isGun(this.getMainHandItem())
+                && this.gunFacingGraceTicks > 0;
+        if (this.bodyFacesTarget || gunAiming) {
+            // При обычном отходе bodyFacesTarget уже true: сохраняем штатную
+            // механику шага назад лицом к противнику без изменений.
+            // На маршруте корпус обычно следует пути, но когда огнестрельное
+            // оружие поднято, визуально доворачиваем его к цели вместе с руками.
+            // MoveControl уже выполнил движение в super.tick(); это не меняет
+            // направление и скорость перемещения.
             this.setYRot(this.bodyYaw);
             this.yBodyRot = this.bodyYaw;
         }
