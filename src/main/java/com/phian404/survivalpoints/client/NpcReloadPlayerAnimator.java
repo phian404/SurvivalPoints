@@ -58,8 +58,8 @@ public final class NpcReloadPlayerAnimator {
         }
 
         boolean prone = isProne(entity);
-        state.playOnce(prone ? "lie_reload" : "reload_upper", true);
-        return true;
+        state.reloadClipAvailable = state.playOnce(prone ? "lie_reload" : "reload_upper", true);
+        return state.reloadClipAvailable;
     }
 
     public static void finish(BaseGuardianEntity entity) {
@@ -111,6 +111,14 @@ public final class NpcReloadPlayerAnimator {
         State state = getOrCreateState(entity, held);
         if (state == null) {
             return false;
+        }
+
+        boolean reloadPoseActive = NpcReloadAnimation.getPose(entity, partialTick).weight() > 0.001F;
+        if (reloadPoseActive && !state.reloadClipAvailable) {
+            return false;
+        }
+        if (!reloadPoseActive) {
+            state.reloadClipAvailable = false;
         }
 
         state.updateLocomotion(entity);
@@ -245,6 +253,7 @@ public final class NpcReloadPlayerAnimator {
         private final AnimationApplier applier;
         private String lowerLoopName = "";
         private String upperLoopName = "";
+        private boolean reloadClipAvailable;
 
         private State(BaseGuardianEntity entity, ResourceLocation animationSet) {
             this.uuid = entity.getUUID();
@@ -284,20 +293,21 @@ public final class NpcReloadPlayerAnimator {
             }
         }
 
-        private void playOnce(String name, boolean replaceCurrent) {
+        private boolean playOnce(String name, boolean replaceCurrent) {
             Optional<KeyframeAnimation> animation = NpcReloadAnimationAssets.get().find(animationSet, name);
             if (animation.isEmpty()) {
-                return;
+                return false;
             }
 
             IAnimation current = upperAction.getAnimation();
             if (!replaceCurrent && current != null && current.isActive()) {
-                return;
+                return false;
             }
 
             upperAction.replaceAnimationWithFade(
                     AbstractFadeModifier.standardFadeIn(ACTION_FADE_TICKS, Ease.INOUTSINE),
                     new KeyframeAnimationPlayer(animation.get()));
+            return true;
         }
 
         private void fadeAction() {
