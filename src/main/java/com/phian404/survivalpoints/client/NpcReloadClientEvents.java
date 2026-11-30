@@ -23,7 +23,6 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.fml.LogicalSide;
-import net.minecraftforge.fml.ModList;
 
 import java.util.HashMap;
 import java.util.Iterator;
@@ -59,22 +58,20 @@ public final class NpcReloadClientEvents {
 
     private static void onGunShoot(GunShootEvent event) {
         if (event.getLogicalSide() != LogicalSide.CLIENT
-                || !(event.getShooter() instanceof BaseGuardianEntity guardian)
-                || !ModList.get().isLoaded("playeranimator")) {
+                || !(event.getShooter() instanceof BaseGuardianEntity guardian)) {
             return;
         }
 
-        NpcReloadPlayerAnimator.shoot(guardian, event.getGunItemStack());
+        GuardianAnimation.shot(guardian, event.getGunItemStack());
     }
 
     private static void onGunMelee(GunMeleeEvent event) {
         if (event.getLogicalSide() != LogicalSide.CLIENT
-                || !(event.getShooter() instanceof BaseGuardianEntity guardian)
-                || !ModList.get().isLoaded("playeranimator")) {
+                || !(event.getShooter() instanceof BaseGuardianEntity guardian)) {
             return;
         }
 
-        NpcReloadPlayerAnimator.melee(guardian, event.getGunItemStack());
+        GuardianAnimation.melee(guardian, event.getGunItemStack());
     }
 
     private static void onClientTick(TickEvent.ClientTickEvent event) {
@@ -86,9 +83,7 @@ public final class NpcReloadClientEvents {
         if (minecraft.level == null) {
             RELOAD_TRACKING.clear();
             NpcReloadAnimation.clear();
-            if (ModList.get().isLoaded("playeranimator")) {
-                NpcReloadPlayerAnimator.clearAll();
-            }
+            GuardianAnimation.resetAll();
             return;
         }
 
@@ -96,9 +91,7 @@ public final class NpcReloadClientEvents {
         NpcReloadAnimation.tick(minecraft.level, guardian ->
                 IGunOperator.fromLivingEntity(guardian)
                         .getSynReloadState().getStateType().isReloading());
-        if (ModList.get().isLoaded("playeranimator")) {
-            NpcReloadPlayerAnimator.tick(minecraft.level);
-        }
+        GuardianAnimation.tick(minecraft.level);
     }
 
     /**
@@ -128,18 +121,14 @@ public final class NpcReloadClientEvents {
                 track.reloading = true;
                 NpcReloadAnimation.begin(guardian);
                 ItemStack gunStack = guardian.getMainHandItem();
-                if (ModList.get().isLoaded("playeranimator")) {
-                    NpcReloadPlayerAnimator.begin(guardian, gunStack);
-                }
+                GuardianAnimation.beginReload(guardian, gunStack);
                 playGunpackReloadSound(guardian, gunStack);
                 com.mojang.logging.LogUtils.getLogger().info(
                         "Detected TaCZ NPC reload start: entity={}, gun={}", uuid, gunStack.getItem());
             } else if (!reloading && track.reloading) {
                 track.reloading = false;
                 NpcReloadAnimation.finish(guardian);
-                if (ModList.get().isLoaded("playeranimator")) {
-                    NpcReloadPlayerAnimator.finish(guardian);
-                }
+                GuardianAnimation.finishReload(guardian);
             }
         }
 
