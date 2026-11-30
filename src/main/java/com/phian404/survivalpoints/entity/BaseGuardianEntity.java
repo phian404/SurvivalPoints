@@ -1342,6 +1342,9 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
                     + " паника=" + this.isPanicking());
         }
         this.setWeaponRaised(raised);
+        if (gun && !raised) {
+            this.resetGunAim();
+        }
         if (gun && this.gunAiming != raised) {
             this.gunAiming = raised;
             NpcGuns.setAiming(this, raised);
