@@ -457,20 +457,6 @@ public class ModEntityRenderers {
                 applyWeaponAim(entity, netHeadYaw, headPitch);
             }
 
-            // Руки TaCZ (InnerThirdPersonManager) считаются как константа плюс
-            // head.yRot, поэтому перескок разворота головы через стык ±180°
-            // проворачивает их на пол-оборота. Разворот головы зажат
-            // человеческим пределом, руки сдвигаются на ту же величину, чтобы
-            // оружие осталось в руках.
-            float headLimit = GuardianTuning.MAX_HEAD_YAW_OFFSET * net.minecraft.util.Mth.DEG_TO_RAD;
-            float clampedHeadYaw = net.minecraft.util.Mth.clamp(this.head.yRot, -headLimit, headLimit);
-            float armTurn = clampedHeadYaw - this.head.yRot;
-            if (armTurn != 0.0F) {
-                this.head.yRot = clampedHeadYaw;
-                this.rightArm.yRot += armTurn;
-                this.leftArm.yRot += armTurn;
-            }
-
             // Анимацию удара мечом не трогаем: её рисует ванильная
             // HumanoidModel (setupAttackAnimation по LivingEntity.swingAnimation).
         }
