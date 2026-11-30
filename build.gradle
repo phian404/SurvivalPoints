@@ -143,7 +143,11 @@ dependencies {
     // идут через IGun/IGunOperator. На сервере мод не обязателен — код за
     // проверкой ModList.isLoaded("tacz").
     compileOnly fg.deobf("blank:tacz-forge-1.20.1:1.2.0-hotfix")
-    runtimeOnly fg.deobf("blank:tacz-forge-1.20.1:1.2.0-hotfix")
+    // TaCZ is optional at runtime. Keep it in the dev run by default, but allow
+    // a clean no-TaCZ launch with -Ptacz_runtime=false.
+    if (providers.gradleProperty("tacz_runtime").getOrElse("true").toBoolean()) {
+        runtimeOnly fg.deobf("blank:tacz-forge-1.20.1:1.2.0-hotfix")
+    }
     // Compile-only: PlayerAnimator is an optional client mod and is never bundled.
     compileOnly fg.deobf("dev.kosmx.player-anim:player-animation-lib-forge:${player_animator_compile_version}")
     
