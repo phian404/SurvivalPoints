@@ -42,7 +42,7 @@ public final class NpcReloadPlayerAnimator {
     private static final int UPPER_LOOP_LAYER_PRIORITY = 20;
     private static final int UPPER_ACTION_LAYER_PRIORITY = 30;
     private static final int LOOP_FADE_TICKS = 8;
-    private static final int LOWER_STOP_FADE_TICKS = 4;
+    private static final int LOWER_STOP_FADE_TICKS = 2;
     private static final int ACTION_FADE_TICKS = 5;
     private static final Map<Integer, State> ACTIVE = new HashMap<>();
 
