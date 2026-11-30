@@ -308,7 +308,14 @@ public class SurvivorBodyModel<T extends BaseSurvivorEntity> extends HumanoidMod
             underside.visible = showChest;
         }
         super.setupAnim(entity, limbSwing, limbSwingAmount, ageInTicks, netHeadYaw, headPitch);
-        applyWeaponAim(entity, netHeadYaw, headPitch);
+        if (!deferWeaponAimToSubclass()) {
+            applyWeaponAim(entity, netHeadYaw, headPitch);
+        }
+    }
+
+    /** Allows entity-specific model layers to apply the weapon pose after their overlays. */
+    protected boolean deferWeaponAimToSubclass() {
+        return false;
     }
 
     /**
@@ -322,7 +329,7 @@ public class SurvivorBodyModel<T extends BaseSurvivorEntity> extends HumanoidMod
      * еды остаются ванильными, мы только примешиваем прицеливание. Модель
      * стража применяет поверх свои позы заряда и еды — они и выигрывают.
      */
-    private void applyWeaponAim(T entity, float netHeadYaw, float headPitch) {
+    protected final void applyWeaponAim(T entity, float netHeadYaw, float headPitch) {
         float progress = entity.getWeaponRaiseProgress(Minecraft.getInstance().getFrameTime());
         if (progress <= 0.001F) {
             return;
