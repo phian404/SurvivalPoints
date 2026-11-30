@@ -353,10 +353,8 @@ public class ModEntityRenderers {
             // Prefer the real gun-pack PlayerAnimator clip. It is applied after the
             // vanilla/TaCZ pose has been calculated. The procedural pose remains a
             // fallback when PlayerAnimator or this weapon's reload_upper clip is absent.
-            boolean playerAnimatorApplied = false;
             if (!currentEating && net.minecraftforge.fml.ModList.get().isLoaded("playeranimator")) {
-                playerAnimatorApplied = NpcReloadPlayerAnimator.apply(
-                        entity, this, Minecraft.getInstance().getFrameTime());
+                NpcReloadPlayerAnimator.apply(entity, this, Minecraft.getInstance().getFrameTime());
             }
             // The PlayerAnimator adapter applies locomotion every frame, so its
             // return value must not suppress the independent reload overlay.
