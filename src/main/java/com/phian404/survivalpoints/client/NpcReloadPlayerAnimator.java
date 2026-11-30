@@ -44,10 +44,12 @@ public final class NpcReloadPlayerAnimator {
     private static final int LOOP_FADE_TICKS = 8;
     private static final int LOWER_STOP_FADE_TICKS = 2;
     private static final int ACTION_FADE_TICKS = 5;
-    // Шкала walkAnimation: сигнал = горизонтальное смещение за тик × 4.
-    // 0.24 — 6 см/тик (реальный шаг), 0.08 — 2 см/тик (практически ноль).
-    private static final float LOWER_START_SPEED = 0.24F;
-    private static final float LOWER_STOP_SPEED = 0.08F;
+    // Фактическое смещение за тик в блоках: 0.015 — 0.3 м/с (начало шага),
+    // 0.004 — 0.08 м/с (практически ноль). Сглаженный walkAnimation.speed()
+    // не используется: он после остановки ещё несколько тиков держится выше
+    // порога, и walk_lower доигрывает лишний шаг.
+    private static final float LOWER_START_SPEED = 0.015F;
+    private static final float LOWER_STOP_SPEED = 0.004F;
     private static final int LOWER_START_TICKS = 2;
     private static final int LOWER_STOP_TICKS = 3;
     private static final Map<Integer, State> ACTIVE = new HashMap<>();
@@ -359,8 +361,12 @@ public final class NpcReloadPlayerAnimator {
         }
 
         private void tickLocomotion(BaseGuardianEntity entity) {
+            // Решение о шаге — по фактическому смещению позиции за тик (та же
+            // величина, что в calculateEntityAnimation), а не по сглаженному
+            // walkAnimation.speed(): он отстаёт от реальной остановки.
+            float moved = (float) Mth.length(entity.getX() - entity.xo, 0.0D, entity.getZ() - entity.zo);
             float movement = entity.walkAnimation.speed();
-            moving = resolveMoving(movement);
+            moving = resolveMoving(moved);
             aimProgress = aimingProgress(entity);
             boolean aiming = aimProgress > 0.05F;
             setLoop(upperLoop, upperLoopName(entity, movement, aiming), true);
@@ -372,19 +378,20 @@ public final class NpcReloadPlayerAnimator {
 
         /**
          * Гистерезис с антидребезгом: шаг включается только после двух тиков
-         * выше {@link #LOWER_START_SPEED} и выключается после трёх тиков ниже
-         * {@link #LOWER_STOP_SPEED}. Между порогами состояние не меняется,
-         * поэтому у нулевой скорости walk/hold не переключаются подряд.
+         * с фактическим смещением выше {@link #LOWER_START_SPEED} и
+         * выключается после трёх тиков ниже {@link #LOWER_STOP_SPEED}. Между
+         * порогами состояние не меняется, поэтому у нулевой скорости
+         * walk/hold не переключаются подряд.
          */
-        private boolean resolveMoving(float movement) {
+        private boolean resolveMoving(float moved) {
             if (moving) {
-                idleTicks = movement < LOWER_STOP_SPEED ? idleTicks + 1 : 0;
+                idleTicks = moved < LOWER_STOP_SPEED ? idleTicks + 1 : 0;
                 if (idleTicks >= LOWER_STOP_TICKS) {
                     moving = false;
                     idleTicks = 0;
                 }
             } else {
-                movingTicks = movement > LOWER_START_SPEED ? movingTicks + 1 : 0;
+                movingTicks = moved > LOWER_START_SPEED ? movingTicks + 1 : 0;
                 if (movingTicks >= LOWER_START_TICKS) {
                     moving = true;
                     movingTicks = 0;
