@@ -82,6 +82,30 @@ public final class NpcGuns {
         }
     }
 
+    /** Фактическое состояние прицеливания, которое TACZ синхронизирует клиентам. */
+    public static boolean isAiming(LivingEntity entity) {
+        if (!isLoaded()) {
+            return false;
+        }
+        try {
+            return IGunOperator.fromLivingEntity(entity).getSynIsAiming();
+        } catch (LinkageError absentMod) {
+            return false;
+        }
+    }
+
+    /** Идёт ли сейчас досылание/ручное взведение по состоянию TACZ. */
+    public static boolean isBolting(LivingEntity entity) {
+        if (!isLoaded()) {
+            return false;
+        }
+        try {
+            return IGunOperator.fromLivingEntity(entity).getSynIsBolting();
+        } catch (LinkageError absentMod) {
+            return false;
+        }
+    }
+
     /** Последний ответ TACZ: {@code null}, если выстрелов ещё не было. */
     public static ShootResult lastResult(LivingEntity shooter) {
         return LAST_RESULT.get(shooter);
