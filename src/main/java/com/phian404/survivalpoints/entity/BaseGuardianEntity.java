@@ -1378,6 +1378,15 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         LivingEntity target = this.getTarget();
         boolean combat = this.isCombatGoalActive();
         boolean melee = this.isMeleeActive();
+        boolean reloadActive = gun && NpcGuns.isReloading(this);
+        boolean needsReload = false;
+        boolean needsReloadChecked = false;
+        String lowerReason = !gun && !crossbow ? "not_ranged_weapon"
+                : !combat ? "combat_inactive"
+                : melee && !this.isPanicking() ? "melee_active"
+                : target == null ? "no_target"
+                : !target.isAlive() ? "target_dead"
+                : "not_ready";
         if ((gun || crossbow) && combat && (!melee || this.isPanicking())
                 && target != null && target.isAlive()) {
             // У оружия TACZ окно шире: им достают и на подходе, и вплотную,
@@ -1386,22 +1395,37 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
             double min = gun ? GuardianTuning.GUN_FIRE_MIN_DISTANCE : GuardianTuning.FIRE_MIN_DISTANCE;
             double distance = this.distanceTo(target);
             boolean visible = this.getSensing().hasLineOfSight(target);
-            raised = distance <= max && distance >= min && visible;
+            if (distance > max) {
+                lowerReason = "out_of_range";
+            } else if (distance < min) {
+                lowerReason = "too_close";
+            } else if (!visible) {
+                lowerReason = "no_line_of_sight";
+            } else {
+                raised = true;
+                lowerReason = "ready";
+            }
             if (gun) {
                 // Не занимаем стойку прицеливания во время перезарядки.
                 // Если магазин и патронник пусты, сначала перезаряжаемся,
                 // но только когда в инвентаре есть подходящие патроны.
-                if (NpcGuns.isReloading(this)) {
+                if (reloadActive) {
                     raised = false;
-                } else if (raised && NpcGuns.needsReloadBeforeAiming(this)) {
-                    raised = false;
-                    if (this.gunReloadCooldown <= 0) {
-                        if (NpcGuns.prepareForReload(this)) {
-                            NpcGuns.reload(this);
-                            this.gunReloadCooldown = 40;
-                        } else {
-                            // Первый запрос только инициализирует оружие через draw().
-                            this.gunReloadCooldown = 2;
+                    lowerReason = "reload_active";
+                } else if (raised) {
+                    needsReload = NpcGuns.needsReloadBeforeAiming(this);
+                    needsReloadChecked = true;
+                    if (needsReload) {
+                        raised = false;
+                        lowerReason = "needs_reload";
+                        if (this.gunReloadCooldown <= 0) {
+                            if (NpcGuns.prepareForReload(this)) {
+                                NpcGuns.reload(this);
+                                this.gunReloadCooldown = 40;
+                            } else {
+                                // Первый запрос только инициализирует оружие через draw().
+                                this.gunReloadCooldown = 2;
+                            }
                         }
                     }
                 }
@@ -1409,6 +1433,7 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
             if (gun && !raised && this.tickCount % 20 == 0) {
                 GuardianTrace.event(this, "gun: не поднято dist=" + (Math.round(distance * 10) / 10.0D)
                         + " окно=" + min + ".." + max + " видно=" + visible
+                        + " причина=" + lowerReason
                         + (visible ? "" : " мешает=" + describeLineBlocker(target)));
             }
         } else if (target != null && target.isAlive() && this.tickCount % 20 == 0) {
@@ -1443,6 +1468,11 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
                                 : Math.round(this.distanceTo(traceTarget) * 10) / 10.0D)
                         + " видно=" + (traceTarget != null && this.getSensing().hasLineOfSight(traceTarget))
                         + " бой=" + this.isCombatGoalActive() + " меч=" + this.isMeleeActive()
+                        + " причина=" + (raised ? "ready" : lowerReason)
+                        + " reloadActive=" + reloadActive
+                        + " needsReload=" + (needsReloadChecked ? String.valueOf(needsReload) : "not_checked")
+                        + " gunReloadCooldown=" + this.gunReloadCooldown
+                        + (gun ? " ammo={" + NpcGuns.describe(this) + "}" : "")
                         + " перезарядка=" + reloading + " досылание=" + bolting
                         + " TACZ_aim_до=" + taczAiming
                         + " aim=" + this.gunAimTicks);
