@@ -358,7 +358,11 @@ public class ModEntityRenderers {
                 playerAnimatorApplied = NpcReloadPlayerAnimator.apply(
                         entity, this, Minecraft.getInstance().getFrameTime());
             }
-            if (!playerAnimatorApplied && !currentEating
+            // The PlayerAnimator adapter applies locomotion every frame, so its
+            // return value must not suppress the independent reload overlay.
+            // Keep the proven procedural reload pose layered over the base/action
+            // animation until the synchronized TaCZ reload state finishes.
+            if (!currentEating
                     && com.phian404.survivalpoints.entity.ai.NpcGuns.isGun(entity.getMainHandItem())) {
                 NpcReloadAnimation.Pose reloadPose = NpcReloadAnimation.getPose(
                         entity, Minecraft.getInstance().getFrameTime());
