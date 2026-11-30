@@ -173,6 +173,16 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
      * как в ванильном {@code LookControl.clampHeadRotationToBody()}.
      */
     private float headYaw = 0.0F;
+    /**
+     * Активен ли второй этап поворота: корпус доворачивается после того,
+     * как голова первой достигла допустимого отклонения.
+     */
+    private boolean headLedBodyTurnActive;
+
+    /** Цель, для которой начался последовательный поворот. */
+    @Nullable
+    private UUID headLedTurnTarget;
+
 
     /** Сглаженный наклон головы. */
     private float headPitch = 0.0F;
@@ -1057,13 +1067,15 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         // Используем тот же флаг, который уже вычислен в updateStateCache():
         // рендер и серверное наведение не должны расходиться в один тик.
         if (!this.isFacingTarget()) {
+            this.headLedBodyTurnActive = false;
+            this.headLedTurnTarget = null;
             return;
         }
         if (this.isMeleeActive()) {
-            // A/B-тест: кастомный доповорот корпуса и ограничение головы отключены.
+            this.headLedBodyTurnActive = false;
+            this.headLedTurnTarget = null;
             // Направление корпуса определяется ванильной системой движения,
-            // взгляд — ванильным LookControl. Синхронизируем только фактическое
-            // положение головы для рендера.
+            // взгляд — ванильным LookControl. Синхронизируем фактическую голову.
             this.entityData.set(DATA_HEAD_PITCH, this.getXRot());
             this.entityData.set(DATA_HEAD_YAW, this.getYHeadRot());
             return;
@@ -1071,6 +1083,9 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         LivingEntity target = this.getTarget();
         if (target != null && target.isAlive()) {
             this.faceTarget(target);
+        } else {
+            this.headLedBodyTurnActive = false;
+            this.headLedTurnTarget = null;
         }
     }
 
@@ -2155,82 +2170,109 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         double dx = target.getX() - this.getX();
         double dz = target.getZ() - this.getZ();
         double dy = target.getEyeY() - this.getEyeY();
-
-        // --- Курс тела ---
-        // Правильная формула (см. yawToTarget): с перепутанными аргументами
-        // тело доворачивалось зеркально — мимо цели.
         float desiredYaw = yawToTarget(dx, dz);
 
-        // Доворот плавный, как у ванильных мобов: доля от расхождения за тик
-        // (экспоненциальное сглаживание) плюс жёсткий предел скорости.
-        // Экспоненциальная часть даёт естественное замедление к цели, а предел
-        // не даёт прыгнуть на 180° за один кадр.
-        float diff = Mth.wrapDegrees(desiredYaw - this.bodyYaw);
-        if (Math.abs(diff) <= GuardianTuning.FACE_SNAP_ANGLE) {
-            // Доворачиваем точно и дальше не трогаем. Иначе угол вечно
-            // приближается к цели и пакет поворота уходит каждый тик зря.
-            this.bodyYaw = desiredYaw;
+        // Последовательный поворот включаем только когда страж стоит на месте.
+        // Активный strafe (в том числе отступление лицом к врагу), режим паники
+        // и движение по маршруту сохраняют прежнюю схему одновременного поворота.
+        boolean headFirstTurn = this.bodyFacesTarget
+                && !this.guardianMoveControl.isOurStepActive()
+                && !this.isRetreating()
+                && this.getDeltaMovement().horizontalDistanceSqr() <= 0.0025D;
+        if (headFirstTurn) {
+            if (this.headLedTurnTarget == null || !this.headLedTurnTarget.equals(target.getUUID())) {
+                this.headLedTurnTarget = target.getUUID();
+                this.headLedBodyTurnActive = false;
+            }
         } else {
-            float step = Mth.clamp(diff * GuardianTuning.FACE_SMOOTHING,
-                    -GuardianTuning.FACE_TURN_SPEED_DEG, GuardianTuning.FACE_TURN_SPEED_DEG);
-            this.bodyYaw = Mth.wrapDegrees(this.bodyYaw + step);
+            this.headLedTurnTarget = null;
+            this.headLedBodyTurnActive = false;
         }
 
-        // --- Курс головы ---
-        // Голова следит за целью ОТДЕЛЬНО от корпуса и доворачивается быстрее
-        // него — как у живого моба, который поворачивает голову, не разворачивая
-        // всего тела. Но, как и в ванили, она не может отойти от корпуса дальше
-        // чем на 75° (LookControl.clampHeadRotationToBody) — иначе гола
-        // дёргалась бы через пределы.
-        float desiredHeadYaw = yawToTarget(dx, dz);
-        float headDiff = Mth.wrapDegrees(desiredHeadYaw - this.headYaw);
-        if (Math.abs(headDiff) <= GuardianTuning.FACE_SNAP_ANGLE) {
-            this.headYaw = desiredHeadYaw;
+        if (headFirstTurn) {
+            // Этап 1: голова поворачивается к новой цели, пока корпус остаётся
+            // на месте. Когда голова достигает лимита, включается этап 2.
+            this.advanceHeadYaw(desiredYaw);
+            float targetOffset = Mth.wrapDegrees(desiredYaw - this.bodyYaw);
+            float headOffset = Mth.wrapDegrees(this.headYaw - this.bodyYaw);
+            headOffset = Mth.clamp(headOffset,
+                    -GuardianTuning.MAX_HEAD_YAW_OFFSET, GuardianTuning.MAX_HEAD_YAW_OFFSET);
+            this.headYaw = Mth.wrapDegrees(this.bodyYaw + headOffset);
+
+            boolean headReachedLimit = Math.abs(targetOffset) > GuardianTuning.MAX_HEAD_YAW_OFFSET
+                    && Math.signum(headOffset) == Math.signum(targetOffset)
+                    && Math.abs(headOffset) >= GuardianTuning.MAX_HEAD_YAW_OFFSET
+                    - GuardianTuning.FACE_SNAP_ANGLE;
+            if (!this.headLedBodyTurnActive && headReachedLimit) {
+                this.headLedBodyTurnActive = true;
+            }
+
+            // Этап 2: корпус начинает прежний плавный доворот. Голова продолжает
+            // сопровождать цель и постепенно возвращается от предельного угла.
+            if (this.headLedBodyTurnActive && this.advanceBodyYaw(desiredYaw)) {
+                this.headLedBodyTurnActive = false;
+            }
         } else {
-            float headStep = Mth.clamp(headDiff * GuardianTuning.FACE_SMOOTHING,
-                    -GuardianTuning.FACE_HEAD_SPEED_DEG, GuardianTuning.FACE_HEAD_SPEED_DEG);
-            this.headYaw = Mth.wrapDegrees(this.headYaw + headStep);
+            // В движении и при отступлении оставляем прежнее одновременное
+            // наведение: это не меняет направление шага и механику стрельбы.
+            this.advanceBodyYaw(desiredYaw);
+            this.advanceHeadYaw(desiredYaw);
         }
+
+        // Голова никогда не выходит за допустимый угол относительно корпуса.
         float headOffset = Mth.clamp(Mth.wrapDegrees(this.headYaw - this.bodyYaw),
                 -GuardianTuning.MAX_HEAD_YAW_OFFSET, GuardianTuning.MAX_HEAD_YAW_OFFSET);
         this.headYaw = Mth.wrapDegrees(this.bodyYaw + headOffset);
 
-        // --- Наклон головы ---
-        // Считаем вручную: LookControl каждый тик сбрасывает его в ноль и тут же
-        // наклоняет голову заново. Плюс ограничиваем наклон, чтобы цель ниже
-        // стража не заставляла страж разглядывать пол.
+        // Наклон головы ведётся отдельно от yaw и ограничен по вертикали.
         double horizontal = Math.sqrt(dx * dx + dz * dz);
         float desiredPitch = 0.0F;
         if (horizontal > 1.0E-4D || Math.abs(dy) > 1.0E-4D) {
             desiredPitch = (float) (-Math.toDegrees(Math.atan2(dy, horizontal)));
         }
-        desiredPitch = Mth.clamp(desiredPitch, -GuardianTuning.MAX_HEAD_PITCH, GuardianTuning.MAX_HEAD_PITCH);
+        desiredPitch = Mth.clamp(desiredPitch,
+                -GuardianTuning.MAX_HEAD_PITCH, GuardianTuning.MAX_HEAD_PITCH);
         this.headPitch = Mth.lerp(GuardianTuning.FACE_PITCH_SPEED, this.headPitch, desiredPitch);
 
         boolean gunAiming = NpcGuns.isGun(this.getMainHandItem())
                 && this.gunFacingGraceTicks > 0;
         if (this.bodyFacesTarget || gunAiming) {
-            // При обычном отходе bodyFacesTarget уже true: сохраняем штатную
-            // механику шага назад лицом к противнику без изменений.
-            // На маршруте корпус обычно следует пути, но когда огнестрельное
-            // оружие поднято, визуально доворачиваем его к цели вместе с руками.
-            // MoveControl уже выполнил движение в super.tick(); это не меняет
-            // направление и скорость перемещения.
+            // При strafe bodyFacesTarget уже true: сохраняем штатный курс тела.
+            // На маршруте поворот остаётся прежним и не меняет вектор движения.
             this.setYRot(this.bodyYaw);
             this.yBodyRot = this.bodyYaw;
         }
         this.setYHeadRot(this.headYaw);
         this.setXRot(this.headPitch);
 
-        // Наклон головы клиент обнуляет каждый тик (LookControl), поэтому
-        // его дублируем в SynchedEntityData. Курс тела передавать не нужно:
-        // он идёт ванильным пакетом поворота и доступен клиенту как getYRot().
         this.entityData.set(DATA_HEAD_PITCH, this.headPitch);
         this.entityData.set(DATA_HEAD_YAW, this.headYaw);
-
-        // Без hasImpulse пакет с поворотом не уходит клиенту (сервер шлёт его
-        // только при движении или раз в 20 тиков).
         this.hasImpulse = true;
+    }
+
+    /** Плавно продвигает корпус к курсу, не меняя существующие скорости. */
+    private boolean advanceBodyYaw(float desiredYaw) {
+        float diff = Mth.wrapDegrees(desiredYaw - this.bodyYaw);
+        if (Math.abs(diff) <= GuardianTuning.FACE_SNAP_ANGLE) {
+            this.bodyYaw = desiredYaw;
+            return true;
+        }
+        float step = Mth.clamp(diff * GuardianTuning.FACE_SMOOTHING,
+                -GuardianTuning.FACE_TURN_SPEED_DEG, GuardianTuning.FACE_TURN_SPEED_DEG);
+        this.bodyYaw = Mth.wrapDegrees(this.bodyYaw + step);
+        return false;
+    }
+
+    /** Плавно продвигает голову к цели с прежней скоростью. */
+    private void advanceHeadYaw(float desiredYaw) {
+        float diff = Mth.wrapDegrees(desiredYaw - this.headYaw);
+        if (Math.abs(diff) <= GuardianTuning.FACE_SNAP_ANGLE) {
+            this.headYaw = desiredYaw;
+            return;
+        }
+        float step = Mth.clamp(diff * GuardianTuning.FACE_SMOOTHING,
+                -GuardianTuning.FACE_HEAD_SPEED_DEG, GuardianTuning.FACE_HEAD_SPEED_DEG);
+        this.headYaw = Mth.wrapDegrees(this.headYaw + step);
     }
 
     /**
@@ -2241,6 +2283,8 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
      * разглядывать пол или небо нечего.
      */
     public void turnTowardsYaw(float desiredYaw) {
+        this.headLedBodyTurnActive = false;
+        this.headLedTurnTarget = null;
         float previousBodyYaw = this.bodyYaw;
         float previousHeadYaw = this.headYaw;
 
