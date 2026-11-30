@@ -326,6 +326,50 @@ public final class NpcGuns {
     }
 
     /**
+     * Готово ли оружие к стрельбе: мод уже знает, из чего стреляют.
+     *
+     * <p>{@code draw()} в TACZ снимает прицел, поэтому показывать оружие
+     * нужно до подъёма, а не в момент первого выстрела.
+     */
+    public static boolean isDrawn(LivingEntity entity) {
+        if (!isLoaded() || !isGun(entity.getMainHandItem())) {
+            return true;
+        }
+        try {
+            return !needsDraw(IGunOperator.fromLivingEntity(entity));
+        } catch (LinkageError absentMod) {
+            return true;
+        }
+    }
+
+    /** Идёт ли сейчас показ оружия по состоянию TACZ. */
+    public static boolean isDrawing(LivingEntity entity) {
+        if (!isLoaded()) {
+            return false;
+        }
+        try {
+            return IGunOperator.fromLivingEntity(entity).getSynDrawCoolDown() > 0;
+        } catch (LinkageError absentMod) {
+            return false;
+        }
+    }
+
+    /** Показывает оружие в руке без выстрела; повторные вызовы мод отсекает сам. */
+    public static void prepareDraw(LivingEntity entity) {
+        if (!isLoaded() || !isGun(entity.getMainHandItem())) {
+            return;
+        }
+        try {
+            IGunOperator operator = IGunOperator.fromLivingEntity(entity);
+            if (needsDraw(operator)) {
+                operator.draw(entity::getMainHandItem);
+            }
+        } catch (LinkageError absentMod) {
+            // Без TACZ показывать нечего.
+        }
+    }
+
+    /**
      * Стреляет из оружия в руке по направлению на цель.
      *
      * <p>Углы считаем сами: TACZ ждёт направление выстрела, а не «в цель».

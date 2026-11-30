@@ -115,6 +115,12 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
     /** Пауза между попытками выстрела из оружия TACZ, в тиках. */
     private int gunShotDelay;
 
+    /** Пауза между запросами на показ оружия, в тиках. */
+    private int gunDrawCooldown;
+
+    /** Сколько тиков страж ждёт показа оружия, не поднимая прицел. */
+    private int gunDrawWait;
+
     /**
      * Сколько тиков страж держит прицел по текущей цели.
      *
@@ -1406,6 +1412,19 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
                 lowerReason = "ready";
             }
             if (gun) {
+                // Оружие показываем раньше прицела: draw() в TACZ снимает aim
+                // и роняет руки, поэтому на первый выстрел его оставлять нельзя.
+                if (raised && !NpcGuns.isDrawn(this) && this.gunDrawWait < 40) {
+                    this.gunDrawWait++;
+                    raised = false;
+                    lowerReason = "draw";
+                    if (this.gunDrawCooldown <= 0) {
+                        NpcGuns.prepareDraw(this);
+                        this.gunDrawCooldown = 5;
+                    }
+                } else {
+                    this.gunDrawWait = 0;
+                }
                 // Перезарядка не снимает стойку: игрок с зажатой ПКМ тоже
                 // продолжает целиться, пока меняет магазин. Флаг отвечает
                 // только за позу, а выстрел запрещён отдельно — через gunAimTicks.
@@ -1450,6 +1469,7 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         if (gun) {
             boolean reloading = NpcGuns.isReloading(this);
             boolean bolting = NpcGuns.isBolting(this);
+            boolean drawing = NpcGuns.isDrawing(this);
             boolean taczAiming = NpcGuns.isAiming(this);
             // TACZ сам сбрасывает aim при перезарядке/досылании, в том числе
             // при forceAimExitOnReload. Одного локального gunAiming недостаточно:
@@ -1457,7 +1477,7 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
             // Сверяем фактическое состояние TACZ и восстанавливаем прицел после
             // завершения операции, не заспамливая API во время самой операции.
             boolean needsAimSync = this.gunAiming != raised
-                    || (!reloading && !bolting && taczAiming != raised);
+                    || (!reloading && !bolting && !drawing && taczAiming != raised);
             if (needsAimSync) {
                 this.gunAiming = raised;
                 NpcGuns.setAiming(this, raised);
@@ -1521,6 +1541,9 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         }
         if (this.gunReloadCooldown > 0) {
             this.gunReloadCooldown--;
+        }
+        if (this.gunDrawCooldown > 0) {
+            this.gunDrawCooldown--;
         }
         if (!this.isWeaponRaised() || this.gunShotDelay > 0) {
             return;
