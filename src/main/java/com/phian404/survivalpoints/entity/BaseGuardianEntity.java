@@ -995,6 +995,28 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
                 && Math.abs(error) <= GuardianTuning.FIRE_AIM_TOLERANCE_DEG;
     }
 
+    /**
+     * Наведена ли голова на вертикальный угол до цели.
+     *
+     * <p>Проверяем фактический серверный наклон, а не только команду LookControl:
+     * после обнаружения цели голова должна успеть довернуться до первого выстрела.
+     * Учитываем предел наклона, который использует визуальная модель стража.
+     */
+    public boolean isHeadAlignedWithTarget(LivingEntity target) {
+        if (target == null) {
+            return false;
+        }
+        double dx = target.getX() - this.getX();
+        double dz = target.getZ() - this.getZ();
+        double dy = target.getEyeY() - this.getEyeY();
+        double horizontal = Math.sqrt(dx * dx + dz * dz);
+        float desiredPitch = (float) -Math.toDegrees(Math.atan2(dy, horizontal));
+        desiredPitch = Mth.clamp(desiredPitch,
+                -GuardianTuning.MAX_HEAD_PITCH, GuardianTuning.MAX_HEAD_PITCH);
+        return Math.abs(Mth.wrapDegrees(desiredPitch - this.getXRot()))
+                <= GuardianTuning.FIRE_AIM_TOLERANCE_DEG;
+    }
+
     /** Синхронизированный наклон головы (градусы) — его подставляет рендерер. */
     public float getSyncedHeadPitch() {
         return this.entityData.get(DATA_HEAD_PITCH);
@@ -1379,6 +1401,19 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         if (!this.isWeaponRaised() || this.gunShotDelay > 0) {
             return;
         }
+
+        // Raised means only that the target is visible and within range. TaCZ
+        // raises the weapon asynchronously, so do not fire until its synced aim
+        // progress is complete and both body and head have actually settled.
+        com.tacz.guns.api.entity.IGunOperator operator =
+                com.tacz.guns.api.entity.IGunOperator.fromLivingEntity(this);
+        if (!operator.getSynIsAiming()
+                || operator.getSynAimingProgress() < 0.95F
+                || !this.isBodyAlignedWithTarget(target)
+                || !this.isHeadAlignedWithTarget(target)) {
+            return;
+        }
+
         if (this.tickCount % 20 == 0) {
             GuardianTrace.event(this, "gun: " + NpcGuns.lastResult(this)
                     + " | " + NpcGuns.describe(this));
