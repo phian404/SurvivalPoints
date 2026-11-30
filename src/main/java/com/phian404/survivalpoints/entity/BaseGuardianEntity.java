@@ -121,6 +121,9 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
     /** Сколько тиков страж ждёт показа оружия, не поднимая прицел. */
     private int gunDrawWait;
 
+    /** Сколько тиков прицел уже отложен из-за идущей анимации показа оружия. */
+    private int gunDrawAnimTicks;
+
     /** Предыдущее значение «оружие поднято» — по смене включается потиковая трасса. */
     private boolean gunTraceRaised;
 
@@ -1430,6 +1433,18 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
                     }
                 } else {
                     this.gunDrawWait = 0;
+                }
+                // Пока TACZ проигрывает анимацию показа оружия, ствол уходит
+                // вниз и возвращается: если поднять прицел в этот момент,
+                // страж «поднимает и роняет» руки перед первым выстрелом.
+                // Ждём окончания показа, но не дольше 20 тиков — зависший
+                // счётчик TACZ не должен навсегда запретить прицел.
+                if (raised && NpcGuns.isDrawing(this) && this.gunDrawAnimTicks < 20) {
+                    this.gunDrawAnimTicks++;
+                    raised = false;
+                    lowerReason = "draw_running";
+                } else {
+                    this.gunDrawAnimTicks = 0;
                 }
                 // Перезарядка не снимает стойку: игрок с зажатой ПКМ тоже
                 // продолжает целиться, пока меняет магазин. Флаг отвечает
