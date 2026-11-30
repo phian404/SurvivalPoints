@@ -115,6 +115,13 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
     /** Пауза между попытками выстрела из оружия TACZ, в тиках. */
     private int gunShotDelay;
 
+    /** Тики непрерывного наведения перед первым выстрелом по текущей цели. */
+    private int gunAimTicks;
+
+    /** Цель, на которую сейчас наводится оружие TACZ. */
+    @Nullable
+    private UUID gunAimTargetId;
+
     /** Пауза между запросами перезарядки: мод нельзя дёргать каждый тик. */
     private int gunReloadCooldown;
 
@@ -1376,7 +1383,30 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         if (this.gunReloadCooldown > 0) {
             this.gunReloadCooldown--;
         }
-        if (!this.isWeaponRaised() || this.gunShotDelay > 0) {
+        if (!this.isWeaponRaised()) {
+            this.resetGunAim();
+            return;
+        }
+
+        UUID targetId = target.getUUID();
+        if (!targetId.equals(this.gunAimTargetId)) {
+            this.gunAimTargetId = targetId;
+            this.gunAimTicks = 0;
+        }
+
+        // Прицеливание TaCZ можно включить заранее, но открывать огонь
+        // разрешаем только после доворота корпуса и короткой фиксации цели.
+        if (!this.getSensing().hasLineOfSight(target) || !this.isBodyAlignedWithTarget(target)) {
+            this.gunAimTicks = 0;
+            return;
+        }
+        if (this.gunAimTicks < GuardianTuning.PRE_SHOT_DELAY_TICKS) {
+            this.gunAimTicks++;
+            if (this.gunAimTicks < GuardianTuning.PRE_SHOT_DELAY_TICKS) {
+                return;
+            }
+        }
+        if (this.gunShotDelay > 0) {
             return;
         }
         if (this.tickCount % 20 == 0) {
@@ -1400,6 +1430,12 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
                 }
             }
         }
+    }
+
+    /** Сбрасывает накопленное наведение при потере оружия/цели/линии огня. */
+    private void resetGunAim() {
+        this.gunAimTicks = 0;
+        this.gunAimTargetId = null;
     }
 
     /**
