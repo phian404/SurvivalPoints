@@ -127,8 +127,26 @@ public final class NpcReloadPlayerAnimator {
         state.applier.updatePart("torso", model.body);
         state.applier.updatePart("right_arm", model.rightArm);
         state.applier.updatePart("left_arm", model.leftArm);
+        // Клипы TaCZ задают конечностям абсолютные координаты рига. На модели стража
+        // это сводит обе ноги в центр (слипаются в один столб), поэтому ноги берут
+        // из клипа только поворот и сохраняют ванильное смещение.
+        float rightLegX = model.rightLeg.x;
+        float rightLegY = model.rightLeg.y;
+        float rightLegZ = model.rightLeg.z;
+        float leftLegX = model.leftLeg.x;
+        float leftLegY = model.leftLeg.y;
+        float leftLegZ = model.leftLeg.z;
         state.applier.updatePart("right_leg", model.rightLeg);
         state.applier.updatePart("left_leg", model.leftLeg);
+        model.rightLeg.x = rightLegX;
+        model.rightLeg.y = rightLegY;
+        model.rightLeg.z = rightLegZ;
+        model.leftLeg.x = leftLegX;
+        model.leftLeg.y = leftLegY;
+        model.leftLeg.z = leftLegZ;
+        // Ванильный setupAnim копирует оверлей скина с головы до того, как клип её
+        // поворачивает, поэтому волосы отстают от головы. Копируем после позы.
+        model.hat.copyFrom(model.head);
         return true;
     }
 
