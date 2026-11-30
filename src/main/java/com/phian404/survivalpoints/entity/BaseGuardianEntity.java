@@ -121,6 +121,12 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
     /** Сколько тиков страж ждёт показа оружия, не поднимая прицел. */
     private int gunDrawWait;
 
+    /** Предыдущее значение «оружие поднято» — по смене включается потиковая трасса. */
+    private boolean gunTraceRaised;
+
+    /** Тик, до которого пишется потиковая трасса оружия. */
+    private int gunTraceUntilTick;
+
     /**
      * Сколько тиков страж держит прицел по текущей цели.
      *
@@ -1463,6 +1469,10 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
                     + " паника=" + this.isPanicking());
         }
         this.setWeaponRaised(raised);
+        if (gun && raised != this.gunTraceRaised) {
+            this.gunTraceRaised = raised;
+            this.gunTraceUntilTick = this.tickCount + 20;
+        }
         this.gunAimTicks = gun && raised && !NpcGuns.isReloading(this) && !needsReload
                 ? Math.min(this.gunAimTicks + 1, GuardianTuning.GUN_AIM_SETTLE_TICKS)
                 : 0;
@@ -1496,6 +1506,23 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
                         + " перезарядка=" + reloading + " досылание=" + bolting
                         + " TACZ_aim_до=" + taczAiming
                         + " aim=" + this.gunAimTicks);
+            }
+            // Потиковая трасса: только в окне 20 тиков после смены позы
+            // или выстрела. Нужна, чтобы поймать момент, когда руки падают
+            // между подъёмом и выстрелом, — раз в 20 тиков этот переход
+            // в лог не попадает.
+            if (this.tickCount <= this.gunTraceUntilTick) {
+                GuardianTrace.event(this, "gun: тик " + this.tickCount
+                        + " raised=" + raised
+                        + " aim=" + this.gunAimTicks + "/" + GuardianTuning.GUN_AIM_SETTLE_TICKS
+                        + " taczAim=" + taczAiming
+                        + " drawn=" + NpcGuns.isDrawn(this)
+                        + " drawing=" + drawing
+                        + " reloading=" + reloading
+                        + " bolting=" + bolting
+                        + " shotDelay=" + this.gunShotDelay
+                        + " drawCooldown=" + this.gunDrawCooldown
+                        + " result=" + NpcGuns.lastResult(this));
             }
         }
         // Временная диагностика: серверный снимок для сопоставления с клиентским
@@ -1565,7 +1592,12 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
                     + " | " + NpcGuns.describeOperatorState(this));
         }
         switch (outcome) {
-            case FIRED -> this.gunShotDelay = 2;
+            case FIRED -> {
+                this.gunShotDelay = 2;
+                // Выстрел тоже открывает окно: TaCZ играет свою анимацию
+                // отдачи, и его нужно видеть рядом с нашими углами рук.
+                this.gunTraceUntilTick = this.tickCount + 20;
+            }
             case NEEDS_RELOAD -> {
                 this.gunShotDelay = 10;
                 if (this.gunReloadCooldown <= 0) {

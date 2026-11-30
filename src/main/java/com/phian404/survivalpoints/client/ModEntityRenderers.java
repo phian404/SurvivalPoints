@@ -305,6 +305,12 @@ public class ModEntityRenderers {
 
         private int lastPoseTraceTick = Integer.MIN_VALUE;
 
+        /** Предыдущее «оружие поднято» — по смене включается потиковая трасса. */
+        private boolean lastPoseTraceRaised;
+
+        /** Тик, до которого поза пишется каждый тик, а не раз в 10. */
+        private int poseTraceUntilTick = Integer.MIN_VALUE;
+
         public GuardianModel(net.minecraft.client.model.geom.ModelPart root) {
             super(root);
         }
@@ -451,12 +457,19 @@ public class ModEntityRenderers {
 
             // Client-side pose probe: confirms this model instance receives the
             // synchronized raise state and records the final angles consumed by
-            // CustomWeaponLayer. One line per 10 entity ticks, not per render frame.
-            if (entity.tickCount % 10 == 0 && this.lastPoseTraceTick != entity.tickCount) {
+            // CustomWeaponLayer. One line per 10 entity ticks, and every tick in
+            // the 20-tick window after the raise state flips — the drop between
+            // aiming and the shot lasts only a few ticks.
+            if (entity.isWeaponRaised() != this.lastPoseTraceRaised) {
+                this.lastPoseTraceRaised = entity.isWeaponRaised();
+                this.poseTraceUntilTick = entity.tickCount + 20;
+            }
+            boolean denseTrace = entity.tickCount <= this.poseTraceUntilTick;
+            if ((denseTrace || entity.tickCount % 10 == 0) && this.lastPoseTraceTick != entity.tickCount) {
                 this.lastPoseTraceTick = entity.tickCount;
                 float raiseProgress = entity.getWeaponRaiseProgress(Minecraft.getInstance().getFrameTime());
                 com.mojang.logging.LogUtils.getLogger().info(
-                        "[SP-POSE] g{} model={} backend={} raised={} progress={} right=({},{},{}) left=({},{},{}) headYaw={} headPitch={} item={} reloadWeight={}",
+                        "[SP-POSE] g{} model={} backend={} raised={} progress={} right=({},{},{}) left=({},{},{}) headYaw={} headPitch={} item={} reloadWeight={} taczAim={} drawing={} reloading={} bolting={}",
                         entity.getId(), System.identityHashCode(this),
                         GuardianAnimation.usesNativeBackend() ? "native" : "playeranimator",
                         entity.isWeaponRaised(), String.format(java.util.Locale.ROOT, "%.2f", raiseProgress),
@@ -470,7 +483,11 @@ public class ModEntityRenderers {
                         String.format(java.util.Locale.ROOT, "%.1f", headPitch),
                         entity.getMainHandItem().getItem(),
                         String.format(java.util.Locale.ROOT, "%.2f",
-                                NpcReloadAnimation.getPose(entity, Minecraft.getInstance().getFrameTime()).weight()));
+                                NpcReloadAnimation.getPose(entity, Minecraft.getInstance().getFrameTime()).weight()),
+                        com.phian404.survivalpoints.entity.ai.NpcGuns.isAiming(entity),
+                        com.phian404.survivalpoints.entity.ai.NpcGuns.isDrawing(entity),
+                        com.phian404.survivalpoints.entity.ai.NpcGuns.isReloading(entity),
+                        com.phian404.survivalpoints.entity.ai.NpcGuns.isBolting(entity));
             }
 
             // Анимацию удара мечом не трогаем: её рисует ванильная
