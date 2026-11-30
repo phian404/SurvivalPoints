@@ -2,6 +2,7 @@ package com.phian404.survivalpoints.entity.ai;
 
 import com.tacz.guns.api.TimelessAPI;
 import com.tacz.guns.api.entity.IGunOperator;
+import com.tacz.guns.api.entity.ReloadState;
 import com.tacz.guns.api.entity.ShootResult;
 import com.tacz.guns.api.item.IAmmo;
 import com.tacz.guns.api.item.IAmmoBox;
@@ -84,6 +85,24 @@ public final class NpcGuns {
     /** Последний ответ TACZ: {@code null}, если выстрелов ещё не было. */
     public static ShootResult lastResult(LivingEntity shooter) {
         return LAST_RESULT.get(shooter);
+    }
+
+    /**
+     * Идёт ли перезарядка по состоянию TACZ.
+     *
+     * <p>Ствол во время перезарядки уходит с плеча, поэтому прицел после неё
+     * надо ставить заново, а не считать прежний.
+     */
+    public static boolean isReloading(LivingEntity entity) {
+        if (!isLoaded()) {
+            return false;
+        }
+        try {
+            ReloadState state = IGunOperator.fromLivingEntity(entity).getSynReloadState();
+            return state != null && state.getStateType().isReloading();
+        } catch (LinkageError absentMod) {
+            return false;
+        }
     }
 
     /**

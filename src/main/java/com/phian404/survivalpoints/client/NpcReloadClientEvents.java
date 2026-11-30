@@ -12,6 +12,8 @@ import com.tacz.guns.config.common.GunConfig;
 import com.tacz.guns.resource.pojo.data.gun.Bolt;
 import com.tacz.guns.sound.SoundManager;
 import net.minecraft.client.Minecraft;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.common.MinecraftForge;
@@ -181,9 +183,22 @@ public final class NpcReloadClientEvents {
                         entity, display.getSounds(alternative), 1.0F, 1.0F, distance);
             }
             if (played == null) {
-                logMissingReloadSound(gun, gunStack);
+                playReloadFallback(entity, gun, gunStack);
             }
-        }, () -> logMissingReloadSound(gun, gunStack));
+        }, () -> playReloadFallback(entity, gun, gunStack));
+    }
+
+    /**
+     * Запасной звук, если в паке оружия нет {@code reload_empty}/{@code reload_tactical}.
+     *
+     * <p>TACZ проигрывает звук перезарядки только в клиентском пути локального
+     * игрока, у NPC его нет ни у кого, поэтому без фолбэка перезарядка стража
+     * проходит молча — а это выглядит поломкой.
+     */
+    private static void playReloadFallback(BaseGuardianEntity entity, IGun gun, ItemStack gunStack) {
+        logMissingReloadSound(gun, gunStack);
+        entity.level().playLocalSound(entity.getX(), entity.getY(), entity.getZ(),
+                SoundEvents.CROSSBOW_LOADING_MIDDLE, SoundSource.PLAYERS, 1.0F, 1.0F, false);
     }
 
     private static final class ReloadTrack {
