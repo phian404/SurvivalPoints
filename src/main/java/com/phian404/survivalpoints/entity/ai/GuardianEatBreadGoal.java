@@ -42,6 +42,7 @@ public class GuardianEatBreadGoal extends Goal {
         return this.guardian.getTarget() == null
                 && !this.guardian.isEating()
                 && this.guardian.getBreadCooldown() <= 0
+                && this.guardian.canStowGunForEating()
                 && this.guardian.getHealth() < this.guardian.getMaxHealth() * GuardianTuning.EAT_BREAD_HP_RATIO;
     }
 

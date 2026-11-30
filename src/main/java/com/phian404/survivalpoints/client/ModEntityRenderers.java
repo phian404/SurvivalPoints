@@ -320,7 +320,8 @@ public class ModEntityRenderers {
             // Поза арбалета определяется предметом в руке, а не состоянием:
             // предмет доступен клиенту и не зависит от синхронизации enum.
             boolean currentCharging = entity.isCharging();
-            boolean currentEating = entity.isEating();
+            boolean currentEating = entity.isEating()
+                    && entity.getMainHandItem().is(net.minecraft.world.item.Items.BREAD);
             boolean holdingCrossbow = entity.getMainHandItem().is(net.minecraft.world.item.Items.CROSSBOW);
 
             float chargeProgress = entity.getCrossbowChargeProgress();
