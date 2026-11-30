@@ -1406,6 +1406,17 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         if (gun && this.gunAiming != raised) {
             this.gunAiming = raised;
             NpcGuns.setAiming(this, raised);
+            // Временная диагностика (убрать после разбора «при стрельбе
+            // опускается»): переворот флага с причиной — отличить серверное
+            // опускание от клиентской позы.
+            LivingEntity traceTarget = this.getTarget();
+            GuardianTrace.event(this, (raised ? "gun: поднят" : "gun: опущен")
+                    + " тик=" + this.tickCount
+                    + " dist=" + (traceTarget == null ? -1.0D
+                            : Math.round(this.distanceTo(traceTarget) * 10) / 10.0D)
+                    + " видно=" + (traceTarget != null && this.getSensing().hasLineOfSight(traceTarget))
+                    + " бой=" + this.isCombatGoalActive() + " меч=" + this.isMeleeActive()
+                    + " перезарядка=" + NpcGuns.isReloading(this));
         }
     }
 
