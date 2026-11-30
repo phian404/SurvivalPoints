@@ -215,7 +215,10 @@ public class ModEntityRenderers {
                     new HumanoidArmorModel<>(context.bakeLayer(ModelLayers.PLAYER_INNER_ARMOR)),
                     new HumanoidArmorModel<>(context.bakeLayer(ModelLayers.PLAYER_OUTER_ARMOR)),
                     context.getModelManager()));
-            renderer.addLayer(new CustomWeaponLayer<>(renderer));
+            // TEMPORARY DIAGNOSTIC: disabled to verify whether TaCZ renders the
+            // held gun independently or relies on SurvivalPoints' custom layer.
+            // Re-enable after the rendering ownership test.
+            // renderer.addLayer(new CustomWeaponLayer<>(renderer));
             
             return renderer;
         });
