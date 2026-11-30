@@ -88,6 +88,45 @@ public final class NpcGuns {
     }
 
     /**
+     * Снимок внутренних и синхронизированных состояний TACZ.
+     * Вызывается диагностикой после отказа shoot(), не меняет состояние оружия.
+     */
+    public static String describeOperatorState(LivingEntity shooter) {
+        if (!isLoaded()) {
+            return "TACZ не загружен";
+        }
+        try {
+            IGunOperator operator = IGunOperator.fromLivingEntity(shooter);
+            ShooterDataHolder data = operator.getDataHolder();
+            ItemStack currentGun = data.currentGunItem == null ? ItemStack.EMPTY : data.currentGunItem.get();
+            String currentGunName = currentGun.isEmpty() ? "-" : currentGun.getItem().toString();
+            ReloadState reload = operator.getSynReloadState();
+            ItemStack hand = shooter.getMainHandItem();
+            String handGunId = isGun(hand) ? String.valueOf(((IGun) hand.getItem()).getGunId(hand)) : "-";
+            return "TACZ{"
+                    + "shootCdSync=" + operator.getSynShootCoolDown()
+                    + ",drawCd=" + operator.getSynDrawCoolDown()
+                    + ",reload=" + (reload == null ? "null" : reload.getStateType())
+                    + ",bolting=" + operator.getSynIsBolting()
+                    + ",aim=" + operator.getSynIsAiming()
+                    + ",aimProgress=" + operator.getSynAimingProgress()
+                    + ",sprint=" + operator.getSynSprintTime()
+                    + ",currentGun=" + currentGunName
+                    + ",currentGunId=" + data.currentGunId
+                    + ",handGunId=" + handGunId
+                    + ",scriptFailed=" + data.gunScriptFailed
+                    + ",baseTs=" + data.baseTimestamp
+                    + ",shootTs=" + data.shootTimestamp
+                    + ",lastShootTs=" + data.lastShootTimestamp
+                    + ",reloadTs=" + data.reloadTimestamp
+                    + ",drawTs=" + data.drawTimestamp
+                    + "}";
+        } catch (LinkageError absentMod) {
+            return "TACZ state unavailable: " + absentMod.getClass().getSimpleName();
+        }
+    }
+
+    /**
      * Идёт ли перезарядка по состоянию TACZ.
      *
      * <p>Ствол во время перезарядки уходит с плеча, поэтому прицел после неё
