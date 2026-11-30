@@ -962,17 +962,16 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
      * сломает направление движения.
      */
     public boolean shouldFaceTarget() {
-        // Разворот — пока работает боевой гол (или союзник идёт на точку сбора).
-        // Раньше проверялось состояние автомата; теперь — факт активности гола.
-        if (!this.isCombatGoalActive() && !this.hasRallyPoint()) {
+        LivingEntity target = this.getTarget();
+        if (target == null || !target.isAlive()) {
             return false;
         }
-        LivingEntity target = this.getTarget();
-        // Разворот нужен в том числе в режиме сбора: иначе союзник, пришедший
-        // на помощь, разворачивается по маршруту и стреляет в спину.
-        // Движение в режиме сбора идёт в мировых координатах, поэтому разворот
-        // тела не ломает направление.
-        return target != null && target.isAlive();
+        // Основное условие не меняется: активный боевой гол или режим сбора.
+        // Для TaCZ добавлено короткое визуальное окно после последнего тика,
+        // когда оружие было поднято. Оно сглаживает краткий разрыв GoalSelector,
+        // но не влияет на updateWeaponRaised() и разрешение выстрела.
+        return this.isCombatGoalActive() || this.hasRallyPoint()
+                || (NpcGuns.isGun(this.getMainHandItem()) && this.gunFacingGraceTicks > 0);
     }
 
     /** Имена активных голов — для диагностической команды /sp_guard. */
