@@ -48,16 +48,17 @@ final class PlayerAnimatorBackend implements GuardianAnimationBackend {
     private static final int UPPER_LOOP_LAYER_PRIORITY = 20;
     private static final int UPPER_ACTION_LAYER_PRIORITY = 30;
     private static final int LOOP_FADE_TICKS = 8;
-    private static final int LOWER_STOP_FADE_TICKS = 2;
     private static final int ACTION_FADE_TICKS = 5;
     // Фактическое смещение за тик в блоках: 0.015 — 0.3 м/с (начало шага),
-    // 0.004 — 0.08 м/с (практически ноль). Сглаженный walkAnimation.speed()
-    // не используется: он после остановки ещё несколько тиков держится выше
-    // порога, и walk_lower доигрывает лишний шаг.
+    // 0.01 — 0.2 м/с (ниже этого страж уже стоит). Сглаженный
+    // walkAnimation.speed() не используется: он после остановки ещё несколько
+    // тиков держится выше порога, и walk_lower доигрывает лишний шаг.
     private static final float LOWER_START_SPEED = 0.015F;
-    private static final float LOWER_STOP_SPEED = 0.004F;
+    private static final float LOWER_STOP_SPEED = 0.01F;
     private static final int LOWER_START_TICKS = 2;
-    private static final int LOWER_STOP_TICKS = 3;
+    // Остановка — первый же тик без смещения: стойка ставится сразу, без
+    // перехода, иначе ноги успевают довести шаг.
+    private static final int LOWER_STOP_TICKS = 1;
 
     private final Map<Integer, State> active = new HashMap<>();
 
@@ -402,7 +403,7 @@ final class PlayerAnimatorBackend implements GuardianAnimationBackend {
         /**
          * Гистерезис с антидребезгом: шаг включается только после двух тиков
          * с фактическим смещением выше {@link #LOWER_START_SPEED} и
-         * выключается после трёх тиков ниже {@link #LOWER_STOP_SPEED}. Между
+         * выключается на первом же тике ниже {@link #LOWER_STOP_SPEED}. Между
          * порогами состояние не меняется, поэтому у нулевой скорости
          * walk/hold не переключаются подряд.
          */
@@ -448,8 +449,9 @@ final class PlayerAnimatorBackend implements GuardianAnimationBackend {
                 // crouch_lower, ride_lower.
                 boolean idle = !name.contains("walk") && !name.contains("run");
                 if (idle) {
-                    // Остановка: короткий переход в стойку, шаг не доигрываем.
-                    fadeTicks = LOWER_STOP_FADE_TICKS;
+                    // Остановка: стойка ставится тем же тиком, без перехода —
+                    // шаг обрывается, а не доигрывается до конца цикла.
+                    fadeTicks = 0;
                     lowerPhaseTicks = 0.0F;
                 } else if (lowerLocomotion) {
                     // Ходьба↔бег: переносим нормализованную фазу цикла,
@@ -461,8 +463,12 @@ final class PlayerAnimatorBackend implements GuardianAnimationBackend {
                 lowerLoopTicks = Math.max(1, animation.get().getLength());
                 lowerLocomotion = !idle;
             }
-            layer.replaceAnimationWithFade(
-                    AbstractFadeModifier.standardFadeIn(fadeTicks, Ease.INOUTSINE), next);
+            if (fadeTicks <= 0) {
+                layer.setAnimation(next);
+            } else {
+                layer.replaceAnimationWithFade(
+                        AbstractFadeModifier.standardFadeIn(fadeTicks, Ease.INOUTSINE), next);
+            }
 
             if (upper) {
                 upperLoopName = name;
