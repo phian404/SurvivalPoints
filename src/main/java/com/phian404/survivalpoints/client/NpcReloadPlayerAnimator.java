@@ -1,7 +1,9 @@
 package com.phian404.survivalpoints.client;
 
 import com.phian404.survivalpoints.entity.BaseGuardianEntity;
+import com.phian404.survivalpoints.entity.ai.NpcGuns;
 import com.tacz.guns.api.TimelessAPI;
+import com.tacz.guns.api.entity.IGunOperator;
 import com.tacz.guns.api.item.IGun;
 import com.tacz.guns.client.resource.GunDisplayInstance;
 import dev.kosmx.playerAnim.api.layered.AnimationStack;
@@ -15,9 +17,11 @@ import dev.kosmx.playerAnim.core.util.Ease;
 import dev.kosmx.playerAnim.impl.animation.AnimationApplier;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.Pose;
 import net.minecraft.world.item.ItemStack;
 
 import java.util.HashMap;
@@ -27,78 +31,99 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Plays TaCZ gun-pack PlayerAnimator clips on the SurvivalPoints humanoid model.
+ * Plays the same gun-pack PlayerAnimator locomotion and action clips that TaCZ
+ * uses for players, but on SurvivalPoints Guardian humanoid models.
  *
- * <p>This is an optional visual adapter only. It does not own reload timing,
- * ammunition, or any other gameplay state; TaCZ events remain authoritative.
+ * <p>All state is client-only and keyed per entity. TaCZ remains authoritative
+ * for aiming, shooting, melee and reload gameplay state.
  */
 public final class NpcReloadPlayerAnimator {
-    private static final int ANIMATION_LAYER_PRIORITY = 95;
-    private static final int FADE_IN_TICKS = 3;
-    private static final int FADE_OUT_TICKS = 6;
+    private static final int LOWER_LAYER_PRIORITY = 10;
+    private static final int UPPER_LOOP_LAYER_PRIORITY = 20;
+    private static final int UPPER_ACTION_LAYER_PRIORITY = 30;
+    private static final int LOOP_FADE_TICKS = 8;
+    private static final int ACTION_FADE_TICKS = 5;
     private static final Map<Integer, State> ACTIVE = new HashMap<>();
 
     private NpcReloadPlayerAnimator() {
     }
 
-    public static boolean begin(BaseGuardianEntity entity, ItemStack gunStack) {
-        if (!entity.level().isClientSide || !(gunStack.getItem() instanceof IGun gun)) {
-            return false;
-        }
-
-        Optional<GunDisplayInstance> display = TimelessAPI.getGunDisplay(gunStack);
-        if (display.isEmpty()) {
-            return false;
-        }
-
-        ResourceLocation animationSet = display.get().getPlayerAnimator3rd();
-        if (animationSet == null) {
-            return false;
-        }
-
-        Optional<KeyframeAnimation> reloadAnimation =
-                NpcReloadAnimationAssets.get().find(animationSet, "reload_upper");
-        if (reloadAnimation.isEmpty() || reloadAnimation.get().getLength() <= 0) {
-            return false;
-        }
-
-        float playbackSpeed = reloadPlaybackSpeed(gun, gunStack, reloadAnimation.get());
-        State state = new State(entity, animationSet, reloadAnimation.get(), playbackSpeed);
-        ACTIVE.put(entity.getId(), state);
-        return true;
-    }
-
     /**
-     * Applies the current clip after HumanoidModel.setupAnim and TaCZ's pose mixins.
-     * Returns true while this reload is owned by PlayerAnimator, including the
-     * short interval after its clip ends but before TaCZ reports reload completion.
+     * Called by the TaCZ reload event. The action layer takes priority over
+     * locomotion while the lower-body walk cycle can continue independently.
      */
-    public static boolean apply(BaseGuardianEntity entity, HumanoidModel<?> model, float partialTick) {
-        State state = ACTIVE.get(entity.getId());
-        if (state == null || !state.uuid.equals(entity.getUUID())) {
+    public static boolean begin(BaseGuardianEntity entity, ItemStack gunStack) {
+        State state = getOrCreateState(entity, gunStack);
+        if (state == null) {
             return false;
         }
 
-        // Keep ownership through the finish fade so the procedural fallback does
-        // not take over for the last few frames.
-        state.applier.setTickDelta(Mth.clamp(partialTick, 0.0F, 1.0F));
-        state.applier.updatePart("head", model.head);
-        state.applier.updatePart("torso", model.body);
-        state.applier.updatePart("rightArm", model.rightArm);
-        state.applier.updatePart("leftArm", model.leftArm);
+        boolean prone = isProne(entity);
+        state.playOnce(prone ? "lie_reload" : "reload_upper", true);
         return true;
     }
 
     public static void finish(BaseGuardianEntity entity) {
-        State state = ACTIVE.get(entity.getId());
-        if (state == null || !state.uuid.equals(entity.getUUID()) || state.finishing) {
+        State state = getState(entity);
+        if (state != null) {
+            state.fadeAction();
+        }
+    }
+
+    public static void shoot(BaseGuardianEntity entity, ItemStack gunStack) {
+        State state = getOrCreateState(entity, gunStack);
+        if (state == null) {
             return;
         }
 
-        state.finishing = true;
-        state.finishedAt = entity.level().getGameTime();
-        state.once.replaceAnimationWithFade(
-                AbstractFadeModifier.standardFadeIn(FADE_OUT_TICKS, Ease.INOUTSINE), null);
+        boolean prone = isProne(entity);
+        boolean aiming = aimingProgress(entity) > 0.05F;
+        String animation = prone
+                ? (aiming ? "lie_aim_fire" : "lie_normal_fire")
+                : (aiming ? "aim_fire_upper" : "normal_fire_upper");
+        state.playOnce(animation, false);
+    }
+
+    public static void melee(BaseGuardianEntity entity, ItemStack gunStack) {
+        State state = getOrCreateState(entity, gunStack);
+        if (state == null) {
+            return;
+        }
+
+        String animation = switch (entity.getRandom().nextInt(3)) {
+            case 0 -> "melee_upper";
+            case 1 -> "melee_2_upper";
+            default -> "melee_3_upper";
+        };
+        state.playOnce(animation, false);
+    }
+
+    /**
+     * Applies the current upper/lower animation stack after vanilla and TaCZ
+     * have calculated the Guardian's base humanoid pose.
+     */
+    public static boolean apply(BaseGuardianEntity entity, HumanoidModel<?> model, float partialTick) {
+        ItemStack held = entity.getMainHandItem();
+        if (!NpcGuns.isGun(held)) {
+            clear(entity);
+            return false;
+        }
+
+        State state = getOrCreateState(entity, held);
+        if (state == null) {
+            return false;
+        }
+
+        state.updateLocomotion(entity);
+        state.applier.setTickDelta(Mth.clamp(partialTick, 0.0F, 1.0F));
+        state.applier.updatePart("head", model.head);
+        state.applier.updatePart("torso", model.body);
+        state.applier.updatePart("body", model.body);
+        state.applier.updatePart("rightArm", model.rightArm);
+        state.applier.updatePart("leftArm", model.leftArm);
+        state.applier.updatePart("rightLeg", model.rightLeg);
+        state.applier.updatePart("leftLeg", model.leftLeg);
+        return true;
     }
 
     public static void tick(ClientLevel level) {
@@ -110,21 +135,15 @@ public final class NpcReloadPlayerAnimator {
 
             if (!(tracked instanceof BaseGuardianEntity guardian)
                     || guardian.isRemoved()
-                    || !guardian.getUUID().equals(state.uuid)) {
+                    || !guardian.getUUID().equals(state.uuid)
+                    || !NpcGuns.isGun(guardian.getMainHandItem())) {
                 iterator.remove();
                 continue;
             }
 
             state.stack.tick();
-            long now = level.getGameTime();
-            if (state.finishing) {
-                if (now - state.finishedAt >= FADE_OUT_TICKS) {
-                    iterator.remove();
-                }
-            } else if (now - state.startedAt > state.expectedDurationTicks + 40L) {
-                // Defensive cleanup if a finish event is lost during a dimension or level transition.
-                iterator.remove();
-            }
+            state.updateLocomotion(guardian);
+            state.cleanupFinishedAction();
         }
     }
 
@@ -139,52 +158,161 @@ public final class NpcReloadPlayerAnimator {
         ACTIVE.clear();
     }
 
-    private static float reloadPlaybackSpeed(IGun gun, ItemStack stack, KeyframeAnimation animation) {
-        try {
-            return TimelessAPI.getCommonGunIndex(gun.getGunId(stack)).map(index -> {
-                var reload = index.getGunData().getReloadData();
-                if (reload == null || reload.getCooldown() == null) {
-                    return 1.0F;
-                }
+    private static State getState(BaseGuardianEntity entity) {
+        State state = ACTIVE.get(entity.getId());
+        return state != null && state.uuid.equals(entity.getUUID()) ? state : null;
+    }
 
-                boolean empty = gun.getCurrentAmmoCount(stack) <= 0;
-                float seconds = empty
-                        ? reload.getCooldown().getEmptyTime()
-                        : reload.getCooldown().getTacticalTime();
-                if (!(seconds > 0.0F)) {
-                    return 1.0F;
-                }
-
-                return Mth.clamp(animation.getLength() / (seconds * 20.0F), 0.05F, 4.0F);
-            }).orElse(1.0F);
-        } catch (RuntimeException | LinkageError ignored) {
-            return 1.0F;
+    private static State getOrCreateState(BaseGuardianEntity entity, ItemStack gunStack) {
+        if (!entity.level().isClientSide || !(gunStack.getItem() instanceof IGun)) {
+            return null;
         }
+
+        Optional<GunDisplayInstance> display = TimelessAPI.getGunDisplay(gunStack);
+        if (display.isEmpty()) {
+            return null;
+        }
+
+        ResourceLocation animationSet = display.get().getPlayerAnimator3rd();
+        if (animationSet == null) {
+            return null;
+        }
+
+        State current = getState(entity);
+        if (current != null && current.animationSet.equals(animationSet)) {
+            return current;
+        }
+
+        if (NpcReloadAnimationAssets.get().find(animationSet, "hold_upper").isEmpty()) {
+            return null;
+        }
+
+        State created = new State(entity, animationSet);
+        ACTIVE.put(entity.getId(), created);
+        return created;
+    }
+
+    private static float aimingProgress(BaseGuardianEntity entity) {
+        return Mth.clamp(IGunOperator.fromLivingEntity(entity).getSynAimingProgress(), 0.0F, 1.0F);
+    }
+
+    private static boolean isProne(BaseGuardianEntity entity) {
+        return !entity.isSwimming() && entity.getPose() == Pose.SWIMMING;
+    }
+
+    private static String upperLoopName(BaseGuardianEntity entity, float movement, boolean aiming) {
+        if (isProne(entity)) {
+            if (movement > 0.05F) {
+                return "lie_move";
+            }
+            return aiming ? "lie_aim" : "lie";
+        }
+
+        if (aiming) {
+            return "aim_upper";
+        }
+        if (entity.isSprinting()) {
+            return entity.isCrouching() ? "crouch_walk_upper" : "run_upper";
+        }
+        if (movement > 0.05F) {
+            return entity.isCrouching() ? "crouch_walk_upper" : "walk_upper";
+        }
+        return "hold_upper";
+    }
+
+    private static String lowerLoopName(BaseGuardianEntity entity, float movement) {
+        if (entity.getVehicle() != null) {
+            return "ride_lower";
+        }
+        if (!entity.onGround()) {
+            return "hold_lower";
+        }
+        if (entity.isSprinting() || movement > 0.05F) {
+            return entity.isCrouching() ? "crouch_walk_lower" : (entity.isSprinting() ? "run_lower" : "walk_lower");
+        }
+        return entity.isCrouching() ? "crouch_lower" : "hold_lower";
     }
 
     private static final class State {
         private final UUID uuid;
-        private final long startedAt;
-        private final long expectedDurationTicks;
+        private final ResourceLocation animationSet;
         private final AnimationStack stack = new AnimationStack();
-        private final SpeedModifier speed = new SpeedModifier(1.0F);
-        private final ModifierLayer<IAnimation> once = new ModifierLayer<>(null, speed);
+        private final ModifierLayer<IAnimation> lowerLoop =
+                new ModifierLayer<>(null, new SpeedModifier(1.0F));
+        private final ModifierLayer<IAnimation> upperLoop =
+                new ModifierLayer<>(null, new SpeedModifier(1.0F));
+        private final ModifierLayer<IAnimation> upperAction =
+                new ModifierLayer<>(null, new SpeedModifier(1.0F));
         private final AnimationApplier applier;
-        private final KeyframeAnimationPlayer player;
-        private boolean finishing;
-        private long finishedAt = -1L;
+        private String lowerLoopName = "";
+        private String upperLoopName = "";
 
-        private State(BaseGuardianEntity entity, ResourceLocation animationSet,
-                      KeyframeAnimation animation, float playbackSpeed) {
+        private State(BaseGuardianEntity entity, ResourceLocation animationSet) {
             this.uuid = entity.getUUID();
-            this.startedAt = entity.level().getGameTime();
-            this.speed.speed = playbackSpeed;
-            this.player = new KeyframeAnimationPlayer(animation);
-            this.expectedDurationTicks = (long) Math.ceil(animation.getLength() / playbackSpeed);
-            this.stack.addAnimLayer(ANIMATION_LAYER_PRIORITY, once);
-            this.once.replaceAnimationWithFade(
-                    AbstractFadeModifier.standardFadeIn(FADE_IN_TICKS, Ease.INOUTSINE), player);
-            this.applier = new AnimationApplier(stack);
+            this.animationSet = animationSet;
+            stack.addAnimLayer(LOWER_LAYER_PRIORITY, lowerLoop);
+            stack.addAnimLayer(UPPER_LOOP_LAYER_PRIORITY, upperLoop);
+            stack.addAnimLayer(UPPER_ACTION_LAYER_PRIORITY, upperAction);
+            applier = new AnimationApplier(stack);
+        }
+
+        private void updateLocomotion(BaseGuardianEntity entity) {
+            float movement = entity.walkAnimation.speed();
+            boolean aiming = aimingProgress(entity) > 0.05F;
+            setLoop(upperLoop, upperLoopName(entity, movement, aiming), true);
+            setLoop(lowerLoop, lowerLoopName(entity, movement), false);
+        }
+
+        private void setLoop(ModifierLayer<IAnimation> layer, String name, boolean upper) {
+            String previous = upper ? upperLoopName : lowerLoopName;
+            if (name.equals(previous)) {
+                return;
+            }
+
+            Optional<KeyframeAnimation> animation = NpcReloadAnimationAssets.get().find(animationSet, name);
+            if (animation.isEmpty()) {
+                return;
+            }
+
+            layer.replaceAnimationWithFade(
+                    AbstractFadeModifier.standardFadeIn(LOOP_FADE_TICKS, Ease.INOUTSINE),
+                    new KeyframeAnimationPlayer(animation.get()));
+
+            if (upper) {
+                upperLoopName = name;
+            } else {
+                lowerLoopName = name;
+            }
+        }
+
+        private void playOnce(String name, boolean replaceCurrent) {
+            Optional<KeyframeAnimation> animation = NpcReloadAnimationAssets.get().find(animationSet, name);
+            if (animation.isEmpty()) {
+                return;
+            }
+
+            IAnimation current = upperAction.getAnimation();
+            if (!replaceCurrent && current != null && current.isActive()) {
+                return;
+            }
+
+            upperAction.replaceAnimationWithFade(
+                    AbstractFadeModifier.standardFadeIn(ACTION_FADE_TICKS, Ease.INOUTSINE),
+                    new KeyframeAnimationPlayer(animation.get()));
+        }
+
+        private void fadeAction() {
+            if (upperAction.getAnimation() != null) {
+                upperAction.replaceAnimationWithFade(
+                        AbstractFadeModifier.standardFadeIn(ACTION_FADE_TICKS, Ease.INOUTSINE), null);
+            }
+        }
+
+        private void cleanupFinishedAction() {
+            IAnimation current = upperAction.getAnimation();
+            if (current != null && !current.isActive()) {
+                fadeAction();
+            }
         }
     }
 }
