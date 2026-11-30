@@ -7,11 +7,14 @@ import com.tacz.guns.api.entity.IGunOperator;
 import com.tacz.guns.api.event.common.GunMeleeEvent;
 import com.tacz.guns.api.event.common.GunShootEvent;
 import com.tacz.guns.api.item.IGun;
+import com.tacz.guns.client.sound.GunSoundInstance;
 import com.tacz.guns.client.sound.SoundPlayManager;
 import com.tacz.guns.config.common.GunConfig;
+import com.tacz.guns.init.ModSounds;
 import com.tacz.guns.resource.pojo.data.gun.Bolt;
 import com.tacz.guns.sound.SoundManager;
 import net.minecraft.client.Minecraft;
+import net.minecraft.resources.FileToIdConverter;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
@@ -199,15 +202,28 @@ public final class NpcReloadClientEvents {
      * игрока, у NPC его нет ни у кого, поэтому без фолбэка перезарядка стража
      * проходит молча — а это выглядит поломкой. Магазин дефолтного пака TaCZ
      * лежит в jar мода, поэтому звучит одинаково у любого оружия.
+     *
+     * <p>{@link SoundPlayManager#playClientSound} в этом пути создаёт звук с
+     * {@code relative = true}, то есть у ушей игрока, а не у стража. Поэтому
+     * экземпляр собирается напрямую с {@code relative = false}: он позиционный
+     * и затухает от расстояния до NPC.
      */
     private static void playReloadFallback(BaseGuardianEntity entity, IGun gun, ItemStack gunStack) {
         logMissingReloadSound(gun, gunStack);
         int distance = GunConfig.DEFAULT_GUN_OTHER_SOUND_DISTANCE.get();
-        if (SoundPlayManager.playClientSound(entity, PACK_RELOAD_MAG_IN, 1.0F, 1.0F, distance) != null) {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (hasPackReloadSound(minecraft)) {
+            minecraft.getSoundManager().play(new GunSoundInstance(ModSounds.GUN.get(), SoundSource.PLAYERS,
+                    1.0F, 1.0F, entity, distance, PACK_RELOAD_MAG_IN, false, false, true));
             return;
         }
         entity.level().playLocalSound(entity.getX(), entity.getY(), entity.getZ(),
                 SoundEvents.LEVER_CLICK, SoundSource.PLAYERS, 0.8F, 0.9F, false);
+    }
+
+    private static boolean hasPackReloadSound(Minecraft minecraft) {
+        ResourceLocation path = new FileToIdConverter("tacz_sounds", ".ogg").idToFile(PACK_RELOAD_MAG_IN);
+        return minecraft.getResourceManager().getResource(path).isPresent();
     }
 
     private static final class ReloadTrack {
