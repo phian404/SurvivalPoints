@@ -12,6 +12,7 @@ import com.tacz.guns.config.common.GunConfig;
 import com.tacz.guns.resource.pojo.data.gun.Bolt;
 import com.tacz.guns.sound.SoundManager;
 import net.minecraft.client.Minecraft;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.Entity;
@@ -37,6 +38,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class NpcReloadClientEvents {
     private static final AtomicBoolean REGISTERED = new AtomicBoolean();
     private static final Map<Integer, ReloadTrack> RELOAD_TRACKING = new HashMap<>();
+    /** Досылание магазина из дефолтного пака TaCZ: {@code assets/tacz/tacz_sounds/ak47/ak47_reload_magin.ogg}. */
+    private static final ResourceLocation PACK_RELOAD_MAG_IN =
+            new ResourceLocation("tacz", "ak47/ak47_reload_magin");
 
     private NpcReloadClientEvents() {
     }
