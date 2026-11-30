@@ -1387,6 +1387,25 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
             double distance = this.distanceTo(target);
             boolean visible = this.getSensing().hasLineOfSight(target);
             raised = distance <= max && distance >= min && visible;
+            if (gun) {
+                // Не занимаем стойку прицеливания во время перезарядки.
+                // Если магазин и патронник пусты, сначала перезаряжаемся,
+                // но только когда в инвентаре есть подходящие патроны.
+                if (NpcGuns.isReloading(this)) {
+                    raised = false;
+                } else if (raised && NpcGuns.needsReloadBeforeAiming(this)) {
+                    raised = false;
+                    if (this.gunReloadCooldown <= 0) {
+                        if (NpcGuns.prepareForReload(this)) {
+                            NpcGuns.reload(this);
+                            this.gunReloadCooldown = 40;
+                        } else {
+                            // Первый запрос только инициализирует оружие через draw().
+                            this.gunReloadCooldown = 2;
+                        }
+                    }
+                }
+            }
             if (gun && !raised && this.tickCount % 20 == 0) {
                 GuardianTrace.event(this, "gun: не поднято dist=" + (Math.round(distance * 10) / 10.0D)
                         + " окно=" + min + ".." + max + " видно=" + visible
