@@ -16,6 +16,7 @@ import dev.kosmx.playerAnim.core.data.KeyframeAnimation;
 import dev.kosmx.playerAnim.core.util.Ease;
 import dev.kosmx.playerAnim.impl.animation.AnimationApplier;
 import net.minecraft.client.model.HumanoidModel;
+import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
@@ -123,32 +124,30 @@ public final class NpcReloadPlayerAnimator {
 
         float aimProgress = state.updateLocomotion(entity);
         state.applier.setTickDelta(Mth.clamp(partialTick, 0.0F, 1.0F));
-        state.applier.updatePart("head", model.head);
-        state.applier.updatePart("torso", model.body);
-        state.applier.updatePart("right_arm", model.rightArm);
-        state.applier.updatePart("left_arm", model.leftArm);
-        // Клипы TaCZ задают конечностям абсолютные координаты рига. На модели стража
-        // это сводит обе ноги в центр (слипаются в один столб), поэтому ноги берут
-        // из клипа только поворот и сохраняют ванильное смещение.
-        float rightLegX = model.rightLeg.x;
-        float rightLegY = model.rightLeg.y;
-        float rightLegZ = model.rightLeg.z;
-        float leftLegX = model.leftLeg.x;
-        float leftLegY = model.leftLeg.y;
-        float leftLegZ = model.leftLeg.z;
-        state.applier.updatePart("right_leg", model.rightLeg);
-        state.applier.updatePart("left_leg", model.leftLeg);
-        model.rightLeg.x = rightLegX;
-        model.rightLeg.y = rightLegY;
-        model.rightLeg.z = rightLegZ;
-        model.leftLeg.x = leftLegX;
-        model.leftLeg.y = leftLegY;
-        model.leftLeg.z = leftLegZ;
+        // Клипы TaCZ несут абсолютные координаты рига. На модели стража они уводят
+        // конечности из суставов: ноги съезжают в центр, а рука с оружием смещается
+        // в сторону. Поэтому из клипа берём только поворот, позиция остаётся ванильной.
+        updateRotationOnly(state.applier, "head", model.head);
+        updateRotationOnly(state.applier, "torso", model.body);
+        updateRotationOnly(state.applier, "right_arm", model.rightArm);
+        updateRotationOnly(state.applier, "left_arm", model.leftArm);
+        updateRotationOnly(state.applier, "right_leg", model.rightLeg);
+        updateRotationOnly(state.applier, "left_leg", model.leftLeg);
         applyStationaryCombatStance(entity, model, aimProgress);
         // Ванильный setupAnim копирует оверлей скина с головы до того, как клип её
         // поворачивает, поэтому волосы отстают от головы. Копируем после позы.
         model.hat.copyFrom(model.head);
         return true;
+    }
+
+    private static void updateRotationOnly(AnimationApplier applier, String partName, ModelPart part) {
+        float x = part.x;
+        float y = part.y;
+        float z = part.z;
+        applier.updatePart(partName, part);
+        part.x = x;
+        part.y = y;
+        part.z = z;
     }
 
     public static void tick(ClientLevel level) {
