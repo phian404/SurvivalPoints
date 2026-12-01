@@ -510,6 +510,26 @@ public class ModEntityRenderers {
                 this.body.yRot += torsoTurn;
             }
 
+            // В обычной стойке голова может смотреть в сторону, но правая рука
+            // не должна повторять весь её yaw: иначе оружие проходит сквозь корпус
+            // или уходит за спину. Ограничиваем только добавку от поворота головы,
+            // сохраняя исходный offset хвата из ванильной/TaCZ позы.
+            // Боевой прицел, заряд арбалета, перезарядка и еда остаются нетронутыми.
+            boolean holdingYawLimitedWeapon = holdingCrossbow || NpcGuns.isGun(entity.getMainHandItem());
+            if (holdingYawLimitedWeapon && !currentCharging && !currentEating
+                    && !entity.isWeaponRaised() && !entity.isFacingTarget()
+                    && !NpcGuns.isReloading(entity) && reloadWeight <= 0.001F) {
+                float headYaw = net.minecraft.util.Mth.wrapDegrees(
+                        this.head.yRot * net.minecraft.util.Mth.RAD_TO_DEG)
+                        * net.minecraft.util.Mth.DEG_TO_RAD;
+                float armYawOffset = this.rightArm.yRot - headYaw;
+                float armHeadYaw = net.minecraft.util.Mth.clamp(
+                        headYaw,
+                        -GuardianTuning.NON_COMBAT_WEAPON_ARM_MAX_YAW_OFFSET * net.minecraft.util.Mth.DEG_TO_RAD,
+                        GuardianTuning.NON_COMBAT_WEAPON_ARM_MAX_YAW_OFFSET * net.minecraft.util.Mth.DEG_TO_RAD);
+                this.rightArm.yRot = armYawOffset + armHeadYaw;
+            }
+
             // Анимацию удара мечом не трогаем: её рисует ванильная
             // HumanoidModel (setupAttackAnimation по LivingEntity.swingAnimation).
         }
