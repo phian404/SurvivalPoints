@@ -176,18 +176,24 @@ public class ModEntityRenderers {
                         // использовали актуальную геометрию.
                         this.model = entity.getGender() == SurvivorGender.FEMALE ? models[1] : models[0];
                         if (entity.isFacingTarget()) {
-                            // Пока сервер ведёт стража к цели, берём синхронизированный
-                            // курс корпуса и головы. Предыдущие углы (*O) не трогаем:
-                            // vanilla rotLerp продолжает плавную интерполяцию.
+                            // Курс корпуса берём из текущего направления сущности.
+                            // Синхронизированный yaw головы ограничиваем относительно
+                            // ИМЕННО этого визуального корпуса: серверный headYaw мог
+                            // считаться относительно bodyYaw, который не всегда
+                            // совпадает с getYRot() (например, при переходе в melee).
                             entity.yBodyRot = entity.getYRot();
-                            entity.yHeadRot = entity.getSyncedHeadYaw();
+                            float bodyYaw = entity.getYRot();
+                            float headOffset = net.minecraft.util.Mth.clamp(
+                                    net.minecraft.util.Mth.wrapDegrees(entity.getSyncedHeadYaw() - bodyYaw),
+                                    -GuardianTuning.MAX_HEAD_YAW_OFFSET,
+                                    GuardianTuning.MAX_HEAD_YAW_OFFSET);
+                            entity.yHeadRot = bodyYaw + headOffset;
                             entity.setXRot(entity.getSyncedHeadPitch());
-                        } else if (entity.getTarget() == null && !entity.hasRallyPoint()) {
-                            // После завершения боя сервер прекращает обновлять
-                            // специальный bodyYaw. Не оставляем на клиенте последнее
-                            // боевое значение yBodyRot: возвращаем визуальную ось
-                            // тела к обычному курсу сущности. Проверка rally point
-                            // сохраняет отдельное поведение сбора/маршрута.
+                        } else {
+                            // Вне боевого наведения визуальный корпус всегда следует
+                            // обычному курсу сущности. Не сохраняем последний боевой
+                            // yBodyRot: это особенно важно при возврате на rally point.
+                            // Условие одинаково для WIDE и SLIM моделей.
                             entity.yBodyRot = entity.getYRot();
                         }
 
