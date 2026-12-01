@@ -203,7 +203,7 @@ final class PlayerAnimatorBackend implements GuardianAnimationBackend {
         // синхронизированное серверное наведение с render partial-tick.
         state.applier.updatePart("rightArm", model.rightArm);
         state.applier.updatePart("leftArm", model.leftArm);
-        if (entity.isWeaponRaised() && !reloadPoseActive && !state.reloadClipOwnsArms
+        if (entity.isWeaponRaised() && !reloadPoseActive && !reloadClipOwnsArms(entity)
                 && NpcGuns.isGun(held)) {
             model.rightArm.yRot += headYaw;
             model.leftArm.yRot += headYaw;
