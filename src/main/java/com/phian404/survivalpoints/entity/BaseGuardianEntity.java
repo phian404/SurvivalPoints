@@ -922,6 +922,10 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
             this.routeFacingTicks = 0;
         }
 
+        // Обычное наблюдение за игроком сохраняет ванильный LookAtPlayerGoal.
+        // Когда голова отклоняется более чем на 40°, плавно доворачиваем корпус.
+        this.applyIdleLookBodyFollow();
+
         this.updateWeaponRaised();
         this.updateRangedCombat();
         this.updateChargingFlag();
@@ -1156,6 +1160,49 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
             this.headLedBodyTurnActive = false;
             this.headLedTurnTarget = null;
         }
+    }
+
+    /**
+     * Плавный доворот корпуса при обычном наблюдении за игроком.
+     *
+     * <p>Сам LookAtPlayerGoal и LookControl остаются ванильными: они по-прежнему
+     * выбирают игрока и ведут голову. Мы только повторяем курс головы корпусом,
+     * когда отклонение превышает BODY_TURN_START_DEG. Метод не вмешивается
+     * в бой, еду или движение по маршруту.
+     */
+    private void applyIdleLookBodyFollow() {
+        if (this.isFacingTarget() || this.isCombatGoalActive() || this.isEating()
+                || this.getDeltaMovement().horizontalDistanceSqr() > 0.0025D) {
+            return;
+        }
+
+        boolean lookingAtPlayer = this.goalSelector.getRunningGoals()
+                .anyMatch(wrapped -> wrapped.getGoal() instanceof GuardianLookAtPlayerGoal);
+        if (!lookingAtPlayer) {
+            return;
+        }
+
+        float currentBodyYaw = Mth.wrapDegrees(this.getYRot());
+        float currentHeadYaw = Mth.wrapDegrees(this.getYHeadRot());
+        float headOffset = Mth.wrapDegrees(currentHeadYaw - currentBodyYaw);
+        if (Math.abs(headOffset) <= GuardianTuning.BODY_TURN_START_DEG) {
+            return;
+        }
+
+        this.bodyYaw = currentBodyYaw;
+        this.advanceBodyYaw(currentHeadYaw);
+
+        // Обновляем курс сущности и визуального корпуса одним значением.
+        this.setYRot(this.bodyYaw);
+        this.yBodyRot = this.bodyYaw;
+
+        // Сохраняем направление взгляда, не позволяя голове выйти за ванильный предел.
+        float adjustedHeadOffset = Mth.clamp(
+                Mth.wrapDegrees(currentHeadYaw - this.bodyYaw),
+                -GuardianTuning.MAX_HEAD_YAW_OFFSET,
+                GuardianTuning.MAX_HEAD_YAW_OFFSET);
+        this.headYaw = Mth.wrapDegrees(this.bodyYaw + adjustedHeadOffset);
+        this.setYHeadRot(this.headYaw);
     }
 
     private void tickCountdowns() {
