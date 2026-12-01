@@ -2,13 +2,14 @@ package com.phian404.survivalpoints.client;
 
 import com.phian404.survivalpoints.entity.BaseGuardianEntity;
 import com.tacz.guns.api.TimelessAPI;
+import com.tacz.guns.api.entity.IGunOperator;
 import com.tacz.guns.api.client.other.IThirdPersonAnimation;
 import com.tacz.guns.api.client.other.ThirdPersonManager;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.geom.ModelPart;
 
 /**
- * Reapplies TaCZ's third-person gun pose with the interpolated NPC aim progress.
+ * Reapplies TaCZ's third-person gun pose with the synchronized NPC aim progress.
  *
  * <p>TaCZ's HumanoidModel mixin has already applied the raw synchronized value.
  * This pass replaces only arm rotations; body/head transforms and arm pivots are
@@ -20,7 +21,7 @@ final class TaCZAimPose {
     }
 
     static void apply(BaseGuardianEntity entity, HumanoidModel<?> model, float partialTick) {
-        float progress = TaCZAimInterpolation.get(entity, partialTick);
+        float progress = IGunOperator.fromLivingEntity(entity).getSynAimingProgress();
         TimelessAPI.getGunDisplay(entity.getMainHandItem()).ifPresent(display -> {
             Transform body = Transform.capture(model.body);
             Transform head = Transform.capture(model.head);
