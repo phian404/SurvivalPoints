@@ -307,7 +307,14 @@ final class PlayerAnimatorBackend implements GuardianAnimationBackend {
 
     private static boolean canAnimate(BaseGuardianEntity entity) {
         Pose pose = entity.getPose();
-        return pose != Pose.SLEEPING
+        // Gun-pack locomotion/action clips belong only to the active TaCZ
+        // weapon state. A guardian may keep a gun equipped while executing
+        // camp-rest, guard-post or other non-combat goals; those goals must
+        // retain their own presentation. Reload is the sole exception because
+        // its action clip must continue even while the weapon is lowered.
+        boolean taczAction = entity.isWeaponRaised() || NpcGuns.isReloading(entity);
+        return taczAction
+                && pose != Pose.SLEEPING
                 && pose != Pose.FALL_FLYING
                 && !entity.onClimbable()
                 && !entity.isSwimming();
