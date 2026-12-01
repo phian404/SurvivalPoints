@@ -461,26 +461,39 @@ public class ModEntityRenderers {
                 applyWeaponAim(entity, netHeadYaw, headPitch);
             }
 
-            // TaCZ получает синхронизированный aimProgress без render partial-tick
-            // интерполяции для NPC. Повторно рассчитываем только руку с плавным
-            // клиентским значением; перезарядка и поворот остаются владельцами
-            // соответствующих поз и здесь не перезаписываются.
-            if (!currentEating && reloadWeight <= 0.001F && !reloadClipOwnsArms
+            boolean nativeGunPose = GuardianAnimation.usesNativeBackend(entity);
+            boolean weaponPoseActive = entity.isWeaponRaised()
+                    || NpcGuns.isReloading(entity);
+
+            // TaCZAimPose — только запасной native-путь. PlayerAnimator-клип уже
+            // содержит хват и направление ствола; повторное применение native
+            // углов поверх клипа и было причиной, почему направление не менялось.
+            if (!currentEating && weaponPoseActive && reloadWeight <= 0.001F
+                    && !reloadClipOwnsArms && nativeGunPose
                     && NpcGuns.isGun(entity.getMainHandItem())) {
                 TaCZAimPose.apply(entity, this, Minecraft.getInstance().getFrameTime());
             }
 
-            // Корпус доворачивается за взглядом, как у игрока с оружием. У игрока
-            // это делает модификатор клипов TaCZ (тело поворачивается на разницу
-            // курсов), у стража корпус берёт долю разворота головы, а остаток
-            // остаётся голове — поэтому голова по-прежнему поворачивается первой.
-            // Без этого грудь стоит по курсу движения, а голова уходит от неё до
-            // 75° — фигура выглядит скрученной.
-            float torsoTurn = net.minecraft.util.Mth.clamp(
-                    clampedHeadYaw * GuardianTuning.TORSO_FOLLOW_SHARE,
-                    -GuardianTuning.MAX_TORSO_YAW_OFFSET * net.minecraft.util.Mth.DEG_TO_RAD,
-                    GuardianTuning.MAX_TORSO_YAW_OFFSET * net.minecraft.util.Mth.DEG_TO_RAD);
-            this.body.yRot += torsoTurn;
+            // Native-компенсация yaw нужна только запасной позе TaCZ. Не накладываем
+            // её на PlayerAnimator-клип и полностью снимаем после опускания оружия.
+            if (weaponPoseActive && nativeGunPose && NpcGuns.isGun(entity.getMainHandItem())) {
+                float headLimit = GuardianTuning.MAX_HEAD_YAW_OFFSET * net.minecraft.util.Mth.DEG_TO_RAD;
+                float wrappedHeadYaw = net.minecraft.util.Mth.wrapDegrees(
+                        this.head.yRot * net.minecraft.util.Mth.RAD_TO_DEG) * net.minecraft.util.Mth.DEG_TO_RAD;
+                float clampedHeadYaw = net.minecraft.util.Mth.clamp(wrappedHeadYaw, -headLimit, headLimit);
+                float armTurn = clampedHeadYaw - wrappedHeadYaw;
+                this.head.yRot = clampedHeadYaw;
+                if (armTurn != 0.0F) {
+                    this.rightArm.yRot += armTurn;
+                    this.leftArm.yRot += armTurn;
+                }
+
+                float torsoTurn = net.minecraft.util.Mth.clamp(
+                        clampedHeadYaw * GuardianTuning.TORSO_FOLLOW_SHARE,
+                        -GuardianTuning.MAX_TORSO_YAW_OFFSET * net.minecraft.util.Mth.DEG_TO_RAD,
+                        GuardianTuning.MAX_TORSO_YAW_OFFSET * net.minecraft.util.Mth.DEG_TO_RAD);
+                this.body.yRot += torsoTurn;
+            }
 
             // Анимацию удара мечом не трогаем: её рисует ванильная
             // HumanoidModel (setupAttackAnimation по LivingEntity.swingAnimation).
