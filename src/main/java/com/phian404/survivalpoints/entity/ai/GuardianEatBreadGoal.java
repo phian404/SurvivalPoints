@@ -48,12 +48,16 @@ public class GuardianEatBreadGoal extends Goal {
 
     @Override
     public void start() {
+        // Повторная проверка защищает оружие, если инвентарь изменился между
+        // canUse() и start(). При отказе не заменяем ствол хлебом.
+        if (!this.guardian.stowGunForEating()) {
+            this.duration = 0;
+            this.eatTimer = 0;
+            return;
+        }
         this.guardian.setEating(true);
         this.guardian.getNavigation().stop();
-        // Оружие TACZ прячем в инвентарь: хлеб затирает руку, и без этого
-        // ствол исчезал, а после еды в руке оказывался арбалет, оставшийся
-        // в инвентаре от первой смены оружия.
-        this.guardian.stowGunForEating();
+        // Оружие TACZ убрано в инвентарь; теперь хлеб может занять основную руку.
         this.guardian.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.BREAD));
         this.duration = GuardianTuning.EAT_BREAD_TICKS_MIN
                 + this.random.nextInt(GuardianTuning.EAT_BREAD_TICKS_MAX - GuardianTuning.EAT_BREAD_TICKS_MIN + 1);
