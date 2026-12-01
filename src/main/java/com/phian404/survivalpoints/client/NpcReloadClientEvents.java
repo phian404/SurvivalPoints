@@ -83,7 +83,6 @@ public final class NpcReloadClientEvents {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.level == null) {
             RELOAD_TRACKING.clear();
-            TaCZAimInterpolation.clear();
             NpcReloadAnimation.clear();
             GuardianAnimation.resetAll();
             return;
@@ -107,7 +106,6 @@ public final class NpcReloadClientEvents {
                 continue;
             }
 
-            TaCZAimInterpolation.sample(guardian);
             int entityId = guardian.getId();
             UUID uuid = guardian.getUUID();
             ReloadTrack track = RELOAD_TRACKING.get(entityId);
@@ -142,7 +140,6 @@ public final class NpcReloadClientEvents {
             if (!(tracked instanceof BaseGuardianEntity guardian)
                     || !guardian.getUUID().equals(entry.getValue().uuid)
                     || guardian.isRemoved()) {
-                TaCZAimInterpolation.forget(entry.getKey());
                 iterator.remove();
             }
         }
