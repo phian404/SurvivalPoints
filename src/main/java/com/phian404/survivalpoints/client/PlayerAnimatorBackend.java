@@ -562,8 +562,14 @@ final class PlayerAnimatorBackend implements GuardianAnimationBackend {
             if (fadeTicks <= 0) {
                 layer.setAnimation(next);
             } else {
-                layer.replaceAnimationWithFade(
-                        AbstractFadeModifier.standardFadeIn(fadeTicks, Ease.INOUTSINE), next);
+                var fade = AbstractFadeModifier.standardFadeIn(fadeTicks, Ease.INOUTSINE);
+                if (upper) {
+                    // An empty upper layer has no previous animation to fade from.
+                    // Fade from the model's already-computed base pose instead.
+                    layer.replaceAnimationWithFade(fade, next, true);
+                } else {
+                    layer.replaceAnimationWithFade(fade, next);
+                }
             }
 
             if (upper) {
