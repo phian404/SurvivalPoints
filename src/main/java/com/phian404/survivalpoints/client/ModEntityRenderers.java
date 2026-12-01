@@ -517,6 +517,7 @@ public class ModEntityRenderers {
             // Боевой прицел, заряд арбалета, перезарядка и еда остаются нетронутыми.
             boolean holdingYawLimitedWeapon = holdingCrossbow || NpcGuns.isGun(entity.getMainHandItem());
             if (holdingYawLimitedWeapon && !currentCharging && !currentEating
+                    && !entity.isCombatGoalActive()
                     && !entity.isWeaponRaised() && !entity.isFacingTarget()
                     && !NpcGuns.isReloading(entity) && reloadWeight <= 0.001F) {
                 float headYaw = net.minecraft.util.Mth.wrapDegrees(
