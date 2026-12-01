@@ -482,16 +482,6 @@ public class ModEntityRenderers {
                     GuardianTuning.MAX_TORSO_YAW_OFFSET * net.minecraft.util.Mth.DEG_TO_RAD);
             this.body.yRot += torsoTurn;
 
-            // В native-режиме клипов нет, а ванильная модель корпус не качает:
-            // подмешиваем вертикальное покачивание сами, в такт шагу и с той же
-            // амплитудой, что в клипе walk_upper.
-            if (GuardianAnimation.usesNativeBackend()) {
-                this.body.y = limbSwingAmount > 0.05F
-                        ? net.minecraft.util.Mth.cos(limbSwing * 1.3324F)
-                                * GuardianTuning.NATIVE_TORSO_BOB_UNITS * limbSwingAmount
-                        : 0.0F;
-            }
-
             // Анимацию удара мечом не трогаем: её рисует ванильная
             // HumanoidModel (setupAttackAnimation по LivingEntity.swingAnimation).
         }

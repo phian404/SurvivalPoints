@@ -178,14 +178,6 @@ public final class GuardianTuning {
      */
     public static final int ROUTE_FACING_GRACE_TICKS = 5;
 
-    /**
-     * Амплитуда вертикального покачивания корпуса в native-режиме, в 1/16 блока.
-     *
-     * <p>Столько же, сколько ключи position клипа {@code walk_upper} дают торсу
-     * у игрока: без PlayerAnimator ванильная модель корпус не качает вообще.
-     */
-    public static final float NATIVE_TORSO_BOB_UNITS = 0.5F;
-
     // ==================== Разворот тела ====================
 
     /**
