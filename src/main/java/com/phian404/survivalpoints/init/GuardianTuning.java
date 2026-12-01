@@ -225,6 +225,9 @@ public final class GuardianTuning {
      */
     public static final float MAX_TORSO_YAW_OFFSET = 75.0F;
 
+    /** Максимальный yaw правой руки относительно исходного хвата в обычной, небоевой стойке. */
+    public static final float NON_COMBAT_WEAPON_ARM_MAX_YAW_OFFSET = 35.0F;
+
     /**
      * Доля от расхождения, которую корпус доворачивает за тик.
      *
