@@ -889,6 +889,19 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         // внутри super.tick(), до нашей логики.
         this.applyFacing();
 
+        // Не переносим внутренние углы боевого наведения в следующий режим.
+        // Когда боевой разворот выключен, ванильные голы/LookControl снова
+        // управляют yRot и yHeadRot. Подхватываем их фактические значения,
+        // чтобы следующий вход в бой не продолжал поворот из устаревшего
+        // bodyYaw/headYaw, оставшихся от предыдущей боевой стойки.
+        if (!this.isFacingTarget()) {
+            this.bodyYaw = Mth.wrapDegrees(this.getYRot());
+            this.headYaw = Mth.wrapDegrees(this.getYHeadRot());
+            this.headLedBodyTurnActive = false;
+            this.headLedTurnTarget = null;
+            this.routeFacingTicks = 0;
+        }
+
         this.updateWeaponRaised();
         this.updateRangedCombat();
         this.updateChargingFlag();
