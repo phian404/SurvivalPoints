@@ -189,8 +189,16 @@ public final class NpcReloadClientEvents {
             String selected = noAmmo ? SoundManager.RELOAD_EMPTY_SOUND : SoundManager.RELOAD_TACTICAL_SOUND;
             int distance = GunConfig.DEFAULT_GUN_OTHER_SOUND_DISTANCE.get();
 
-            com.tacz.guns.client.sound.GunSoundInstance played =
-                    SoundPlayManager.playClientSound(entity, display.getSounds(selected), 1.0F, 1.0F, distance);
+            var sound = display.getSounds(selected);
+            if (sound == null) {
+                logMissingReloadSound(gun, gunStack);
+                return;
+            }
+            com.tacz.guns.client.sound.GunSoundInstance played = SoundPlayManager.playAnimationSound(
+                    entity, sound.getSound(),
+                    sound.resolveVolume(entity.getRandom(), 1.0F),
+                    sound.resolvePitch(entity.getRandom(), 1.0F),
+                    distance);
             if (played == null) {
                 logMissingReloadSound(gun, gunStack);
             }
@@ -293,7 +301,7 @@ public final class NpcReloadClientEvents {
                                         float markerTime, float elapsed) {
         int distance = GunConfig.DEFAULT_GUN_OTHER_SOUND_DISTANCE.get();
         markerLog("играю {} на {}с (клип {}с), entity={}", sound, markerTime, elapsed, entity.getId());
-        SoundPlayManager.playClientSound(entity, sound, 1.0F, 1.0F, distance, false);
+        SoundPlayManager.playAnimationSound(entity, sound, 1.0F, 1.0F, distance);
     }
 
 
