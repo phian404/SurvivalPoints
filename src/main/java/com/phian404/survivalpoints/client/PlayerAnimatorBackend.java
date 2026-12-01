@@ -229,17 +229,6 @@ final class PlayerAnimatorBackend implements GuardianAnimationBackend {
             model.rightArm.xRot += headPitch;
             model.leftArm.xRot += headPitch;
         }
-        if (GuardianTrace.isEnabled()) {
-            LOGGER.info(
-                    "[SP-руки] g{} тик={} клипВерх={} перезарядкаКлип={} головаУгол={} корпусПоворот={} правая=({}/{}/{}) левая=({}/{}/{}) пивотПравая=({}/{}/{}) пивотЛевая=({}/{}/{})",
-                    entity.getId(), entity.tickCount, state.upperLoopName, reloadClipOwnsArms(entity),
-                    String.format("%.1f", Mth.wrapDegrees(headYaw * Mth.RAD_TO_DEG)),
-                    String.format("%.1f", torsoTurn * Mth.RAD_TO_DEG),
-                    String.format("%.3f/%.3f/%.3f", model.rightArm.xRot, model.rightArm.yRot, model.rightArm.zRot),
-                    String.format("%.3f/%.3f/%.3f", model.leftArm.xRot, model.leftArm.yRot, model.leftArm.zRot),
-                    String.format("%.2f/%.2f/%.2f", model.rightArm.x, model.rightArm.y, model.rightArm.z),
-                    String.format("%.2f/%.2f/%.2f", model.leftArm.x, model.leftArm.y, model.leftArm.z));
-        }
         // Нижние клипы несут готовую стойку ног: их позиции — пивоты рига
         // (rightLeg -1.9/12/0.1, leftLeg 1.9/12/0.1 плюс смещение), а модель
         // стража собрана из ванильной сетки игрока. Поэтому позиция и поворот
