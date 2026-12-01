@@ -145,6 +145,15 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
      */
     private int gunFacingGraceTicks;
 
+    /**
+     * Сколько тиков подряд корпус не считается повёрнутым к цели.
+     *
+     * <p>Нужен, чтобы отсчёт разворота головы не мигал вслед за флагами
+     * движения: одиночный тик {@code followPath} не должен переключать голову
+     * на курс маршрута и возвращать её обратно.
+     */
+    private int routeFacingTicks;
+
     /** Пауза между запросами перезарядки: мод нельзя дёргать каждый тик. */
     private int gunReloadCooldown;
 
@@ -2411,7 +2420,16 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         // маршруту корпус ведёт путь (yRot), а не доворот к цели (bodyYaw).
         // Если мерить от bodyYaw, корпус и голова на клиенте расходятся больше
         // человеческого предела, и руки разворачиваются на пол-оборота.
-        float visibleBodyYaw = bodyOnTarget ? this.bodyYaw : this.getYRot();
+        // Переключение отсчёта держим по нескольким тикам: временные флаги
+        // движения не должны давать разворот головы на мгновение и возврат.
+        if (bodyOnTarget) {
+            this.routeFacingTicks = 0;
+        } else if (this.routeFacingTicks < GuardianTuning.ROUTE_FACING_GRACE_TICKS) {
+            this.routeFacingTicks++;
+        }
+        boolean onAimCourse = bodyOnTarget
+                || this.routeFacingTicks < GuardianTuning.ROUTE_FACING_GRACE_TICKS;
+        float visibleBodyYaw = onAimCourse ? this.bodyYaw : this.getYRot();
         float headOffset = Mth.clamp(Mth.wrapDegrees(this.headYaw - visibleBodyYaw),
                 -GuardianTuning.MAX_HEAD_YAW_OFFSET, GuardianTuning.MAX_HEAD_YAW_OFFSET);
         this.headYaw = Mth.wrapDegrees(visibleBodyYaw + headOffset);
