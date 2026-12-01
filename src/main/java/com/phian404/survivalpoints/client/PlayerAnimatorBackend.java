@@ -61,6 +61,9 @@ final class PlayerAnimatorBackend implements GuardianAnimationBackend {
     // провалиться ниже порога на середине шага, и walk_lower обрывался на
     // полшаге; второй тик даёт клипу доиграть цикл.
     private static final int LOWER_STOP_TICKS = 2;
+    // Ноги ведёт ванильная анимация (шаг, присед, бой): нижние клипы TaCZ
+    // (hold_lower/walk_lower/run_lower) и запасная стойка к ним не применяются.
+    private static final boolean NATIVE_LEGS = true;
 
     private final Map<Integer, State> active = new HashMap<>();
 
@@ -233,11 +236,13 @@ final class PlayerAnimatorBackend implements GuardianAnimationBackend {
         // (rightLeg -1.9/12/0.1, leftLeg 1.9/12/0.1 плюс смещение), а модель
         // стража собрана из ванильной сетки игрока. Поэтому позиция и поворот
         // ног применяются из клипа как есть, без пересчёта.
-        if (state.hasLowerClip()) {
-            state.applier.updatePart("rightLeg", model.rightLeg);
-            state.applier.updatePart("leftLeg", model.leftLeg);
-        } else {
-            applyStationaryCombatStance(entity, model, aimProgress);
+        if (!NATIVE_LEGS) {
+            if (state.hasLowerClip()) {
+                state.applier.updatePart("rightLeg", model.rightLeg);
+                state.applier.updatePart("leftLeg", model.leftLeg);
+            } else {
+                applyStationaryCombatStance(entity, model, aimProgress);
+            }
         }
         // Ванильный setupAnim копирует оверлей скина с головы до того, как клип её
         // поворачивает, поэтому волосы отстают от головы. Копируем после позы.
