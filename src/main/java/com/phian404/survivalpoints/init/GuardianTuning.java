@@ -205,6 +205,9 @@ public final class GuardianTuning {
      */
     public static final float MAX_HEAD_YAW_OFFSET = 75.0F;
 
+    /** С какого отклонения головы корпус начинает доворачиваться вслед за ней. */
+    public static final float BODY_TURN_START_DEG = 40.0F;
+
     /**
      * Доля разворота головы, которую корпус повторяет за ней на клиенте.
      *
@@ -213,7 +216,7 @@ public final class GuardianTuning {
      * голова по-прежнему поворачивается первой, а грудь идёт за ней, а не
      * стоит по курсу движения.
      */
-    public static final float TORSO_FOLLOW_SHARE = 0.6F;
+    public static final float TORSO_FOLLOW_SHARE = 1.0F;
 
     /**
      * Предел разворота корпуса за головой (градусы).
@@ -221,7 +224,7 @@ public final class GuardianTuning {
      * <p>Даже когда голова отклонена на весь предел (75°), корпус не
      * разворачивается больше этого угла — иначе он обгонял бы голову.
      */
-    public static final float MAX_TORSO_YAW_OFFSET = 60.0F;
+    public static final float MAX_TORSO_YAW_OFFSET = 75.0F;
 
     /**
      * Доля от расхождения, которую корпус доворачивает за тик.
@@ -267,6 +270,9 @@ public final class GuardianTuning {
      * выглядит естественнее.
      */
     public static final int PRE_SHOT_DELAY_TICKS = 10;
+
+    /** Сколько тиков сохранять боевую позу после потери последней цели. */
+    public static final int COMBAT_POSE_EXIT_DELAY_TICKS = 20;
 
     /** На сколько блоков вперёд от глаз появляется стрела (из руки, а не из головы). */
     public static final double ARROW_SPAWN_OFFSET = 0.6D;
