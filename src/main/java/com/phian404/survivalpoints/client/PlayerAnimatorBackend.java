@@ -169,12 +169,25 @@ final class PlayerAnimatorBackend implements GuardianAnimationBackend {
         // этой защиты голова смотрит строго вперёд относительно корпуса —
         // head-first turn пропадает. Клип задаёт только наклон и крен.
         float headYaw = model.head.yRot;
+        // Наклон по цели клип тоже перезаписывает своим ключом стойки, поэтому
+        // взгляд по вертикали возвращаем добавкой, как делает TaCZ у игрока.
+        float headPitch = model.head.xRot;
         updateRotationOnly(state.applier, "head", model.head);
         model.head.yRot = headYaw;
+        model.head.xRot += headPitch;
         // Торс берётся из клипа целиком, вместе со смещением пивота: вертикальное
         // покачивание корпуса на шаге живёт в ключах position, и с одним только
         // поворотом грудь едет ровно, как у болванчика.
+        float torsoX = model.body.x;
+        float torsoY = model.body.y;
+        float torsoZ = model.body.z;
         state.applier.updatePart("torso", model.body);
+        // Голова и торс — соседние части модели, а не родитель и потомок: без
+        // переноса смещения торса голова остаётся на ванильном пивоте и при
+        // покачивании груди отрывается от неё.
+        model.head.x += model.body.x - torsoX;
+        model.head.y += model.body.y - torsoY;
+        model.head.z += model.body.z - torsoZ;
         // Руки. Пока играет клип перезарядки, они принадлежат ему целиком — и
         // поворот, и пивот. В остальное время из клипа берётся только пивот
         // (position), а поворот остаётся процедурным: направление ствола на
