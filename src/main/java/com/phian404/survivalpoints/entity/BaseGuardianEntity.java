@@ -146,6 +146,13 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
     private int gunFacingGraceTicks;
 
     /**
+     * Время удержания последней боевой позы после потери цели.
+     * Сохраняет только визуальную стойку; заряд/готовность к выстрелу
+     * по-прежнему рассчитываются по актуальной живой цели.
+     */
+    private int combatPoseGraceTicks;
+
+    /**
      * Сколько тиков подряд корпус не считается повёрнутым к цели.
      *
      * <p>Нужен, чтобы отсчёт разворота головы не мигал вслед за флагами
@@ -792,13 +799,26 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         LivingEntity facingTarget = this.getTarget();
         boolean hasFacingTarget = facingTarget != null && facingTarget.isAlive();
         boolean combatGoalActive = this.isCombatGoalActive();
-        boolean gunInHand = NpcGuns.isGun(this.getMainHandItem());
+        ItemStack heldWeapon = this.getMainHandItem();
+        boolean gunInHand = NpcGuns.isGun(heldWeapon);
+        boolean rangedWeaponInHand = gunInHand || heldWeapon.is(Items.CROSSBOW);
         if (!hasFacingTarget || !gunInHand) {
             this.gunFacingGraceTicks = 0;
         } else if (combatGoalActive && this.isWeaponRaised()) {
             this.gunFacingGraceTicks = 5;
         } else if (this.gunFacingGraceTicks > 0) {
             this.gunFacingGraceTicks--;
+        }
+
+        // Таймер обновляется пока боевая цель активна и оружие поднято.
+        // После смерти/потери цели он удерживает только визуальную стойку,
+        // но не продлевает боевую цель и не разрешает стрельбу без неё.
+        if (!rangedWeaponInHand) {
+            this.combatPoseGraceTicks = 0;
+        } else if (combatGoalActive && this.isWeaponRaised()) {
+            this.combatPoseGraceTicks = GuardianTuning.COMBAT_POSE_EXIT_DELAY_TICKS;
+        } else if (this.combatPoseGraceTicks > 0) {
+            this.combatPoseGraceTicks--;
         }
         boolean facing = this.shouldFaceTarget();
         if (this.entityData.get(DATA_FACING_TARGET) != facing) {
@@ -1020,15 +1040,17 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
      */
     public boolean shouldFaceTarget() {
         LivingEntity target = this.getTarget();
-        if (target == null || !target.isAlive()) {
-            return false;
+        boolean hasLiveTarget = target != null && target.isAlive();
+        if (hasLiveTarget && (this.isCombatGoalActive() || this.hasRallyPoint())) {
+            return true;
         }
-        // Основное условие не меняется: активный боевой гол или режим сбора.
-        // Для TaCZ добавлено короткое визуальное окно после последнего тика,
-        // когда оружие было поднято. Оно сглаживает краткий разрыв GoalSelector,
-        // но не влияет на updateWeaponRaised() и разрешение выстрела.
-        return this.isCombatGoalActive() || this.hasRallyPoint()
-                || (NpcGuns.isGun(this.getMainHandItem()) && this.gunFacingGraceTicks > 0);
+
+        // После потери цели сохраняем последний курс только на время выхода
+        // из боевой позы. Это визуальный гистерезис, а не удержание цели.
+        ItemStack held = this.getMainHandItem();
+        boolean rangedWeapon = NpcGuns.isGun(held) || held.is(Items.CROSSBOW);
+        return rangedWeapon && (this.combatPoseGraceTicks > 0
+                || (hasLiveTarget && NpcGuns.isGun(held) && this.gunFacingGraceTicks > 0));
     }
 
     /** Имена активных голов — для диагностической команды /sp_guard. */
@@ -1538,7 +1560,11 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
                     + " арбалет=" + crossbow + " бой=" + combat + " меч=" + melee
                     + " паника=" + this.isPanicking());
         }
-        this.setWeaponRaised(raised);
+        // Отдельно удерживаем синхронизированную визуальную позу после потери
+        // цели. Фактический raised ниже остаётся источником gunAimTicks и гейта
+        // выстрела, поэтому grace не позволяет стрелять по отсутствующей цели.
+        boolean poseRaised = raised || ((gun || crossbow) && this.combatPoseGraceTicks > 0);
+        this.setWeaponRaised(poseRaised);
         if (gun && raised != this.gunTraceRaised) {
             this.gunTraceRaised = raised;
             this.gunTraceUntilTick = this.tickCount + 20;
@@ -1556,13 +1582,13 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
             // после такого сброса он может считать, что команда aim(true) уже отправлена.
             // Сверяем фактическое состояние TACZ и восстанавливаем прицел после
             // завершения операции, не заспамливая API во время самой операции.
-            boolean needsAimSync = this.gunAiming != raised
-                    || (!reloading && !bolting && !drawing && taczAiming != raised);
+            boolean needsAimSync = this.gunAiming != poseRaised
+                    || (!reloading && !bolting && !drawing && taczAiming != poseRaised);
             if (needsAimSync) {
-                this.gunAiming = raised;
-                NpcGuns.setAiming(this, raised);
+                this.gunAiming = poseRaised;
+                NpcGuns.setAiming(this, poseRaised);
                 LivingEntity traceTarget = this.getTarget();
-                GuardianTrace.event(this, (raised ? "gun: поднят" : "gun: опущен")
+                GuardianTrace.event(this, (poseRaised ? "gun: поднят" : "gun: опущен")
                         + " тик=" + this.tickCount
                         + " dist=" + (traceTarget == null ? -1.0D
                                 : Math.round(this.distanceTo(traceTarget) * 10) / 10.0D)
@@ -2404,11 +2430,11 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
                     -GuardianTuning.MAX_HEAD_YAW_OFFSET, GuardianTuning.MAX_HEAD_YAW_OFFSET);
             this.headYaw = Mth.wrapDegrees(this.bodyYaw + headOffset);
 
-            boolean headReachedLimit = Math.abs(targetOffset) > GuardianTuning.MAX_HEAD_YAW_OFFSET
+            boolean headReachedTurnStart = Math.abs(targetOffset) > GuardianTuning.BODY_TURN_START_DEG
                     && Math.signum(headOffset) == Math.signum(targetOffset)
-                    && Math.abs(headOffset) >= GuardianTuning.MAX_HEAD_YAW_OFFSET
+                    && Math.abs(headOffset) >= GuardianTuning.BODY_TURN_START_DEG
                     - GuardianTuning.FACE_SNAP_ANGLE;
-            if (!this.headLedBodyTurnActive && headReachedLimit) {
+            if (!this.headLedBodyTurnActive && headReachedTurnStart) {
                 this.headLedBodyTurnActive = true;
             }
 
