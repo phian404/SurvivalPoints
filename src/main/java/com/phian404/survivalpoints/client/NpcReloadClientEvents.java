@@ -7,17 +7,12 @@ import com.tacz.guns.api.entity.IGunOperator;
 import com.tacz.guns.api.event.common.GunMeleeEvent;
 import com.tacz.guns.api.event.common.GunShootEvent;
 import com.tacz.guns.api.item.IGun;
-import com.tacz.guns.client.sound.GunSoundInstance;
 import com.tacz.guns.client.sound.SoundPlayManager;
 import com.tacz.guns.config.common.GunConfig;
-import com.tacz.guns.init.ModSounds;
 import com.tacz.guns.resource.pojo.data.gun.Bolt;
 import com.tacz.guns.sound.SoundManager;
 import net.minecraft.client.Minecraft;
-import net.minecraft.resources.FileToIdConverter;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.sounds.SoundEvents;
-import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.common.MinecraftForge;
@@ -49,9 +44,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class NpcReloadClientEvents {
     private static final AtomicBoolean REGISTERED = new AtomicBoolean();
     private static final Map<Integer, ReloadTrack> RELOAD_TRACKING = new HashMap<>();
-    /** Досылание магазина из дефолтного пака TaCZ: {@code assets/tacz/tacz_sounds/ak47/ak47_reload_magin.ogg}. */
-    private static final ResourceLocation PACK_RELOAD_MAG_IN =
-            new ResourceLocation("tacz", "ak47/ak47_reload_magin");
 
     private NpcReloadClientEvents() {
     }
@@ -186,37 +178,33 @@ public final class NpcReloadClientEvents {
         // те же magout/magin/end в те же моменты, что слышит игрок.
         Map<Float, ResourceLocation> markers = reloadMarkers(gunStack, noAmmo);
         if (!markers.isEmpty()) {
-            RELOAD_MARKERS.put(entity.getId(), new ReloadMarkers(entity.getUUID(), markers));
+            RELOAD_MARKERS.put(entity.getId(), new ReloadMarkers(
+                    entity.getUUID(), entity.level().getGameTime(), markers));
             return;
         }
-        markerLog("маркеров нет — играю общий звук пака, gun={}", gunStack.getItem());
-
         // Фолбэк: «длинный» звук из display, у большинства паков его нет.
         TimelessAPI.getGunDisplay(gunStack).ifPresentOrElse(display -> {
             String selected = noAmmo ? SoundManager.RELOAD_EMPTY_SOUND : SoundManager.RELOAD_TACTICAL_SOUND;
-            String alternative = noAmmo ? SoundManager.RELOAD_TACTICAL_SOUND : SoundManager.RELOAD_EMPTY_SOUND;
             int distance = GunConfig.DEFAULT_GUN_OTHER_SOUND_DISTANCE.get();
 
             com.tacz.guns.client.sound.GunSoundInstance played =
                     SoundPlayManager.playClientSound(entity, display.getSounds(selected), 1.0F, 1.0F, distance);
             if (played == null) {
-                played = SoundPlayManager.playClientSound(
-                        entity, display.getSounds(alternative), 1.0F, 1.0F, distance);
+                logMissingReloadSound(gun, gunStack);
             }
-            if (played == null) {
-                playReloadFallback(entity, gun, gunStack);
-            }
-        }, () -> playReloadFallback(entity, gun, gunStack));
+        }, () -> logMissingReloadSound(gun, gunStack));
     }
 
     /** Маркеры одного стража: время клипа → звук из пака этого ствола. */
     private static final class ReloadMarkers {
         private final UUID uuid;
+        private final long startedAt;
         private final TreeMap<Float, ResourceLocation> markers;
         private final Set<Float> played = new HashSet<>();
 
-        private ReloadMarkers(UUID uuid, Map<Float, ResourceLocation> markers) {
+        private ReloadMarkers(UUID uuid, long startedAt, Map<Float, ResourceLocation> markers) {
             this.uuid = uuid;
+            this.startedAt = startedAt;
             this.markers = new TreeMap<>(markers);
         }
     }
@@ -244,10 +232,6 @@ public final class NpcReloadClientEvents {
             }
             String clipName = noAmmo ? "reload_empty" : "reload_tactical";
             var clip = file.getAnimations().get(clipName);
-            if (clip == null) {
-                clip = file.getAnimations().get("reload_tactical");
-                clipName = "reload_tactical";
-            }
             if (clip == null || clip.getSoundEffects() == null) {
                 markerLog("в клипе {} нет sound_effects, gun={}", animation, gunStack.getItem());
                 return Optional.empty();
@@ -283,14 +267,15 @@ public final class NpcReloadClientEvents {
                 iterator.remove();
                 continue;
             }
-            float elapsed = NpcReloadAnimation.getPose(guardian, 0.0F).elapsedTicks() / 20.0F;
             ReloadMarkers trackedMarkers = entry.getValue();
+            float elapsed = (float) (minecraft.level.getGameTime() - trackedMarkers.startedAt) / 20.0F;
             for (Map.Entry<Float, ResourceLocation> marker : trackedMarkers.markers.entrySet()) {
                 // Пропущенный маркер (фриз, лаг) не догоняет: играем только те,
                 // чьё время уже наступило и ещё не сыграно.
-                if (!trackedMarkers.played.add(marker.getKey()) || elapsed < marker.getKey()) {
+                if (elapsed < marker.getKey() || trackedMarkers.played.contains(marker.getKey())) {
                     continue;
                 }
+                trackedMarkers.played.add(marker.getKey());
                 playMarkerSound(guardian, marker.getValue(), marker.getKey(), elapsed);
             }
             boolean finished = elapsed >= trackedMarkers.markers.lastKey() + 0.5F;
@@ -309,36 +294,6 @@ public final class NpcReloadClientEvents {
         SoundPlayManager.playClientSound(entity, sound, 1.0F, 1.0F, distance, false);
     }
 
-    /**
-     * Запасной звук, если в паке оружия нет {@code reload_empty}/{@code reload_tactical}.
-     *
-     * <p>TACZ проигрывает звук перезарядки только в клиентском пути локального
-     * игрока, у NPC его нет ни у кого, поэтому без фолбэка перезарядка стража
-     * проходит молча — а это выглядит поломкой. Магазин дефолтного пака TaCZ
-     * лежит в jar мода, поэтому звучит одинаково у любого оружия.
-     *
-     * <p>{@link SoundPlayManager#playClientSound} в этом пути создаёт звук с
-     * {@code relative = true}, то есть у ушей игрока, а не у стража. Поэтому
-     * экземпляр собирается напрямую с {@code relative = false}: он позиционный
-     * и затухает от расстояния до NPC.
-     */
-    private static void playReloadFallback(BaseGuardianEntity entity, IGun gun, ItemStack gunStack) {
-        logMissingReloadSound(gun, gunStack);
-        int distance = GunConfig.DEFAULT_GUN_OTHER_SOUND_DISTANCE.get();
-        Minecraft minecraft = Minecraft.getInstance();
-        if (hasPackReloadSound(minecraft)) {
-            minecraft.getSoundManager().play(new GunSoundInstance(ModSounds.GUN.get(), SoundSource.PLAYERS,
-                    1.0F, 1.0F, entity, distance, PACK_RELOAD_MAG_IN, false, false, true));
-            return;
-        }
-        entity.level().playLocalSound(entity.getX(), entity.getY(), entity.getZ(),
-                SoundEvents.LEVER_CLICK, SoundSource.PLAYERS, 0.8F, 0.9F, false);
-    }
-
-    private static boolean hasPackReloadSound(Minecraft minecraft) {
-        ResourceLocation path = new FileToIdConverter("tacz_sounds", ".ogg").idToFile(PACK_RELOAD_MAG_IN);
-        return minecraft.getResourceManager().getResource(path).isPresent();
-    }
 
     private static final class ReloadTrack {
         private final UUID uuid;
