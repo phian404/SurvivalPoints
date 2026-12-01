@@ -166,7 +166,10 @@ final class PlayerAnimatorBackend implements GuardianAnimationBackend {
         float headYaw = model.head.yRot;
         updateRotationOnly(state.applier, "head", model.head);
         model.head.yRot = headYaw;
-        updateRotationOnly(state.applier, "torso", model.body);
+        // Торс берётся из клипа целиком, вместе со смещением пивота: вертикальное
+        // покачивание корпуса на шаге живёт в ключах position, и с одним только
+        // поворотом грудь едет ровно, как у болванчика.
+        state.applier.updatePart("torso", model.body);
         // Нижние клипы несут готовую стойку ног: их позиции — пивоты рига
         // (rightLeg -1.9/12/0.1, leftLeg 1.9/12/0.1 плюс смещение), а модель
         // стража собрана из ванильной сетки игрока. Поэтому позиция и поворот
