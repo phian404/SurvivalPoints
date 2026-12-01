@@ -3,12 +3,9 @@ package com.phian404.survivalpoints.client;
 import com.phian404.survivalpoints.entity.BaseGuardianEntity;
 import com.phian404.survivalpoints.entity.ai.NpcGuns;
 import com.tacz.guns.api.entity.IGunOperator;
-import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.util.Mth;
-import net.minecraft.world.entity.Entity;
 
 import java.util.HashMap;
-import java.util.Iterator;
 import java.util.Map;
 import java.util.UUID;
 
