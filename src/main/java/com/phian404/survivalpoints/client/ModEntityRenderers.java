@@ -312,7 +312,7 @@ public class ModEntityRenderers {
         @Override
         protected boolean deferWeaponAimToSubclass() {
             // In native mode the final aim pose must be applied after guardian overlays.
-            return GuardianAnimation.usesNativeBackend();
+            return GuardianAnimation.usesNativeBackend(entity);
         }
 
         @Override
@@ -456,7 +456,7 @@ public class ModEntityRenderers {
             // и наша поза лишь перезаписывает его прицеливание стойкой удержания.
             // Поэтому при оружии TaCZ процедурный прицел не применяется; безоружный
             // страж и остальные предметы идут прежним путём.
-            if (!currentEating && reloadWeight <= 0.001F && GuardianAnimation.usesNativeBackend()
+            if (!currentEating && reloadWeight <= 0.001F && GuardianAnimation.usesNativeBackend(entity)
                     && !NpcGuns.isGun(entity.getMainHandItem())) {
                 applyWeaponAim(entity, netHeadYaw, headPitch);
             }
