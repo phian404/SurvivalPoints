@@ -1380,9 +1380,14 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         if (!NpcGuns.isGun(held)) {
             return true;
         }
-        // Симуляция: если положить оружие некуда, еда не должна начинаться —
-        // иначе оружие упало бы на землю прямо на глазах у игрока.
-        return this.getInventory().insertItem(0, held.copy(), true).isEmpty();
+
+        // Симулируем вставку по всем слотам: оружие может поместиться не
+        // в первый слот, а в любой свободный или совместимый слот инвентаря.
+        ItemStack remaining = held.copy();
+        for (int slot = 0; slot < this.getInventory().getSlots() && !remaining.isEmpty(); slot++) {
+            remaining = this.getInventory().insertItem(slot, remaining, true);
+        }
+        return remaining.isEmpty();
     }
 
     public void stowGunForEating() {
@@ -1390,9 +1395,17 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         if (!NpcGuns.isGun(held)) {
             return;
         }
-        ItemStack leftover = this.getInventory().insertItem(0, held, false);
-        if (!leftover.isEmpty()) {
-            this.spawnAtLocation(leftover);
+
+        // Повторяем ту же проверку перед реальной вставкой, чтобы не потерять
+        // оружие, если инвентарь изменился после canUse().
+        if (!this.canStowGunForEating()) {
+            GuardianTrace.event(this, "оружие: не удалось убрать для еды");
+            return;
+        }
+
+        ItemStack remaining = held;
+        for (int slot = 0; slot < this.getInventory().getSlots() && !remaining.isEmpty(); slot++) {
+            remaining = this.getInventory().insertItem(slot, remaining, false);
         }
         GuardianTrace.event(this, "оружие: убрано на время еды");
     }
