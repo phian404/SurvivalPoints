@@ -1,6 +1,7 @@
 package com.phian404.survivalpoints.client;
 
 import com.phian404.survivalpoints.entity.BaseGuardianEntity;
+import com.phian404.survivalpoints.entity.ai.NpcGuns;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.item.ItemStack;
@@ -32,9 +33,13 @@ public final class GuardianAnimation {
         return Holder.BACKEND.apply(entity, model, partialTick, GuardianPoseInputs.of(entity, partialTick));
     }
 
-    /** True when the no-PlayerAnimator procedural model pipeline is active. */
-    public static boolean usesNativeBackend() {
-        return Holder.BACKEND instanceof NativeGuardianBackend;
+    /**
+     * Выбор конвейера делается для конкретного стража, а не глобально по наличию
+     * PlayerAnimator. NPC без оружия TaCZ и с обычным оружием сохраняют native-позу.
+     */
+    public static boolean usesNativeBackend(BaseGuardianEntity entity) {
+        return !NpcGuns.isGun(entity.getMainHandItem())
+                || Holder.BACKEND instanceof NativeGuardianBackend;
     }
 
     /**
