@@ -64,6 +64,10 @@ final class PlayerAnimatorBackend implements GuardianAnimationBackend {
     // Ноги ведёт ванильная анимация (шаг, присед, бой): нижние клипы TaCZ
     // (hold_lower/walk_lower/run_lower) и запасная стойка к ним не применяются.
     private static final boolean NATIVE_LEGS = true;
+    // Торс тоже ведёт ванильная модель и наш доворот, а не клип: у гуманоидной
+    // модели торс не родитель головы и рук, поэтому наклон и сдвиг торса из
+    // клипа приходилось переносить на них вручную, и поза расходилась.
+    private static final boolean NATIVE_TORSO = true;
 
     private final Map<Integer, State> active = new HashMap<>();
 
@@ -190,13 +194,19 @@ final class PlayerAnimatorBackend implements GuardianAnimationBackend {
         // Торс, голова и руки — соседние ModelPart, а не единая иерархия.
         // Поэтому смещение торса из gun-pack клипа переносим на голову и плечи
         // вручную: иначе клип двигает грудь, а руки остаются на старых пивотах.
-        float torsoX = model.body.x;
-        float torsoY = model.body.y;
-        float torsoZ = model.body.z;
-        state.applier.updatePart("torso", model.body);
-        float torsoOffsetX = model.body.x - torsoX;
-        float torsoOffsetY = model.body.y - torsoY;
-        float torsoOffsetZ = model.body.z - torsoZ;
+        // С NATIVE_TORSO клип торс не трогает, смещения нулевые.
+        float torsoOffsetX = 0.0F;
+        float torsoOffsetY = 0.0F;
+        float torsoOffsetZ = 0.0F;
+        if (!NATIVE_TORSO) {
+            float torsoX = model.body.x;
+            float torsoY = model.body.y;
+            float torsoZ = model.body.z;
+            state.applier.updatePart("torso", model.body);
+            torsoOffsetX = model.body.x - torsoX;
+            torsoOffsetY = model.body.y - torsoY;
+            torsoOffsetZ = model.body.z - torsoZ;
+        }
         model.head.x += torsoOffsetX;
         model.head.y += torsoOffsetY;
         model.head.z += torsoOffsetZ;

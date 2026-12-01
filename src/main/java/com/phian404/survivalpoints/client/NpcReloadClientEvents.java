@@ -1,8 +1,5 @@
 package com.phian404.survivalpoints.client;
 
-import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
 import com.phian404.survivalpoints.entity.BaseGuardianEntity;
 import com.phian404.survivalpoints.entity.ai.NpcGuns;
 import com.tacz.guns.api.TimelessAPI;
@@ -192,6 +189,7 @@ public final class NpcReloadClientEvents {
             RELOAD_MARKERS.put(entity.getId(), new ReloadMarkers(entity.getUUID(), markers));
             return;
         }
+        markerLog("маркеров нет — играю общий звук пака, gun={}", gunStack.getItem());
 
         // Фолбэк: «длинный» звук из display, у большинства паков его нет.
         TimelessAPI.getGunDisplay(gunStack).ifPresentOrElse(display -> {
@@ -228,50 +226,46 @@ public final class NpcReloadClientEvents {
     /** Звуковые события клипа reload: время (с) → звук из пака этого ствола. */
     private static Map<Float, ResourceLocation> reloadMarkers(ItemStack gunStack, boolean noAmmo) {
         return TimelessAPI.getGunDisplay(gunStack).flatMap(instance -> {
-            // Путь к файлу анимаций лежит во вложенном GunDisplay; вытаскиваем
-            // его по displayId из реестра ассетов.
-            ResourceLocation displayId = instance.getDisplayId();
-            JsonObject display = readJson(new ResourceLocation(displayId.getNamespace(),
-                    "display/guns/" + displayId.getPath() + "_display.json"));
-            if (display == null || !display.has("animation")) {
-                return Optional.empty();
-            }
-            ResourceLocation animation = new ResourceLocation(display.get("animation").getAsString());
+            // Клип берём у самого дисплея: gun-pack ассеты лежат внутри папки
+            // пака (assets/tacz/custom/<pack>/assets/<ns>/...), по плоскому пути
+            // ресурсов их нет, поэтому разбор display-JSON через ResourceManager
+            // всегда возвращал пустоту и звук уходил в общий фолбэк.
+            var assets = com.tacz.guns.client.resource.ClientAssetsManager.INSTANCE;
+            var display = assets.getGunDisplay(instance.getDisplayId());
+            ResourceLocation animation = display == null ? null : display.getAnimationLocation();
             if (animation == null) {
+                markerLog("клип не задан, gun={}", gunStack.getItem());
                 return Optional.empty();
             }
-            var file = com.tacz.guns.client.resource.ClientAssetsManager.INSTANCE.getBedrockAnimations(animation);
+            var file = assets.getBedrockAnimations(animation);
             if (file == null) {
+                markerLog("клип {} не загружен, gun={}", animation, gunStack.getItem());
                 return Optional.empty();
             }
             String clipName = noAmmo ? "reload_empty" : "reload_tactical";
             var clip = file.getAnimations().get(clipName);
             if (clip == null) {
                 clip = file.getAnimations().get("reload_tactical");
+                clipName = "reload_tactical";
             }
             if (clip == null || clip.getSoundEffects() == null) {
+                markerLog("в клипе {} нет sound_effects, gun={}", animation, gunStack.getItem());
                 return Optional.empty();
             }
             Map<Float, ResourceLocation> markers = new TreeMap<>();
             clip.getSoundEffects().getKeyframes().forEach((time, sound) ->
                     markers.put(time.floatValue(), sound));
-            return markers.isEmpty() ? Optional.empty() : Optional.of(markers);
+            if (markers.isEmpty()) {
+                markerLog("клип {}:{} без маркеров, gun={}", animation, clipName, gunStack.getItem());
+                return Optional.empty();
+            }
+            markerLog("клип {}:{} — маркеров {}, gun={}", animation, clipName, markers.size(), gunStack.getItem());
+            return Optional.of(markers);
         }).orElse(Map.of());
     }
 
-    /** Читает JSON из ресурсов по id вида {@code namespace:path}. */
-    private static JsonObject readJson(ResourceLocation location) {
-        try {
-            var resource = Minecraft.getInstance().getResourceManager().getResource(location);
-            if (resource.isEmpty()) {
-                return null;
-            }
-            try (var reader = new java.io.InputStreamReader(resource.get().open(), java.nio.charset.StandardCharsets.UTF_8)) {
-                return JsonParser.parseReader(reader).getAsJsonObject();
-            }
-        } catch (Exception unreadable) {
-            return null;
-        }
+    private static void markerLog(String message, Object... arguments) {
+        com.mojang.logging.LogUtils.getLogger().info("TaCZ NPC reload markers: " + message, arguments);
     }
 
     /** Тикающий playback маркеров: играет каждый маркер один раз по времени клипа. */
@@ -297,7 +291,7 @@ public final class NpcReloadClientEvents {
                 if (!trackedMarkers.played.add(marker.getKey()) || elapsed < marker.getKey()) {
                     continue;
                 }
-                playMarkerSound(guardian, marker.getValue());
+                playMarkerSound(guardian, marker.getValue(), marker.getKey(), elapsed);
             }
             boolean finished = elapsed >= trackedMarkers.markers.lastKey() + 0.5F;
             boolean reloading = IGunOperator.fromLivingEntity(guardian)
@@ -308,8 +302,10 @@ public final class NpcReloadClientEvents {
         }
     }
 
-    private static void playMarkerSound(BaseGuardianEntity entity, ResourceLocation sound) {
+    private static void playMarkerSound(BaseGuardianEntity entity, ResourceLocation sound,
+                                        float markerTime, float elapsed) {
         int distance = GunConfig.DEFAULT_GUN_OTHER_SOUND_DISTANCE.get();
+        markerLog("играю {} на {}с (клип {}с), entity={}", sound, markerTime, elapsed, entity.getId());
         SoundPlayManager.playClientSound(entity, sound, 1.0F, 1.0F, distance, false);
     }
 
