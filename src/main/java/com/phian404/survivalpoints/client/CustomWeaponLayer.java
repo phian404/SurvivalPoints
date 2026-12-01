@@ -45,6 +45,13 @@ public class CustomWeaponLayer<T extends LivingEntity, M extends HumanoidModel<T
                 poseStack.mulPose(new Quaternionf().rotationX((float) Math.toRadians(-90)));
                 poseStack.mulPose(new Quaternionf().rotationY((float) Math.toRadians(180)));
                 poseStack.translate(1.0D / 16.0D, 0.125D, -0.625D);
+                // Своя модель умеет анимировать магазин и затвор; если её нет —
+                // штатная отрисовка TaCZ ниже.
+                if (entity instanceof BaseGuardianEntity guardian
+                        && NpcGunModels.render(poseStack, buffer, packedLight, itemstack, guardian, partialTick)) {
+                    poseStack.popPose();
+                    return;
+                }
             } else if (isSword) {
                 // МЕЧ: Смещаем вниз к кисти (увеличиваем Y) и центрируем
                 poseStack.translate(-0.05D, 0.4D, -0.10D); // <-- ИЗМЕНЕНО ЗДЕСЬ
