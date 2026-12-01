@@ -1390,17 +1390,17 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         return remaining.isEmpty();
     }
 
-    public void stowGunForEating() {
+    public boolean stowGunForEating() {
         ItemStack held = this.getMainHandItem();
         if (!NpcGuns.isGun(held)) {
-            return;
+            return true;
         }
 
         // Повторяем ту же проверку перед реальной вставкой, чтобы не потерять
         // оружие, если инвентарь изменился после canUse().
         if (!this.canStowGunForEating()) {
             GuardianTrace.event(this, "оружие: не удалось убрать для еды");
-            return;
+            return false;
         }
 
         ItemStack remaining = held;
@@ -1408,6 +1408,7 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
             remaining = this.getInventory().insertItem(slot, remaining, false);
         }
         GuardianTrace.event(this, "оружие: убрано на время еды");
+        return remaining.isEmpty();
     }
 
     /**
