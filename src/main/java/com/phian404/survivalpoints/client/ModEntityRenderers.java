@@ -470,6 +470,18 @@ public class ModEntityRenderers {
                 this.leftArm.yRot += armTurn;
             }
 
+            // Корпус доворачивается за взглядом, как у игрока с оружием. У игрока
+            // это делает модификатор клипов TaCZ (тело поворачивается на разницу
+            // курсов), у стража корпус берёт долю разворота головы, а остаток
+            // остаётся голове — поэтому голова по-прежнему поворачивается первой.
+            // Без этого грудь стоит по курсу движения, а голова уходит от неё до
+            // 75° — фигура выглядит скрученной.
+            float torsoTurn = net.minecraft.util.Mth.clamp(
+                    clampedHeadYaw * GuardianTuning.TORSO_FOLLOW_SHARE,
+                    -GuardianTuning.MAX_TORSO_YAW_OFFSET * net.minecraft.util.Mth.DEG_TO_RAD,
+                    GuardianTuning.MAX_TORSO_YAW_OFFSET * net.minecraft.util.Mth.DEG_TO_RAD);
+            this.body.yRot += torsoTurn;
+
             // Анимацию удара мечом не трогаем: её рисует ванильная
             // HumanoidModel (setupAttackAnimation по LivingEntity.swingAnimation).
         }
