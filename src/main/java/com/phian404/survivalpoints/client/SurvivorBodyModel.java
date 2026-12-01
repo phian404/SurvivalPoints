@@ -312,13 +312,13 @@ public class SurvivorBodyModel<T extends BaseSurvivorEntity> extends HumanoidMod
         // Владелец рук задаётся оружием, а не backend'ом: с оружием TaCZ руки
         // ставит его HumanoidModelMixin каждый кадр, и процедурный прицел поверх
         // ломает его собственную анимацию показа — «поднял, опустил, выстрелил».
-        if (!deferWeaponAimToSubclass() && !NpcGuns.isGun(entity.getMainHandItem())) {
+        if (!deferWeaponAimToSubclass(entity) && !NpcGuns.isGun(entity.getMainHandItem())) {
             applyWeaponAim(entity, netHeadYaw, headPitch);
         }
     }
 
     /** Allows entity-specific model layers to apply the weapon pose after their overlays. */
-    protected boolean deferWeaponAimToSubclass() {
+    protected boolean deferWeaponAimToSubclass(T entity) {
         return false;
     }
 
