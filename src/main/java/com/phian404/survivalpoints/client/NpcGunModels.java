@@ -38,8 +38,12 @@ import java.util.Optional;
  */
 final class NpcGunModels {
 
-    /** Выключить, если модель на стражах ведёт себя хуже, чем штатная отрисовка. */
-    static final boolean ENABLED = true;
+    /**
+     * Выключено: без правил видимости TaCZ (какие кости скрыты при текущих
+     * модулях) и её display-трансформа модель рисуется целиком и под неверным
+     * углом. Пока рисуем штатным путём TaCZ.
+     */
+    static final boolean ENABLED = false;
 
     /** Клипы, которые нам нужны; остальные из файла не разбираем. */
     private static final String[] WANTED_CLIPS = {
