@@ -369,7 +369,12 @@ public class ModEntityRenderers {
             // Keep the proven procedural reload pose layered over the base/action
             // animation until the synchronized TaCZ reload state finishes.
             float reloadWeight = 0.0F;
-            if (!currentEating
+            // В PlayerAnimator-режиме руки на время перезарядки ведёт клип
+            // reload_upper: процедурный оверлей уступает ему, иначе он
+            // перезаписывает повороты рук каждый кадр. Без клипа и в native
+            // оверлей работает как раньше.
+            boolean reloadClipOwnsArms = GuardianAnimation.reloadClipOwnsArms(entity);
+            if (!currentEating && !reloadClipOwnsArms
                     && com.phian404.survivalpoints.entity.ai.NpcGuns.isGun(entity.getMainHandItem())) {
                 NpcReloadAnimation.Pose reloadPose = NpcReloadAnimation.getPose(
                         entity, Minecraft.getInstance().getFrameTime());
@@ -481,7 +486,8 @@ public class ModEntityRenderers {
             // интерполяции для NPC. Повторно рассчитываем только руку с плавным
             // клиентским значением; перезарядка и поворот остаются владельцами
             // соответствующих поз и здесь не перезаписываются.
-            if (!currentEating && reloadWeight <= 0.001F && NpcGuns.isGun(entity.getMainHandItem())) {
+            if (!currentEating && reloadWeight <= 0.001F && !reloadClipOwnsArms
+                    && NpcGuns.isGun(entity.getMainHandItem())) {
                 TaCZAimPose.apply(entity, this, Minecraft.getInstance().getFrameTime());
             }
 

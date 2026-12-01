@@ -90,6 +90,16 @@ final class PlayerAnimatorBackend implements GuardianAnimationBackend {
     }
 
     @Override
+    public boolean reloadClipOwnsArms(BaseGuardianEntity entity) {
+        State state = getState(entity);
+        if (state == null || !state.reloadClipAvailable) {
+            return false;
+        }
+        IAnimation current = state.upperAction.getAnimation();
+        return current != null && current.isActive();
+    }
+
+    @Override
     public void shot(BaseGuardianEntity entity, ItemStack gunStack) {
         State state = getOrCreateState(entity, gunStack);
         if (state == null) {
@@ -154,15 +164,10 @@ final class PlayerAnimatorBackend implements GuardianAnimationBackend {
 
         float aimProgress = inputs.aimProgress();
         state.applier.setTickDelta(Mth.clamp(partialTick, 0.0F, 1.0F));
-        // Верхний слой применяется только к голове и торсу. Руки не наши:
-        // с оружием TaCZ их каждый кадр ставит сам (процедурная поза прицела),
-        // а на время перезарядки — процедурный оверлей; применять руки из
-        // клипа нельзя, его хвост опускает их в стойку «держит» (−0.39) и
-        // выстрел снова заканчивался бы опусканием оружия.
-        // Направление головы принадлежит синхронизации, а не клипу: в клипах
-        // TaCZ yaw головы нулевой, и без этой защиты голова смотрит строго
-        // вперёд относительно корпуса — head-first turn пропадает. Клип задаёт
-        // только наклон и крен.
+        // Голова и торс берутся из клипа. Направление головы принадлежит
+        // синхронизации, а не клипу: в клипах TaCZ yaw головы нулевой, и без
+        // этой защиты голова смотрит строго вперёд относительно корпуса —
+        // head-first turn пропадает. Клип задаёт только наклон и крен.
         float headYaw = model.head.yRot;
         updateRotationOnly(state.applier, "head", model.head);
         model.head.yRot = headYaw;
@@ -170,6 +175,18 @@ final class PlayerAnimatorBackend implements GuardianAnimationBackend {
         // покачивание корпуса на шаге живёт в ключах position, и с одним только
         // поворотом грудь едет ровно, как у болванчика.
         state.applier.updatePart("torso", model.body);
+        // Руки. Пока играет клип перезарядки, они принадлежат ему целиком — и
+        // поворот, и пивот. В остальное время из клипа берётся только пивот
+        // (position), а поворот остаётся процедурным: направление ствола на
+        // цель задаёт поза прицела, а клип даёт игроцкую посадку рук ближе к
+        // корпусу (правая рука x = 2.275 вместо ванильных 5).
+        if (reloadClipOwnsArms(entity)) {
+            state.applier.updatePart("rightArm", model.rightArm);
+            state.applier.updatePart("leftArm", model.leftArm);
+        } else {
+            updatePositionOnly(state.applier, "rightArm", model.rightArm);
+            updatePositionOnly(state.applier, "leftArm", model.leftArm);
+        }
         // Нижние клипы несут готовую стойку ног: их позиции — пивоты рига
         // (rightLeg -1.9/12/0.1, leftLeg 1.9/12/0.1 плюс смещение), а модель
         // стража собрана из ванильной сетки игрока. Поэтому позиция и поворот
@@ -353,6 +370,24 @@ final class PlayerAnimatorBackend implements GuardianAnimationBackend {
         part.x = x;
         part.y = y;
         part.z = z;
+    }
+
+    /**
+     * Берёт из клипа только пивот части, оставляя процедурный поворот.
+     *
+     * <p>Позиции ключей — абсолютные пивоты рига игрока, поэтому применяются как
+     * есть: для рук это «посадка» ближе к корпусу, как у игрока с оружием.
+     * Поворот при этом остаётся за позой прицела, иначе ствол перестал бы
+     * смотреть в цель вместе с головой.
+     */
+    private static void updatePositionOnly(AnimationApplier applier, String partName, ModelPart part) {
+        float xRot = part.xRot;
+        float yRot = part.yRot;
+        float zRot = part.zRot;
+        applier.updatePart(partName, part);
+        part.xRot = xRot;
+        part.yRot = yRot;
+        part.zRot = zRot;
     }
 
     private static final class State {

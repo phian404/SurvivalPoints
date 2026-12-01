@@ -36,6 +36,16 @@ interface GuardianAnimationBackend {
     default void finishReload(BaseGuardianEntity entity) {
     }
 
+    /**
+     * True, когда руки на перезарядке ведёт клип: процедурный оверлей уступает.
+     *
+     * <p>По умолчанию false — native-режим и оружие без клипа перезарядки
+     * остаются на процедурной позе.
+     */
+    default boolean reloadClipOwnsArms(BaseGuardianEntity entity) {
+        return false;
+    }
+
     /** Выстрел. */
     default void shot(BaseGuardianEntity entity, ItemStack gunStack) {
     }
