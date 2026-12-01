@@ -224,8 +224,8 @@ final class PlayerAnimatorBackend implements GuardianAnimationBackend {
                     -GuardianTuning.MAX_TORSO_YAW_OFFSET * Mth.DEG_TO_RAD,
                     GuardianTuning.MAX_TORSO_YAW_OFFSET * Mth.DEG_TO_RAD);
             model.body.yRot += torsoTurn;
-            model.rightArm.yRot += torsoTurn;
-            model.leftArm.yRot += torsoTurn;
+            turnRigidly(model.rightArm, torsoTurn);
+            turnRigidly(model.leftArm, torsoTurn);
             model.rightArm.xRot += headPitch;
             model.leftArm.xRot += headPitch;
         }
@@ -243,6 +243,41 @@ final class PlayerAnimatorBackend implements GuardianAnimationBackend {
         // поворачивает, поэтому волосы отстают от головы. Копируем после позы.
         model.hat.copyFrom(model.head);
         return true;
+    }
+
+    // Порядок углов ModelPart — Rz·Ry·Rx, поэтому «yRot += turn» не поворачивает
+    // часть вокруг оси тела: при больших xRot/zRot из клипа (левая рука ~-110°)
+    // кисть уезжает с цевья. Поворачиваем матрицу слева и раскладываем обратно.
+    private static void turnRigidly(ModelPart part, float turn) {
+        if (turn == 0.0F) {
+            return;
+        }
+        float cos = Mth.cos(turn);
+        float sin = Mth.sin(turn);
+        float x = part.x;
+        float z = part.z;
+        part.x = x * cos + z * sin;
+        part.z = -x * sin + z * cos;
+        float cx = Mth.cos(part.xRot);
+        float sx = Mth.sin(part.xRot);
+        float cy = Mth.cos(part.yRot);
+        float sy = Mth.sin(part.yRot);
+        float cz = Mth.cos(part.zRot);
+        float sz = Mth.sin(part.zRot);
+        float m00 = cz * cy;
+        float m01 = cz * sy * sx - sz * cx;
+        float m02 = cz * sy * cx + sz * sx;
+        float m10 = sz * cy;
+        float m20 = -sy;
+        float m21 = cy * sx;
+        float m22 = cy * cx;
+        float n00 = cos * m00 + sin * m20;
+        float n20 = -sin * m00 + cos * m20;
+        float n21 = -sin * m01 + cos * m21;
+        float n22 = -sin * m02 + cos * m22;
+        part.yRot = (float) Math.asin(Mth.clamp(-n20, -1.0F, 1.0F));
+        part.zRot = (float) Math.atan2(m10, n00);
+        part.xRot = (float) Math.atan2(n21, n22);
     }
 
     @Override
