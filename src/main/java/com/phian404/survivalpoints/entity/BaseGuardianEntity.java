@@ -2422,7 +2422,8 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
 
         if (headFirstTurn) {
             // Этап 1: голова поворачивается к новой цели, пока корпус остаётся
-            // на месте. Когда голова достигает лимита, включается этап 2.
+            // на месте. При отклонении около 40° включается этап 2, и корпус
+            // начинает сопровождать голову до совмещения с направлением цели.
             this.advanceHeadYaw(desiredYaw);
             float targetOffset = Mth.wrapDegrees(desiredYaw - this.bodyYaw);
             float headOffset = Mth.wrapDegrees(this.headYaw - this.bodyYaw);
