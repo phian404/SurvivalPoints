@@ -37,6 +37,14 @@ public final class GuardianAnimation {
         return Holder.BACKEND instanceof NativeGuardianBackend;
     }
 
+    /**
+     * True, когда руки на перезарядке ведёт клип: процедурный оверлей должен
+     * уступить, иначе он каждый кадр перезаписывает повороты рук.
+     */
+    public static boolean reloadClipOwnsArms(BaseGuardianEntity entity) {
+        return Holder.BACKEND.reloadClipOwnsArms(entity);
+    }
+
     public static void tick(ClientLevel level) {
         Holder.BACKEND.tick(level);
     }
