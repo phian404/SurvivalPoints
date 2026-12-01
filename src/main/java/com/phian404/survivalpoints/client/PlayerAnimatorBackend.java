@@ -4,6 +4,7 @@ import com.mojang.logging.LogUtils;
 import com.phian404.survivalpoints.entity.BaseGuardianEntity;
 import com.phian404.survivalpoints.entity.ai.NpcGuns;
 import com.phian404.survivalpoints.init.GuardianTrace;
+import com.phian404.survivalpoints.init.GuardianTuning;
 import com.tacz.guns.api.TimelessAPI;
 import com.tacz.guns.api.entity.IGunOperator;
 import com.tacz.guns.api.item.IGun;
@@ -182,31 +183,48 @@ final class PlayerAnimatorBackend implements GuardianAnimationBackend {
         updateRotationOnly(state.applier, "head", model.head);
         model.head.yRot = headYaw;
         model.head.xRot += headPitch;
-        // Торс берётся из клипа целиком, вместе со смещением пивота: вертикальное
-        // покачивание корпуса на шаге живёт в ключах position, и с одним только
-        // поворотом грудь едет ровно, как у болванчика.
+        // Торс, голова и руки — соседние ModelPart, а не единая иерархия.
+        // Поэтому смещение торса из gun-pack клипа переносим на голову и плечи
+        // вручную: иначе клип двигает грудь, а руки остаются на старых пивотах.
         float torsoX = model.body.x;
         float torsoY = model.body.y;
         float torsoZ = model.body.z;
         state.applier.updatePart("torso", model.body);
-        // Голова и торс — соседние части модели, а не родитель и потомок: без
-        // переноса смещения торса голова остаётся на ванильном пивоте и при
-        // покачивании груди отрывается от неё.
-        model.head.x += model.body.x - torsoX;
-        model.head.y += model.body.y - torsoY;
-        model.head.z += model.body.z - torsoZ;
-        // Gun-pack клип задаёт базовый хват относительно корпуса. При head-first
-        // повороте стража корпус ещё не довернулся к цели, поэтому переносим
-        // относительное направление головы на обе руки: иначе голова смотрит
-        // вправо, а руки и ствол остаются направлены по старому курсу корпуса.
-        // Значения headYaw/headPitch сняты ДО применения клипа и уже содержат
-        // синхронизированное серверное наведение с render partial-tick.
+        float torsoOffsetX = model.body.x - torsoX;
+        float torsoOffsetY = model.body.y - torsoY;
+        float torsoOffsetZ = model.body.z - torsoZ;
+        model.head.x += torsoOffsetX;
+        model.head.y += torsoOffsetY;
+        model.head.z += torsoOffsetZ;
+
         state.applier.updatePart("rightArm", model.rightArm);
         state.applier.updatePart("leftArm", model.leftArm);
+        model.rightArm.x += torsoOffsetX;
+        model.rightArm.y += torsoOffsetY;
+        model.rightArm.z += torsoOffsetZ;
+        model.leftArm.x += torsoOffsetX;
+        model.leftArm.y += torsoOffsetY;
+        model.leftArm.z += torsoOffsetZ;
+
+        // Голова поворачивается первой, но полный headYaw на руках ломает хват:
+        // при взгляде через плечо ствол уходит за спину. Корпус и обе руки
+        // повторяют только долю поворота головы; остаток остаётся шее.
+        // Сами руки продолжают получать pitch головы, чтобы оружие сопровождало
+        // вертикальное наведение, но yaw не складывается с клипом целиком.
+        float torsoTurn = 0.0F;
         if (entity.isWeaponRaised() && !reloadPoseActive && !reloadClipOwnsArms(entity)
                 && NpcGuns.isGun(held)) {
-            model.rightArm.yRot += headYaw;
-            model.leftArm.yRot += headYaw;
+            float headLimit = GuardianTuning.MAX_HEAD_YAW_OFFSET * Mth.DEG_TO_RAD;
+            float clampedHeadYaw = Mth.clamp(
+                    Mth.wrapDegrees(headYaw * Mth.RAD_TO_DEG) * Mth.DEG_TO_RAD,
+                    -headLimit, headLimit);
+            torsoTurn = Mth.clamp(
+                    clampedHeadYaw * GuardianTuning.TORSO_FOLLOW_SHARE,
+                    -GuardianTuning.MAX_TORSO_YAW_OFFSET * Mth.DEG_TO_RAD,
+                    GuardianTuning.MAX_TORSO_YAW_OFFSET * Mth.DEG_TO_RAD);
+            model.body.yRot += torsoTurn;
+            model.rightArm.yRot += torsoTurn;
+            model.leftArm.yRot += torsoTurn;
             model.rightArm.xRot += headPitch;
             model.leftArm.xRot += headPitch;
         }
