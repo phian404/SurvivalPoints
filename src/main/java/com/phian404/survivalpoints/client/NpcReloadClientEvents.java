@@ -158,6 +158,8 @@ public final class NpcReloadClientEvents {
     }
 
     private static void playGunpackReloadSound(BaseGuardianEntity entity, ItemStack gunStack) {
+        // A new reload replaces any unfinished marker timeline for this entity.
+        RELOAD_MARKERS.remove(entity.getId());
         if (!(gunStack.getItem() instanceof IGun gun)) {
             com.mojang.logging.LogUtils.getLogger().warn(
                     "Cannot resolve TaCZ reload sound for non-TaCZ NPC weapon: {}", gunStack.getItem());
