@@ -57,9 +57,10 @@ final class PlayerAnimatorBackend implements GuardianAnimationBackend {
     private static final float LOWER_START_SPEED = 0.015F;
     private static final float LOWER_STOP_SPEED = 0.01F;
     private static final int LOWER_START_TICKS = 2;
-    // Остановка — первый же тик без смещения: стойка ставится сразу, без
-    // перехода, иначе ноги успевают довести шаг.
-    private static final int LOWER_STOP_TICKS = 1;
+    // Остановка — два тика подряд без смещения: одиночный шаг NPC успевает
+    // провалиться ниже порога на середине шага, и walk_lower обрывался на
+    // полшаге; второй тик даёт клипу доиграть цикл.
+    private static final int LOWER_STOP_TICKS = 2;
 
     private final Map<Integer, State> active = new HashMap<>();
 
@@ -227,6 +228,17 @@ final class PlayerAnimatorBackend implements GuardianAnimationBackend {
             model.leftArm.yRot += torsoTurn;
             model.rightArm.xRot += headPitch;
             model.leftArm.xRot += headPitch;
+        }
+        if (GuardianTrace.isEnabled()) {
+            LOGGER.info(
+                    "[SP-руки] g{} тик={} клипВерх={} перезарядкаКлип={} головаУгол={} корпусПоворот={} правая=({}/{}/{}) левая=({}/{}/{}) пивотПравая=({}/{}/{}) пивотЛевая=({}/{}/{})",
+                    entity.getId(), entity.tickCount, state.upperLoopName, reloadClipOwnsArms(entity),
+                    String.format("%.1f", Mth.wrapDegrees(headYaw * Mth.RAD_TO_DEG)),
+                    String.format("%.1f", torsoTurn * Mth.RAD_TO_DEG),
+                    String.format("%.3f/%.3f/%.3f", model.rightArm.xRot, model.rightArm.yRot, model.rightArm.zRot),
+                    String.format("%.3f/%.3f/%.3f", model.leftArm.xRot, model.leftArm.yRot, model.leftArm.zRot),
+                    String.format("%.2f/%.2f/%.2f", model.rightArm.x, model.rightArm.y, model.rightArm.z),
+                    String.format("%.2f/%.2f/%.2f", model.leftArm.x, model.leftArm.y, model.leftArm.z));
         }
         // Нижние клипы несут готовую стойку ног: их позиции — пивоты рига
         // (rightLeg -1.9/12/0.1, leftLeg 1.9/12/0.1 плюс смещение), а модель
