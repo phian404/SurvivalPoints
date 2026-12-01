@@ -407,24 +407,6 @@ final class PlayerAnimatorBackend implements GuardianAnimationBackend {
         part.z = z;
     }
 
-    /**
-     * Берёт из клипа только пивот части, оставляя процедурный поворот.
-     *
-     * <p>Позиции ключей — абсолютные пивоты рига игрока, поэтому применяются как
-     * есть: для рук это «посадка» ближе к корпусу, как у игрока с оружием.
-     * Поворот при этом остаётся за позой прицела, иначе ствол перестал бы
-     * смотреть в цель вместе с головой.
-     */
-    private static void updatePositionOnly(AnimationApplier applier, String partName, ModelPart part) {
-        float xRot = part.xRot;
-        float yRot = part.yRot;
-        float zRot = part.zRot;
-        applier.updatePart(partName, part);
-        part.xRot = xRot;
-        part.yRot = yRot;
-        part.zRot = zRot;
-    }
-
     private static final class State {
         private final UUID uuid;
         private final ResourceLocation animationSet;
