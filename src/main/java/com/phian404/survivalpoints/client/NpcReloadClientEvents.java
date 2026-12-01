@@ -1,5 +1,8 @@
 package com.phian404.survivalpoints.client;
 
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.phian404.survivalpoints.entity.BaseGuardianEntity;
 import com.phian404.survivalpoints.entity.ai.NpcGuns;
 import com.tacz.guns.api.TimelessAPI;
@@ -25,13 +28,22 @@ import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.fml.LogicalSide;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Client-side bridge for TaCZ Guardian reload, firing and melee presentation.
+ * <p>
+ * Звук перезарядки идёт по маркерам {@code sound_effects} клипа анимации
+ * конкретного ствола (их читает {@link #reloadMarkers} из файла пакета), как у
+ * игрока: у паков нет «длинного» звука перезарядки — есть короткие
+ * magout/magin/end, привязанные ко времени клипа.
  *
  * <p>Reload presentation is driven by the synchronized TaCZ reload state rather
  * than GunReloadEvent: NPC reloads are initiated by server AI, while that event
@@ -83,6 +95,7 @@ public final class NpcReloadClientEvents {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.level == null) {
             RELOAD_TRACKING.clear();
+            RELOAD_MARKERS.clear();
             TaCZAimInterpolation.clear();
             NpcReloadAnimation.clear();
             GuardianAnimation.resetAll();
@@ -90,6 +103,7 @@ public final class NpcReloadClientEvents {
         }
 
         tickReloadPresentation(minecraft);
+        tickReloadMarkers(minecraft);
         NpcReloadAnimation.tick(minecraft.level, guardian ->
                 IGunOperator.fromLivingEntity(guardian)
                         .getSynReloadState().getStateType().isReloading());
@@ -171,6 +185,15 @@ public final class NpcReloadClientEvents {
                 })
                 .orElse(false);
 
+        // Основной путь: маркеры sound_effects из клипа анимации этого ствола —
+        // те же magout/magin/end в те же моменты, что слышит игрок.
+        Map<Float, ResourceLocation> markers = reloadMarkers(gunStack, noAmmo);
+        if (!markers.isEmpty()) {
+            RELOAD_MARKERS.put(entity.getId(), new ReloadMarkers(entity.getUUID(), markers));
+            return;
+        }
+
+        // Фолбэк: «длинный» звук из display, у большинства паков его нет.
         TimelessAPI.getGunDisplay(gunStack).ifPresentOrElse(display -> {
             String selected = noAmmo ? SoundManager.RELOAD_EMPTY_SOUND : SoundManager.RELOAD_TACTICAL_SOUND;
             String alternative = noAmmo ? SoundManager.RELOAD_TACTICAL_SOUND : SoundManager.RELOAD_EMPTY_SOUND;
@@ -186,6 +209,108 @@ public final class NpcReloadClientEvents {
                 playReloadFallback(entity, gun, gunStack);
             }
         }, () -> playReloadFallback(entity, gun, gunStack));
+    }
+
+    /** Маркеры одного стража: время клипа → звук из пака этого ствола. */
+    private static final class ReloadMarkers {
+        private final UUID uuid;
+        private final TreeMap<Float, ResourceLocation> markers;
+        private final Set<Float> played = new HashSet<>();
+
+        private ReloadMarkers(UUID uuid, Map<Float, ResourceLocation> markers) {
+            this.uuid = uuid;
+            this.markers = new TreeMap<>(markers);
+        }
+    }
+
+    private static final Map<Integer, ReloadMarkers> RELOAD_MARKERS = new HashMap<>();
+
+    /** Звуковые события клипа reload: время (с) → звук из пака этого ствола. */
+    private static Map<Float, ResourceLocation> reloadMarkers(ItemStack gunStack, boolean noAmmo) {
+        return TimelessAPI.getGunDisplay(gunStack).flatMap(instance -> {
+            // Путь к файлу анимаций лежит во вложенном GunDisplay; вытаскиваем
+            // его по displayId из реестра ассетов.
+            ResourceLocation displayId = instance.getDisplayId();
+            JsonObject display = readJson(new ResourceLocation(displayId.getNamespace(),
+                    "display/guns/" + displayId.getPath() + "_display.json"));
+            if (display == null || !display.has("animation")) {
+                return Optional.empty();
+            }
+            ResourceLocation animation = new ResourceLocation(display.get("animation").getAsString());
+            if (animation == null) {
+                return Optional.empty();
+            }
+            var file = com.tacz.guns.client.resource.ClientAssetsManager.INSTANCE.getBedrockAnimations(animation);
+            if (file == null) {
+                return Optional.empty();
+            }
+            String clipName = noAmmo ? "reload_empty" : "reload_tactical";
+            var clip = file.getAnimations().get(clipName);
+            if (clip == null) {
+                clip = file.getAnimations().get("reload_tactical");
+            }
+            if (clip == null || clip.getSoundEffects() == null) {
+                return Optional.empty();
+            }
+            Map<Float, ResourceLocation> markers = new TreeMap<>();
+            clip.getSoundEffects().getKeyframes().forEach((time, sound) ->
+                    markers.put(time.floatValue(), sound));
+            return markers.isEmpty() ? Optional.empty() : Optional.of(markers);
+        }).orElse(Map.of());
+    }
+
+    /** Читает JSON из ресурсов по id вида {@code namespace:path}. */
+    private static JsonObject readJson(ResourceLocation location) {
+        try {
+            var resource = Minecraft.getInstance().getResourceManager().getResource(location);
+            if (resource.isEmpty()) {
+                return null;
+            }
+            try (var reader = new java.io.InputStreamReader(resource.get().open(), java.nio.charset.StandardCharsets.UTF_8)) {
+                return JsonParser.parseReader(reader).getAsJsonObject();
+            }
+        } catch (Exception unreadable) {
+            return null;
+        }
+    }
+
+    /** Тикающий playback маркеров: играет каждый маркер один раз по времени клипа. */
+    private static void tickReloadMarkers(Minecraft minecraft) {
+        if (RELOAD_MARKERS.isEmpty()) {
+            return;
+        }
+        Iterator<Map.Entry<Integer, ReloadMarkers>> iterator = RELOAD_MARKERS.entrySet().iterator();
+        while (iterator.hasNext()) {
+            Map.Entry<Integer, ReloadMarkers> entry = iterator.next();
+            Entity tracked = minecraft.level.getEntity(entry.getKey());
+            if (!(tracked instanceof BaseGuardianEntity guardian)
+                    || !guardian.getUUID().equals(entry.getValue().uuid)
+                    || guardian.isRemoved()) {
+                iterator.remove();
+                continue;
+            }
+            float elapsed = NpcReloadAnimation.getPose(guardian, 0.0F).elapsedTicks() / 20.0F;
+            ReloadMarkers trackedMarkers = entry.getValue();
+            for (Map.Entry<Float, ResourceLocation> marker : trackedMarkers.markers.entrySet()) {
+                // Пропущенный маркер (фриз, лаг) не догоняет: играем только те,
+                // чьё время уже наступило и ещё не сыграно.
+                if (!trackedMarkers.played.add(marker.getKey()) || elapsed < marker.getKey()) {
+                    continue;
+                }
+                playMarkerSound(guardian, marker.getValue());
+            }
+            boolean finished = elapsed >= trackedMarkers.markers.lastKey() + 0.5F;
+            boolean reloading = IGunOperator.fromLivingEntity(guardian)
+                    .getSynReloadState().getStateType().isReloading();
+            if (finished && !reloading) {
+                iterator.remove();
+            }
+        }
+    }
+
+    private static void playMarkerSound(BaseGuardianEntity entity, ResourceLocation sound) {
+        int distance = GunConfig.DEFAULT_GUN_OTHER_SOUND_DISTANCE.get();
+        SoundPlayManager.playClientSound(entity, sound, 1.0F, 1.0F, distance, false);
     }
 
     /**
