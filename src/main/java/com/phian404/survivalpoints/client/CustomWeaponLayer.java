@@ -38,10 +38,7 @@ public class CustomWeaponLayer<T extends LivingEntity, M extends HumanoidModel<T
 
             boolean isSword = itemstack.getItem() instanceof SwordItem;
             if (NpcGuns.isGun(itemstack)) {
-                // ОРУЖИЕ TACZ: модели мода рассчитаны на ванильную цепочку
-                // ItemInHandLayer — доворот кисти (X -90°, Y 180°) и смещение
-                // в ладонь. Без неё ствол стоит вертикально перед лицом.
-                poseStack.translate(1.0D / 16.0D, 0.125D, 0.0D);
+                // ОРУЖИЕ TACZ: поворот кисти (X -90°, Y 180°) и смещение в ладонь.
                 poseStack.mulPose(new Quaternionf().rotationX((float) Math.toRadians(-90)));
                 poseStack.mulPose(new Quaternionf().rotationY((float) Math.toRadians(180)));
                 poseStack.translate(1.0D / 16.0D, 0.125D, -0.625D);
@@ -134,4 +131,3 @@ public class CustomWeaponLayer<T extends LivingEntity, M extends HumanoidModel<T
         }
     }
 }
-
