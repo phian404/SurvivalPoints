@@ -810,10 +810,12 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
             this.gunFacingGraceTicks--;
         }
 
-        // Таймер обновляется пока боевая цель активна и оружие поднято.
-        // После смерти/потери цели он удерживает только визуальную стойку,
-        // но не продлевает боевую цель и не разрешает стрельбу без неё.
-        if (!rangedWeaponInHand) {
+        // После смерти или потери цели боевая поза снимается сразу.
+        // Grace нужен только для кратких внутренних переходов, пока живая
+        // цель ещё есть; он не должен переживать завершение боя.
+        LivingEntity poseTarget = this.getTarget();
+        boolean hasLivePoseTarget = poseTarget != null && poseTarget.isAlive();
+        if (!hasLivePoseTarget || !rangedWeaponInHand) {
             this.combatPoseGraceTicks = 0;
         } else if (combatGoalActive && this.isWeaponRaised()) {
             this.combatPoseGraceTicks = GuardianTuning.COMBAT_POSE_EXIT_DELAY_TICKS;
