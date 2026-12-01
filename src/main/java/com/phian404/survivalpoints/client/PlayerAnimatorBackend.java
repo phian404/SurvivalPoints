@@ -195,23 +195,14 @@ final class PlayerAnimatorBackend implements GuardianAnimationBackend {
         model.head.x += model.body.x - torsoX;
         model.head.y += model.body.y - torsoY;
         model.head.z += model.body.z - torsoZ;
-        // Руки. PlayerAnimator-клип содержит тот же хват, что и у игрока.
-        // Раньше мы брали из него только пивот, оставляя углы из vanilla TaCZ:
-        // поэтому корпус/ноги совпадали с игроком, а положение оружия — нет.
-        // Теперь берём и пивот, и вращение клипа, добавляя текущие yaw/pitch
-        // головы как динамическую поправку наведения NPC. Во время reload руки
-        // по-прежнему полностью принадлежат reload-клипу без этой поправки.
-        if (reloadClipOwnsArms(entity)) {
-            state.applier.updatePart("rightArm", model.rightArm);
-            state.applier.updatePart("leftArm", model.leftArm);
-        } else {
-            state.applier.updatePart("rightArm", model.rightArm);
-            state.applier.updatePart("leftArm", model.leftArm);
-            model.rightArm.xRot += headPitch;
-            model.leftArm.xRot += headPitch;
-            model.rightArm.yRot += headYaw;
-            model.leftArm.yRot += headYaw;
-        }
+        // Руки и хват оружия берутся из gun-pack клипа целиком.
+        // Не добавляем к углам рук headYaw/headPitch: клип PlayerAnimator
+        // уже задаёт согласованную позу рук относительно корпуса. Повторное
+        // прибавление углов головы даёт двойную компенсацию и уводит ствол
+        // от направления взгляда. Во время reload руки также принадлежат
+        // action-клипу целиком.
+        state.applier.updatePart("rightArm", model.rightArm);
+        state.applier.updatePart("leftArm", model.leftArm);
         // Нижние клипы несут готовую стойку ног: их позиции — пивоты рига
         // (rightLeg -1.9/12/0.1, leftLeg 1.9/12/0.1 плюс смещение), а модель
         // стража собрана из ванильной сетки игрока. Поэтому позиция и поворот
