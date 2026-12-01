@@ -22,13 +22,6 @@ import net.minecraftforge.fml.ModList;
  * намеренно не перехватываются.
  */
 public final class GuardianAnimation {
-    /**
-     * TEMPORARY DIAGNOSTIC: force the native TaCZ pose for Guardian guns.
-     * Set to false after the in-game comparison; do not ship as a permanent
-     * backend policy without confirming the result.
-     */
-    private static final boolean FORCE_NATIVE_TACZ_GUN_POSE = true;
-
     private GuardianAnimation() {
     }
 
@@ -37,12 +30,6 @@ public final class GuardianAnimation {
      * backend менял позу и модель должна обновить оверлей скина на голове.
      */
     public static boolean apply(BaseGuardianEntity entity, HumanoidModel<?> model, float partialTick) {
-        if (usesNativeBackend(entity)) {
-            // Clear any previous PlayerAnimator state before the native TaCZ
-            // pose takes ownership of this Guardian.
-            Holder.BACKEND.forget(entity);
-            return false;
-        }
         return Holder.BACKEND.apply(entity, model, partialTick, GuardianPoseInputs.of(entity, partialTick));
     }
 
@@ -52,7 +39,6 @@ public final class GuardianAnimation {
      */
     public static boolean usesNativeBackend(BaseGuardianEntity entity) {
         return !NpcGuns.isGun(entity.getMainHandItem())
-                || FORCE_NATIVE_TACZ_GUN_POSE
                 || Holder.BACKEND instanceof NativeGuardianBackend;
     }
 
@@ -61,7 +47,7 @@ public final class GuardianAnimation {
      * уступить, иначе он каждый кадр перезаписывает повороты рук.
      */
     public static boolean reloadClipOwnsArms(BaseGuardianEntity entity) {
-        return !usesNativeBackend(entity) && Holder.BACKEND.reloadClipOwnsArms(entity);
+        return Holder.BACKEND.reloadClipOwnsArms(entity);
     }
 
     public static void tick(ClientLevel level) {
@@ -69,25 +55,19 @@ public final class GuardianAnimation {
     }
 
     public static boolean beginReload(BaseGuardianEntity entity, ItemStack gunStack) {
-        return !usesNativeBackend(entity) && Holder.BACKEND.beginReload(entity, gunStack);
+        return Holder.BACKEND.beginReload(entity, gunStack);
     }
 
     public static void finishReload(BaseGuardianEntity entity) {
-        if (!usesNativeBackend(entity)) {
-            Holder.BACKEND.finishReload(entity);
-        }
+        Holder.BACKEND.finishReload(entity);
     }
 
     public static void shot(BaseGuardianEntity entity, ItemStack gunStack) {
-        if (!usesNativeBackend(entity)) {
-            Holder.BACKEND.shot(entity, gunStack);
-        }
+        Holder.BACKEND.shot(entity, gunStack);
     }
 
     public static void melee(BaseGuardianEntity entity, ItemStack gunStack) {
-        if (!usesNativeBackend(entity)) {
-            Holder.BACKEND.melee(entity, gunStack);
-        }
+        Holder.BACKEND.melee(entity, gunStack);
     }
 
     public static void forget(BaseGuardianEntity entity) {
