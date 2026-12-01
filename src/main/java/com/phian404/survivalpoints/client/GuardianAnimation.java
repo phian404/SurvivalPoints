@@ -29,7 +29,7 @@ public final class GuardianAnimation {
      * backend менял позу и модель должна обновить оверлей скина на голове.
      */
     public static boolean apply(BaseGuardianEntity entity, HumanoidModel<?> model, float partialTick) {
-        return Holder.BACKEND.apply(entity, model, partialTick, GuardianPoseInputs.of(entity));
+        return Holder.BACKEND.apply(entity, model, partialTick, GuardianPoseInputs.of(entity, partialTick));
     }
 
     /** True when the no-PlayerAnimator procedural model pipeline is active. */

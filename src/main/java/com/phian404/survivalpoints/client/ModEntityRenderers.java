@@ -477,6 +477,14 @@ public class ModEntityRenderers {
                 this.leftArm.yRot += armTurn;
             }
 
+            // TaCZ получает синхронизированный aimProgress без render partial-tick
+            // интерполяции для NPC. Повторно рассчитываем только руку с плавным
+            // клиентским значением; перезарядка и поворот остаются владельцами
+            // соответствующих поз и здесь не перезаписываются.
+            if (!currentEating && reloadWeight <= 0.001F && NpcGuns.isGun(entity.getMainHandItem())) {
+                TaCZAimPose.apply(entity, this, Minecraft.getInstance().getFrameTime());
+            }
+
             // Корпус доворачивается за взглядом, как у игрока с оружием. У игрока
             // это делает модификатор клипов TaCZ (тело поворачивается на разницу
             // курсов), у стража корпус берёт долю разворота головы, а остаток
