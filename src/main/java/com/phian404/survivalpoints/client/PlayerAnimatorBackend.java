@@ -61,9 +61,6 @@ final class PlayerAnimatorBackend implements GuardianAnimationBackend {
     // провалиться ниже порога на середине шага, и walk_lower обрывался на
     // полшаге; второй тик даёт клипу доиграть цикл.
     private static final int LOWER_STOP_TICKS = 2;
-    // Предел переноса качания правой руки на левую (радианы, ~8.6°): больше —
-    // и кисть уходит с цевья на резком переходе между клипами.
-    private static final float ARM_SWAY_LIMIT = 0.15F;
 
     private final Map<Integer, State> active = new HashMap<>();
 
@@ -231,24 +228,6 @@ final class PlayerAnimatorBackend implements GuardianAnimationBackend {
             model.leftArm.yRot += torsoTurn;
             model.rightArm.xRot += headPitch;
             model.leftArm.xRot += headPitch;
-
-            // Правая рука в клипах прицела анимирована (десять ключей), левая —
-            // одна ключевая точка на весь цикл: ствол качается, кисть стоит, и
-            // кажется, что она догоняет. Переносим на левую отклонение правой от
-            // её же позы в начале клипа: база сбрасывается на смене клипа, поэтому
-            // ошибка не накапливается.
-            float swayX = model.rightArm.xRot - headPitch;
-            float swayY = model.rightArm.yRot - torsoTurn;
-            float swayZ = model.rightArm.zRot;
-            if (!state.upperLoopName.equals(state.swayClip)) {
-                state.swayClip = state.upperLoopName;
-                state.swayBaseX = swayX;
-                state.swayBaseY = swayY;
-                state.swayBaseZ = swayZ;
-            }
-            model.leftArm.xRot += Mth.clamp(swayX - state.swayBaseX, -ARM_SWAY_LIMIT, ARM_SWAY_LIMIT);
-            model.leftArm.yRot += Mth.clamp(swayY - state.swayBaseY, -ARM_SWAY_LIMIT, ARM_SWAY_LIMIT);
-            model.leftArm.zRot += Mth.clamp(swayZ - state.swayBaseZ, -ARM_SWAY_LIMIT, ARM_SWAY_LIMIT);
         }
         // Нижние клипы несут готовую стойку ног: их позиции — пивоты рига
         // (rightLeg -1.9/12/0.1, leftLeg 1.9/12/0.1 плюс смещение), а модель
@@ -476,12 +455,6 @@ final class PlayerAnimatorBackend implements GuardianAnimationBackend {
         private float aimProgress = 0.0F;
         private String upperLoopName = "";
         private boolean reloadClipAvailable;
-        // Поза правой руки в начале текущего клипа: по ней считается качание,
-        // которое переносится на левую руку.
-        private String swayClip = "";
-        private float swayBaseX;
-        private float swayBaseY;
-        private float swayBaseZ;
 
         private State(BaseGuardianEntity entity, ResourceLocation animationSet) {
             this.uuid = entity.getUUID();
