@@ -461,11 +461,18 @@ public class ModEntityRenderers {
             // проворачивает их на пол-оборота. Разворот головы зажат
             // человеческим пределом, руки сдвигаются на ту же величину, чтобы
             // оружие осталось в руках.
+            //
+            // Зажим нельзя применять к ненормализованному углу: netHeadYaw
+            // приходит как разница курсов и у стыка доходит до ±360, а
+            // clamp(300°) даёт +75° вместо −60° — то есть рывок на 135° и
+            // возврат. Сначала сводим угол к (−180, 180], зажимаем уже его.
             float headLimit = GuardianTuning.MAX_HEAD_YAW_OFFSET * net.minecraft.util.Mth.DEG_TO_RAD;
-            float clampedHeadYaw = net.minecraft.util.Mth.clamp(this.head.yRot, -headLimit, headLimit);
-            float armTurn = clampedHeadYaw - this.head.yRot;
+            float wrappedHeadYaw = net.minecraft.util.Mth.wrapDegrees(
+                    this.head.yRot * net.minecraft.util.Mth.RAD_TO_DEG) * net.minecraft.util.Mth.DEG_TO_RAD;
+            float clampedHeadYaw = net.minecraft.util.Mth.clamp(wrappedHeadYaw, -headLimit, headLimit);
+            float armTurn = clampedHeadYaw - wrappedHeadYaw;
+            this.head.yRot = clampedHeadYaw;
             if (armTurn != 0.0F) {
-                this.head.yRot = clampedHeadYaw;
                 this.rightArm.yRot += armTurn;
                 this.leftArm.yRot += armTurn;
             }
