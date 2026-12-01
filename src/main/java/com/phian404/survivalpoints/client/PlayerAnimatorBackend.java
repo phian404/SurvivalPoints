@@ -143,6 +143,13 @@ final class PlayerAnimatorBackend implements GuardianAnimationBackend {
     @Override
     public boolean apply(BaseGuardianEntity entity, HumanoidModel<?> model, float partialTick,
             GuardianPoseInputs inputs) {
+        // Повторяем ограничения TaCZ AnimationManager: gun-pack клипы не
+        // должны перезаписывать специальные позы сна, плавания, лазания и полёта.
+        if (!canAnimate(entity)) {
+            forget(entity);
+            return false;
+        }
+
         ItemStack held = entity.getMainHandItem();
         if (!NpcGuns.isGun(held)) {
             forget(entity);
@@ -188,17 +195,22 @@ final class PlayerAnimatorBackend implements GuardianAnimationBackend {
         model.head.x += model.body.x - torsoX;
         model.head.y += model.body.y - torsoY;
         model.head.z += model.body.z - torsoZ;
-        // Руки. Пока играет клип перезарядки, они принадлежат ему целиком — и
-        // поворот, и пивот. В остальное время из клипа берётся только пивот
-        // (position), а поворот остаётся процедурным: направление ствола на
-        // цель задаёт поза прицела, а клип даёт игроцкую посадку рук ближе к
-        // корпусу (правая рука x = 2.275 вместо ванильных 5).
+        // Руки. PlayerAnimator-клип содержит тот же хват, что и у игрока.
+        // Раньше мы брали из него только пивот, оставляя углы из vanilla TaCZ:
+        // поэтому корпус/ноги совпадали с игроком, а положение оружия — нет.
+        // Теперь берём и пивот, и вращение клипа, добавляя текущие yaw/pitch
+        // головы как динамическую поправку наведения NPC. Во время reload руки
+        // по-прежнему полностью принадлежат reload-клипу без этой поправки.
         if (reloadClipOwnsArms(entity)) {
             state.applier.updatePart("rightArm", model.rightArm);
             state.applier.updatePart("leftArm", model.leftArm);
         } else {
-            updatePositionOnly(state.applier, "rightArm", model.rightArm);
-            updatePositionOnly(state.applier, "leftArm", model.leftArm);
+            state.applier.updatePart("rightArm", model.rightArm);
+            state.applier.updatePart("leftArm", model.leftArm);
+            model.rightArm.xRot += headPitch;
+            model.leftArm.xRot += headPitch;
+            model.rightArm.yRot += headYaw;
+            model.leftArm.yRot += headYaw;
         }
         // Нижние клипы несут готовую стойку ног: их позиции — пивоты рига
         // (rightLeg -1.9/12/0.1, leftLeg 1.9/12/0.1 плюс смещение), а модель
@@ -227,6 +239,7 @@ final class PlayerAnimatorBackend implements GuardianAnimationBackend {
             if (!(tracked instanceof BaseGuardianEntity guardian)
                     || guardian.isRemoved()
                     || !guardian.getUUID().equals(state.uuid)
+                    || !canAnimate(guardian)
                     || !NpcGuns.isGun(guardian.getMainHandItem())) {
                 iterator.remove();
                 continue;
@@ -257,7 +270,8 @@ final class PlayerAnimatorBackend implements GuardianAnimationBackend {
     }
 
     private State getOrCreateState(BaseGuardianEntity entity, ItemStack gunStack) {
-        if (!entity.level().isClientSide || !(gunStack.getItem() instanceof IGun)) {
+        if (!entity.level().isClientSide || !canAnimate(entity)
+                || !(gunStack.getItem() instanceof IGun)) {
             return null;
         }
 
@@ -298,6 +312,14 @@ final class PlayerAnimatorBackend implements GuardianAnimationBackend {
 
     private static float aimingProgress(BaseGuardianEntity entity) {
         return Mth.clamp(IGunOperator.fromLivingEntity(entity).getSynAimingProgress(), 0.0F, 1.0F);
+    }
+
+    private static boolean canAnimate(BaseGuardianEntity entity) {
+        Pose pose = entity.getPose();
+        return pose != Pose.SLEEPING
+                && pose != Pose.FALL_FLYING
+                && !entity.onClimbable()
+                && !entity.isSwimming();
     }
 
     private static boolean isProne(BaseGuardianEntity entity) {
