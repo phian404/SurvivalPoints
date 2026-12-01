@@ -310,8 +310,8 @@ public class ModEntityRenderers {
         }
 
         @Override
-        protected boolean deferWeaponAimToSubclass() {
-            // In native mode the final aim pose must be applied after guardian overlays.
+        protected boolean deferWeaponAimToSubclass(BaseGuardianEntity entity) {
+            // The final native aim pose must be applied after guardian overlays.
             return GuardianAnimation.usesNativeBackend(entity);
         }
 
