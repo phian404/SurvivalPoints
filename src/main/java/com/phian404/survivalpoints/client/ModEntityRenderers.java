@@ -190,11 +190,18 @@ public class ModEntityRenderers {
                             entity.yHeadRot = bodyYaw + headOffset;
                             entity.setXRot(entity.getSyncedHeadPitch());
                         } else {
-                            // Вне боевого наведения визуальный корпус всегда следует
-                            // обычному курсу сущности. Не сохраняем последний боевой
-                            // yBodyRot: это особенно важно при возврате на rally point.
-                            // Условие одинаково для WIDE и SLIM моделей.
+                            // Вне боевого наведения визуальный корпус следует обычному
+                            // курсу сущности, а голова сохраняет штатное слежение за
+                            // игроком/целью в пределах ванильного диапазона поворота.
+                            // Это не даёт yHeadRot уйти на полный оборот при переходе
+                            // через границу -180/180, но не отключает LookControl.
                             entity.yBodyRot = entity.getYRot();
+                            float bodyYaw = entity.getYRot();
+                            float headOffset = net.minecraft.util.Mth.clamp(
+                                    net.minecraft.util.Mth.wrapDegrees(entity.getYHeadRot() - bodyYaw),
+                                    -GuardianTuning.MAX_HEAD_YAW_OFFSET,
+                                    GuardianTuning.MAX_HEAD_YAW_OFFSET);
+                            entity.yHeadRot = bodyYaw + headOffset;
                         }
 
                         // Анимацию удара теперь рисует ванильная HumanoidModel:
@@ -312,6 +319,19 @@ public class ModEntityRenderers {
 
         @Override
         public void setupAnim(BaseGuardianEntity entity, float limbSwing, float limbSwingAmount, float ageInTicks, float netHeadYaw, float headPitch) {
+            // Рендерер переиспользует по одному экземпляру модели на каждую
+            // геометрию (WIDE/SLIM) для всех стражей соответствующего пола.
+            // PlayerAnimator меняет не только углы, но и позиции ModelPart;
+            // без возврата к baked pose смещения переживают следующий кадр и
+            // даже попадают в следующего NPC того же пола.
+            this.head.resetPose();
+            this.hat.resetPose();
+            this.body.resetPose();
+            this.rightArm.resetPose();
+            this.leftArm.resetPose();
+            this.rightLeg.resetPose();
+            this.leftLeg.resetPose();
+
             // Поза арбалета определяется предметом в руке, а не состоянием:
             // предмет доступен клиенту и не зависит от синхронизации enum.
             boolean currentCharging = entity.isCharging();
