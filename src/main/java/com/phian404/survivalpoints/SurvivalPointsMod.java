@@ -1,9 +1,11 @@
 package com.phian404.survivalpoints;
 
 import com.phian404.survivalpoints.camp.site.CampSiteConfig;
+import com.phian404.survivalpoints.init.ModBlockEntities;
 import com.phian404.survivalpoints.init.ModBlocks;
 import com.phian404.survivalpoints.init.ModCreativeTabs;
 import com.phian404.survivalpoints.init.ModEntities;
+import com.phian404.survivalpoints.init.ModItems;
 import net.minecraftforge.fml.ModLoadingContext;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.config.ModConfig;
@@ -23,6 +25,8 @@ public class SurvivalPointsMod {
         // зависела от порядка инициализации классов.
         ModEntities.ENTITY_TYPES.register(FMLJavaModLoadingContext.get().getModEventBus());
         ModBlocks.register(FMLJavaModLoadingContext.get().getModEventBus());
+        ModItems.register(FMLJavaModLoadingContext.get().getModEventBus());
+        ModBlockEntities.register(FMLJavaModLoadingContext.get().getModEventBus());
         ModCreativeTabs.register(FMLJavaModLoadingContext.get().getModEventBus());
 
         ModLoadingContext.get().registerConfig(ModConfig.Type.SERVER, CampSiteConfig.SPEC);
