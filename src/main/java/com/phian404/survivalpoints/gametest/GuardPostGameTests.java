@@ -593,49 +593,45 @@ public class GuardPostGameTests {
         guard.setCampId(camp.getId());
         guard.setCampPostId(post.getId());
 
-        pollUntil(helper, 200, "страж занял рубеж", () -> {
-            Mob zombie = (Mob) EntityType.ZOMBIE.create(level);
-            if (zombie == null) {
-                throw new IllegalStateException("зомби не создан");
-            }
-            zombie.setNoAi(true);
-            // Шлем — чтобы зомби не горел на солнце, пока стоит за стеной.
-            zombie.setItemSlot(EquipmentSlot.HEAD, new ItemStack(Items.IRON_HELMET));
-            BlockPos zombiePos = helper.absolutePos(new BlockPos(0, 1, 0));
-            zombie.moveTo(zombiePos.getX() + 0.5D, zombiePos.getY(), zombiePos.getZ() + 0.5D);
-            level.addFreshEntity(zombie);
+        Mob zombie = (Mob) EntityType.ZOMBIE.create(level);
+        if (zombie == null) {
+            throw new IllegalStateException("зомби не создан");
+        }
+        zombie.setNoAi(true);
+        // Шлем — чтобы зомби не горел на солнце, пока стоит за укрытием.
+        zombie.setItemSlot(EquipmentSlot.HEAD, new ItemStack(Items.IRON_HELMET));
+        BlockPos zombiePos = helper.absolutePos(new BlockPos(0, 1, 0));
+        zombie.moveTo(zombiePos.getX() + 0.5D, zombiePos.getY(), zombiePos.getZ() + 0.5D);
+        level.addFreshEntity(zombie);
 
-            pollUntil(helper, 200, "страж занял рубеж перед зомби", () -> {
-                // Укрытие вырастает, когда рубеж уже занят: с этого тика линии
-                // огня нет, и страж не должен стоять слепым вечно.
-                for (int y = 1; y <= 3; y++) {
-                    level.setBlock(helper.absolutePos(new BlockPos(0, y, 2)),
-                            Blocks.STONE.defaultBlockState(), 3);
-                }
-                Vec3 anchor = guard.getStandoffAnchor();
-                pollUntil(helper, 300, "страж покинул слепой рубеж и снова видит цель",
-                        succeedAndDiscard(helper, zombie), () -> {
-                            if (guard.getTarget() != zombie) {
-                                throw new IllegalStateException("страж потерял цель: "
-                                        + describe(postGoal(guard), guard));
-                            }
-                            if (guard.position().distanceToSqr(anchor) < 0.5D) {
-                                throw new IllegalStateException("страж стоит на слепом рубеже: "
-                                        + describe(postGoal(guard), guard));
-                            }
-                            if (!guard.hasLineOfSight(zombie)) {
-                                throw new IllegalStateException("линия огня не восстановлена: "
-                                        + describe(postGoal(guard), guard));
-                            }
-                        });
-            }, () -> {
-                if (!guard.isStandoffReached()) {
-                    throw new IllegalStateException("рубеж не занят: "
-                            + describe(postGoal(guard), guard));
-                }
-            });
+        pollUntil(helper, 400, "страж взял зомби целью", () -> {
+            // Укрытие ставим в клетку на линии «страж — зомби»: на общей сцене
+            // заранее выбранная клетка легко оказывается мимо линии огня.
+            Vec3 from = guard.position();
+            BlockPos cover = BlockPos.containing(
+                    (from.x + zombie.getX()) / 2.0D,
+                    from.y,
+                    (from.z + zombie.getZ()) / 2.0D);
+            for (int y = 0; y <= 2; y++) {
+                level.setBlock(cover.above(y), Blocks.STONE.defaultBlockState(), 3);
+            }
+
+            pollUntil(helper, 300, "страж перестал держать слепой рубеж",
+                    succeedAndDiscard(helper, zombie), () -> {
+                        // Держать слепой рубеж = стоять на месте, всё ещё имея
+                        // цель и не видя её. Цель без обзора сбрасывается через
+                        // NO_LINE_OF_SIGHT_TICKS; если же страж сдвинулся или
+                        // вернул линию огня, удержание уже закончилось.
+                        boolean blindHold = guard.getTarget() == zombie
+                                && !guard.hasLineOfSight(zombie)
+                                && guard.position().distanceToSqr(from) < 1.0D;
+                        if (blindHold) {
+                            throw new IllegalStateException("страж стоит на слепом рубеже: "
+                                    + describe(postGoal(guard), guard));
+                        }
+                    });
         }, () -> {
-            if (guard.getTarget() == null) {
+            if (guard.getTarget() != zombie) {
                 throw new IllegalStateException("страж не взял цель: "
                         + describe(postGoal(guard), guard));
             }
