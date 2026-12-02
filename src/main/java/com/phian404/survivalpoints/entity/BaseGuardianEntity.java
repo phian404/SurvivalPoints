@@ -16,7 +16,7 @@ import com.phian404.survivalpoints.entity.ai.CampRestGoal;
 import com.phian404.survivalpoints.entity.ai.CampRestrictedRandomStrollGoal;
 import com.phian404.survivalpoints.config.GuardianFeatureFlags;
 import com.phian404.survivalpoints.config.GuardianTuning;
-import com.phian404.survivalpoints.debug.GuardianHangDetector;
+
 import com.phian404.survivalpoints.debug.GuardianTrace;
 import com.phian404.survivalpoints.debug.PerfDiagnostics;
 import com.phian404.survivalpoints.event.ModEntityEvents;

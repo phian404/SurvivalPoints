@@ -3,7 +3,7 @@ package com.phian404.survivalpoints.debug;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.context.CommandContext;
 import com.phian404.survivalpoints.SurvivalPointsMod;
-import com.phian404.survivalpoints.entity.BaseGuardianEntity;
+import net.minecraft.world.entity.Entity;
 import com.phian404.survivalpoints.event.ModEntityEvents;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -208,7 +208,7 @@ public class PerfDiagnostics {
      * <p>Если включён режим {@code /sp_perf on} — кидаем сводку по нагрузке
      * игрокам рядом. Так ловятся моменты, когда сервер «заикает».
      */
-    public static void onGuardianHurt(ServerLevel level, BaseGuardianEntity guardian,
+    public static void onGuardianHurt(ServerLevel level, Entity guardian,
                                       DamageSource source, float amount) {
         PerfDiagnostics.hurtEvents++;
         if (!PerfDiagnostics.autoReport) {
@@ -223,7 +223,7 @@ public class PerfDiagnostics {
         }
     }
 
-    private static String buildReport(ServerLevel level, BaseGuardianEntity guardian,
+    private static String buildReport(ServerLevel level, Entity guardian,
                                        DamageSource source, float amount) {
         long targetSearches = PerfDiagnostics.guardianTargetCanUse + PerfDiagnostics.guardianTargetTick;
         double targetAvgMs = targetSearches > 0
