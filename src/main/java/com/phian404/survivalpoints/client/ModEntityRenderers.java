@@ -293,8 +293,8 @@ public class ModEntityRenderers {
     }
 
     /**
-     * TaCZ stores third-person animation clips in gun-pack resource packs.
-     * Register our parser only when the optional client PlayerAnimator mod is present.
+     * TaCZ gun packs expose their third-person arm poses as resource JSON.
+     * The native aim-pose reader is independent of the optional PlayerAnimator mod.
      */
     @SubscribeEvent
     public static void registerReloadListeners(RegisterClientReloadListenersEvent event) {
@@ -517,9 +517,8 @@ public class ModEntityRenderers {
             boolean weaponPoseActive = entity.isWeaponRaised()
                     || NpcGuns.isReloading(entity);
 
-            // TaCZAimPose — только запасной native-путь. PlayerAnimator-клип уже
-            // содержит хват и направление ствола; повторное применение native
-            // углов поверх клипа и было причиной, почему направление не менялось.
+            // Native aiming first uses the gun pack's aim_upper arm pose.
+            // TaCZ's own third-person animation is retained as a fallback.
             if (!currentEating && weaponPoseActive && reloadWeight <= 0.001F
                     && !reloadClipOwnsArms && nativeGunPose
                     && NpcGuns.isGun(entity.getMainHandItem())) {
@@ -534,8 +533,8 @@ public class ModEntityRenderers {
 
             }
 
-            // Native-компенсация yaw нужна только запасной позе TaCZ. Не накладываем
-            // её на PlayerAnimator-клип и полностью снимаем после опускания оружия.
+            // Apply the native body-yaw correction to the selected native arm pose.
+            // The rigid arm transform preserves the gun-pack hand/grip alignment.
             if (weaponPoseActive && nativeGunPose && NpcGuns.isGun(entity.getMainHandItem())) {
                 float headLimit = GuardianTuning.MAX_HEAD_YAW_OFFSET * net.minecraft.util.Mth.DEG_TO_RAD;
                 float wrappedHeadYaw = net.minecraft.util.Mth.wrapDegrees(
