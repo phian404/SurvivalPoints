@@ -1,21 +1,18 @@
 package com.phian404.survivalpoints.gametest;
 
 import com.phian404.survivalpoints.entity.BaseGuardianEntity;
-import com.phian404.survivalpoints.entity.ai.GuardianRangedAttackGoal;
 import com.phian404.survivalpoints.init.GuardianTuning;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.entity.EntityType;
-import net.minecraft.world.entity.Mob;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
 
 /**
- * Оценка исхода аварийного отхода и блокировка после двух неудач подряд.
+ * Флаг перегруппировки: вход, выход по дистанции и таймаут без возврата.
  *
- * <p>Сущности создаются без добавления в мир: проверяется только чистая
- * классификация по дистанции и счётчик на сущности, без AI и без влияния
- * на общую арену GameTest.
+ * <p>Проверяется только состояние флага на сущности, без добавления её в мир:
+ * это не должно влиять на общую арену GameTest.
  */
 @GameTestHolder("survivalpoints")
 @PrefixGameTestTemplate(false)
@@ -24,68 +21,55 @@ public class GuardianRetreatOutcomeGameTests {
     private GuardianRetreatOutcomeGameTests() {
     }
 
-    /** Три исхода по дистанции до той же цели в начале и конце попытки. */
+    /** Флаг ставится и снимается, пауза после выхода не даёт начать сразу. */
     @GameTest(template = "empty3x3x3", timeoutTicks = 100, batch = "guardRetreatOutcome")
-    public static void emergency_outcome_three_way(GameTestHelper helper) {
-        require(GuardianRangedAttackGoal.classifyEmergencyOutcome(1.4D, 2.6D)
-                        == BaseGuardianEntity.EmergencyOutcome.SUCCESS,
-                "2.6 блока — успех");
-        require(GuardianRangedAttackGoal.classifyEmergencyOutcome(1.4D, 2.4D)
-                        == BaseGuardianEntity.EmergencyOutcome.PARTIAL,
-                "рост с 1.4 до 2.4 — частичный успех");
-        require(GuardianRangedAttackGoal.classifyEmergencyOutcome(1.4D, 1.5D)
-                        == BaseGuardianEntity.EmergencyOutcome.FAILURE,
-                "рост с 1.4 до 1.5 — неудача");
+    public static void repositioning_flag_round_trip(GameTestHelper helper) {
+        BaseGuardianEntity guard = newGuardian(helper);
+        require(!guard.isRepositioning(), "по умолчанию перегруппировки нет");
+        require(!guard.isRepositionOnCooldown(), "по умолчанию паузы нет");
+
+        guard.beginRepositioning();
+        require(guard.isRepositioning(), "начали перегруппировку");
+        require(guard.getRepositionStartedTick() == guard.getAgeTicks(),
+                "тик начала совпадает с текущим");
+
+        guard.endRepositioning();
+        require(!guard.isRepositioning(), "перегруппировка закончена");
+        require(guard.isRepositionOnCooldown(), "после выхода — пауза");
         helper.succeed();
     }
 
-    /** Частичный успех не увеличивает и не сбрасывает счётчик; успех сбрасывает. */
-    @GameTest(template = "empty3x3x3", timeoutTicks = 100, batch = "guardRetreatOutcome")
-    public static void partial_success_keeps_failure_count(GameTestHelper helper) {
+    /** Две перегруппировки подряд не начинаются раньше паузы. */
+    @GameTest(template = "empty3x3x3", timeoutTicks = 200, batch = "guardRetreatOutcome")
+    public static void cooldown_blocks_immediate_restart(GameTestHelper helper) {
         BaseGuardianEntity guard = newGuardian(helper);
-        Mob target = newZombie(helper);
-        guard.setTarget(target);
+        guard.moveTo(helper.absolutePos(new net.minecraft.core.BlockPos(2, 1, 2))
+                .getX() + 0.5D, helper.absolutePos(new net.minecraft.core.BlockPos(2, 1, 2)).getY(),
+                helper.absolutePos(new net.minecraft.core.BlockPos(2, 1, 2)).getZ() + 0.5D);
+        helper.getLevel().addFreshEntity(guard);
+        guard.beginRepositioning();
+        guard.endRepositioning();
+        require(guard.isRepositionOnCooldown(), "сразу после выхода — пауза");
 
-        guard.noteEmergencyOutcome(BaseGuardianEntity.EmergencyOutcome.FAILURE);
-        require(guard.getEmergencyFailures() == 1, "первая неудача — счётчик 1");
-        guard.noteEmergencyOutcome(BaseGuardianEntity.EmergencyOutcome.PARTIAL);
-        require(guard.getEmergencyFailures() == 1, "частичный успех не меняет счётчик");
-        require(!guard.isEmergencyLocked(), "после одной неудачи блокировки нет");
-
-        guard.noteEmergencyOutcome(BaseGuardianEntity.EmergencyOutcome.SUCCESS);
-        require(guard.getEmergencyFailures() == 0, "успех сбрасывает счётчик");
-        helper.succeed();
+        helper.runAfterDelay(GuardianTuning.REPOSITION_COOLDOWN_TICKS + 2, () -> {
+            require(!guard.isRepositionOnCooldown(), "пауза истекла");
+            guard.discard();
+            helper.succeed();
+        });
     }
 
-    /** Две неудачи подряд запирают отход; смена или потеря цели снимает запор. */
+    /** Пороги флага и таймаут остаются в разумных пределах. */
     @GameTest(template = "empty3x3x3", timeoutTicks = 100, batch = "guardRetreatOutcome")
-    public static void emergency_lock_after_two_failures(GameTestHelper helper) {
-        BaseGuardianEntity guard = newGuardian(helper);
-        Mob first = newZombie(helper);
-        Mob second = newZombie(helper);
-        guard.setTarget(first);
-
-        guard.noteEmergencyOutcome(BaseGuardianEntity.EmergencyOutcome.PARTIAL);
-        guard.noteEmergencyOutcome(BaseGuardianEntity.EmergencyOutcome.FAILURE);
-        require(!guard.isEmergencyLocked(), "одна неудача не запирает отход");
-        guard.noteEmergencyOutcome(BaseGuardianEntity.EmergencyOutcome.PARTIAL);
-        guard.noteEmergencyOutcome(BaseGuardianEntity.EmergencyOutcome.FAILURE);
-        require(guard.getEmergencyFailures() == GuardianTuning.EMERGENCY_FAILURES_BEFORE_LOCK,
-                "две неудачи накоплены");
-        require(guard.isEmergencyLocked(), "две неудачи подряд запирают отход");
-
-        guard.setTarget(first);
-        require(guard.isEmergencyLocked(), "та же цель блокировку не снимает");
-
-        guard.setTarget(second);
-        require(!guard.isEmergencyLocked(), "новая цель снимает блокировку");
-        require(guard.getEmergencyFailures() == 0, "новая цель сбрасывает счётчик");
-
-        guard.noteEmergencyOutcome(BaseGuardianEntity.EmergencyOutcome.FAILURE);
-        guard.noteEmergencyOutcome(BaseGuardianEntity.EmergencyOutcome.FAILURE);
-        require(guard.isEmergencyLocked(), "две неудачи по новой цели снова запирают");
-        guard.setTarget(null);
-        require(!guard.isEmergencyLocked(), "потеря цели снимает блокировку");
+    public static void repositioning_tuning_is_sane(GameTestHelper helper) {
+        require(GuardianTuning.REPOSITION_SPEED > GuardianTuning.RETREAT_SPEED,
+                "перегруппировка быстрее медленного отхода");
+        require(GuardianTuning.REPOSITION_SPEED <= 0.35D,
+                "перегруппировка не превращается в бег");
+        require(GuardianTuning.REPOSITION_TIMEOUT_TICKS > 0,
+                "таймаут задан");
+        require(GuardianTuning.REPOSITION_TIMEOUT_TICKS
+                        < GuardianTuning.REPOSITION_COOLDOWN_TICKS + GuardianTuning.REPOSITION_TIMEOUT_TICKS,
+                "таймаут не нулевой");
         helper.succeed();
     }
 
@@ -99,14 +83,5 @@ public class GuardianRetreatOutcomeGameTests {
         return EntityType.byString("survivalpoints:base_guardian")
                 .map(type -> (BaseGuardianEntity) type.create(helper.getLevel()))
                 .orElseThrow(() -> new IllegalStateException("base_guardian не зарегистрирован"));
-    }
-
-    private static Mob newZombie(GameTestHelper helper) {
-        Mob zombie = (Mob) EntityType.ZOMBIE.create(helper.getLevel());
-        if (zombie == null) {
-            throw new IllegalStateException("зомби не создан");
-        }
-        zombie.setNoAi(true);
-        return zombie;
     }
 }

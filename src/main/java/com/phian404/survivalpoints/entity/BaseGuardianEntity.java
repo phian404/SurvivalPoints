@@ -474,28 +474,16 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
      */
     private boolean retreating = false;
 
-    /** Режим тактического отхода: подготовительный, аварийный или нет. */
-    public enum RetreatMode { NONE, PREP, EMERGENCY }
-
     /**
-     * Итог аварийной попытки по дистанции до той же цели.
-     *
-     * <p>Успех — дошли до безопасной дистанции; частичный — заметно увеличили
-     * дистанцию, но не дотянули; неудача — дистанция почти не выросла.
+     * Идёт перегруппировка: страж сначала возвращает дистанцию бегом, без
+     * прицела и новых перезарядок. Отдельно от {@link #retreating} — тот
+     * остаётся старым медленным отходом в стойке оружия.
      */
-    public enum EmergencyOutcome { SUCCESS, PARTIAL, FAILURE }
-
-    private RetreatMode retreatMode = RetreatMode.NONE;
-    /** Тик, на котором начался текущий отход. */
-    private int retreatStartedTick = 0;
-    /** До этого тика новая подготовительная попытка не начинается. */
-    private int retreatCooldownUntilTick = 0;
-    /** До этого тика аварийный отход не повторяется. */
-    private int emergencyReadyTick = 0;
-    /** Сколько аварийных отходов по текущей цели подряд не дали дистанции. */
-    private int emergencyFailures = 0;
-    /** Аварийный отход заперт до смены или потери текущей цели. */
-    private boolean emergencyLocked = false;
+    private boolean repositioning = false;
+    /** Тик, на котором началась перегруппировка. */
+    private int repositionStartedTick = 0;
+    /** До этого тика новая перегруппировка не начинается. */
+    private int repositionCooldownUntilTick = 0;
 
     private int swingSoundCooldown = 0;
     private int breadCooldown = 0;
@@ -1530,10 +1518,10 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         boolean combat = this.isCombatGoalActive();
         boolean melee = this.isMeleeActive();
         boolean reloadActive = gun && NpcGuns.isReloading(this);
-        // Пока идёт тактический отход, новых прицелов и перезарядок не начинаем:
+        // Пока идёт перегруппировка, новых прицелов и перезарядок не начинаем:
         // сначала дистанция, потом бой. Уже начатая перезарядка не отменяется —
         // её просто не разрешено запускать заново в этих тиках.
-        boolean retreating = this.isTacticalRetreat();
+        boolean retreating = this.isRepositioning();
         boolean needsReload = false;
         boolean needsReloadChecked = false;
         String lowerReason = !gun && !crossbow ? "not_ranged_weapon"
@@ -1748,9 +1736,9 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         if (!this.isWeaponRaised() || this.gunShotDelay > 0) {
             return;
         }
-        // В тактическом отходе не стреляем: сначала дистанция. Поза для этого
+        // В перегруппировке не стреляем: сначала дистанция. Поза для этого
         // не опускается — оружие остаётся у плеча, но прицела и выстрела нет.
-        if (this.isTacticalRetreat() || !NpcGuns.isAiming(this)) {
+        if (this.isRepositioning() || !NpcGuns.isAiming(this)) {
             return;
         }
         // Сначала прицел, потом выстрел: TACZ доводит оружие к глазу не мгновенно.
@@ -2158,7 +2146,7 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
     }
 
     /**
-     * Шаг без поправки на стойку — для тактического отхода.
+     * Шаг без поправки на стойку — для перегруппировки.
      *
      * <p>Курс тела остаётся на враге: страж пятится лицом к нему. Скорость
      * не режется множителем прицела, иначе от быстрого врага не отойти.
@@ -2329,9 +2317,9 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         // время успевает подойти ещё на блок). На ходу скорость меняется плавно.
         // В стойке прицела/перезарядки цель скорости ниже, поэтому разгон и
         // торможение остаются такими же плавными, а не превращаются в рывок.
-        // Тактический отход идёт на собственной скорости: иначе от быстрого
-        // врага не уйти (скорость ниже врага).
-        double targetSpeed = this.isTacticalRetreat() ? speed : this.combatMoveSpeed(speed);
+        // Перегруппировка идёт на собственной скорости: иначе от быстрого
+        // врага не уйти (скорость ниже врага). Обычный шаг режется стойкой.
+        double targetSpeed = this.isRepositioning() ? speed : this.combatMoveSpeed(speed);
         double accel = this.moveSpeed <= 1.0E-4D ? targetSpeed : GuardianTuning.MOVE_ACCELERATION;
         double speedDiff = targetSpeed - this.moveSpeed;
         if (speedDiff > accel) {
@@ -3255,30 +3243,16 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         this.retreating = retreating;
     }
 
-    /** Идёт ли подготовительный отход: дистанция важнее прицела и перезарядки. */
-    public boolean isPrepRetreat() {
-        return this.retreatMode == RetreatMode.PREP;
+    /** Идёт ли перегруппировка перед прицелом. */
+    public boolean isRepositioning() {
+        return this.repositioning;
     }
 
-    /** Идёт ли аварийный отход — враг вплотную. */
-    public boolean isEmergencyRetreat() {
-        return this.retreatMode == RetreatMode.EMERGENCY;
+    public int getRepositionStartedTick() {
+        return this.repositionStartedTick;
     }
 
-    /** Идёт ли отход в любом режиме. */
-    public boolean isTacticalRetreat() {
-        return this.retreatMode != RetreatMode.NONE;
-    }
-
-    public RetreatMode getRetreatMode() {
-        return this.retreatMode;
-    }
-
-    public int getRetreatStartedTick() {
-        return this.retreatStartedTick;
-    }
-
-    /** Текущий тик жизни сущности — по нему считаются таймеры отхода. */
+    /** Текущий тик жизни сущности — по нему считаются таймеры перегруппировки. */
     public int getAgeTicks() {
         return this.tickCount;
     }
@@ -3288,98 +3262,30 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         return this.gunAimTicks;
     }
 
-    /** Начать отход. Готовность и паузы проверяет гол. */
-    public void beginRetreat(RetreatMode mode) {
-        this.retreatMode = mode;
-        this.retreatStartedTick = this.tickCount;
-        this.retreating = true;
+    /** Начать перегруппировку. Условия входа проверяет гол. */
+    public void beginRepositioning() {
+        this.repositioning = true;
+        this.repositionStartedTick = this.tickCount;
+        this.repositionCooldownUntilTick = 0;
     }
 
-    /** Закончить отход и выдержать паузу перед новой попыткой. */
-    public void endRetreat() {
-        if (this.retreatMode == RetreatMode.NONE) {
-            return;
-        }
-        if (this.retreatMode == RetreatMode.EMERGENCY) {
-            this.emergencyReadyTick = this.tickCount + GuardianTuning.RETREAT_EMERGENCY_COOLDOWN_TICKS;
-        }
-        this.retreatMode = RetreatMode.NONE;
-        this.retreating = false;
-        this.retreatCooldownUntilTick = this.tickCount + GuardianTuning.RETREAT_COOLDOWN_TICKS;
+    /** Закончить перегруппировку и выдержать паузу перед новой попыткой. */
+    public void endRepositioning() {
+        this.repositioning = false;
+        this.repositionCooldownUntilTick = this.tickCount + GuardianTuning.REPOSITION_COOLDOWN_TICKS;
     }
 
-    /**
-     * Отход исчерпал себя (таймбокс или предел от рубежа): стоим и работаем
-     * по цели. Новая попытка — не раньше паузы, а не сразу из-за того же врага.
-     */
-    public void lastStand() {
-        this.retreatMode = RetreatMode.NONE;
-        this.retreating = false;
-        this.retreatCooldownUntilTick = this.tickCount + GuardianTuning.RETREAT_LAST_STAND_TICKS;
-    }
-
-    /** Подготовительный отход на паузе: только что пятились или не вышло. */
-    public boolean isRetreatOnCooldown() {
-        return this.tickCount < this.retreatCooldownUntilTick;
-    }
-
-    /** Можно ли снова включить аварийный отход (у него своя, короткая пауза). */
-    public boolean isEmergencyReady() {
-        return this.tickCount >= this.emergencyReadyTick;
-    }
-
-    /**
-     * Аварийный отход заперт: две попытки по этой цели подряд не дали
-     * дистанции. Снимается только сменой или потерей цели.
-     */
-    public boolean isEmergencyLocked() {
-        return this.emergencyLocked;
-    }
-
-    /**
-     * Учесть исход аварийного отхода.
-     *
-     * <p>Полный успех сбрасывает счётчик подряд идущих неудач; частичный успех
-     * его не трогает; вторая неудача подряд запирает аварийный отход до смены
-     * цели. Таймер последнего рубежа эту блокировку не снимает.
-     */
-    public void noteEmergencyOutcome(EmergencyOutcome outcome) {
-        if (outcome == EmergencyOutcome.SUCCESS) {
-            this.emergencyFailures = 0;
-            return;
-        }
-        if (outcome == EmergencyOutcome.PARTIAL) {
-            return;
-        }
-        if (this.emergencyFailures < GuardianTuning.EMERGENCY_FAILURES_BEFORE_LOCK) {
-            this.emergencyFailures++;
-        }
-        if (this.emergencyFailures >= GuardianTuning.EMERGENCY_FAILURES_BEFORE_LOCK) {
-            this.emergencyLocked = true;
-        }
-    }
-
-    /** Сколько аварийных отходов по текущей цели подряд не дали дистанции. */
-    public int getEmergencyFailures() {
-        return this.emergencyFailures;
-    }
-
-    @Override
-    public void setTarget(@Nullable LivingEntity target) {
-        if (target != this.getTarget()) {
-            // Новая цель или потеря цели — старый счёт неудач к ней не относится.
-            this.emergencyFailures = 0;
-            this.emergencyLocked = false;
-        }
-        super.setTarget(target);
+    /** Перегруппировка на паузе: только что бежали назад или не вышло. */
+    public boolean isRepositionOnCooldown() {
+        return this.tickCount < this.repositionCooldownUntilTick;
     }
 
     /**
      * Подготовка прицела ещё не закончена.
      *
-     * <p>Пока {@code gunAimTicks} не дошёл до порога, отход не начинается:
-     * страж даёт себе довести ствол и выстрелить, а отходит уже после
-     * выстрела (тогда счётчик стоит на пороге, и подготовка не в процессе).
+     * <p>Пока {@code gunAimTicks} не дошёл до порога, перегруппировка не
+     * начинается: страж даёт себе довести ствол и выстрелить, а отходит уже
+     * после выстрела (тогда счётчик стоит на пороге, и подготовка не в процессе).
      */
     public boolean isAimInProgress() {
         return !this.isMeleeActive()
