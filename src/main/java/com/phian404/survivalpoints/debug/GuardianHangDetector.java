@@ -1,5 +1,8 @@
-package com.phian404.survivalpoints.init;
+package com.phian404.survivalpoints.debug;
 
+import com.phian404.survivalpoints.config.GuardianTuning;
+import com.phian404.survivalpoints.debug.GuardianHangDetector;
+import com.phian404.survivalpoints.debug.GuardianTrace;
 import com.phian404.survivalpoints.entity.BaseGuardianEntity;
 import net.minecraft.tags.FluidTags;
 

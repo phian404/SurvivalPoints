@@ -2,7 +2,9 @@ package com.phian404.survivalpoints.client;
 
 import com.phian404.survivalpoints.ModModelLayers;
 import com.phian404.survivalpoints.entity.BaseSurvivorEntity;
+import com.phian404.survivalpoints.entity.ai.NpcGuns;
 import com.phian404.survivalpoints.entity.role.SurvivorGender;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.PlayerModel;
 import net.minecraft.client.model.geom.ModelPart;
@@ -13,6 +15,7 @@ import net.minecraft.client.model.geom.builders.LayerDefinition;
 import net.minecraft.client.model.geom.builders.MeshDefinition;
 import net.minecraft.client.model.geom.builders.PartDefinition;
 import net.minecraft.core.Direction;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.ArmorItem;
 import net.minecraftforge.client.event.EntityRenderersEvent;
@@ -127,9 +130,9 @@ public class SurvivorBodyModel<T extends BaseSurvivorEntity> extends HumanoidMod
      * UV считается по индексу, поэтому порядок сегментов по X должен
      * возрастать: {@code offsetXL < offsetXR}.
      *
-     * <p><b>Внутренние грани.</b> На стыках сегментов боковые грани
-     * отключаются ({@code visibleFaces} без WEST/EAST у средних), иначе на
-     * копланарных плоскостях появляется z-fighting. Внешние торцы закрыты.
+     * <p><b>Боковые грани.</b> У каждого сегмента включены WEST и EAST,
+     * чтобы боковой контур выступа был закрыт при боковом и косом ракурсе.
+     * Соседние сегменты стыкуются по общей плоскости.
      *
      * <p>Параметры берутся из {@link SurvivorChestTuning} — константы, поэтому
      * меш строится один раз при регистрации рендерера.
@@ -144,13 +147,8 @@ public class SurvivorBodyModel<T extends BaseSurvivorEntity> extends HumanoidMod
         float half = width / 2.0F;
 
         // Четыре позиции по X: два сегмента левой детали, два — правой.
-        // Внутренние торцы (стык x=0) не рисуются: они совпадают по плоскости.
-        //
-        // Внешние сегменты (i==0, i==3) уже ширины width-0.1 и сдвинуты внутрь
-        // на 0.05: их боковины уходят с x=±3 на x=±2.9 и гарантированно не
-        // касаются торса (x=±4). Стыки seg0/seg1 и seg2/seg3 остаются встык
-        // без перекрытия и щели: seg0.EAST=-2.0 == seg1.WEST=-2.0, seg2.EAST=2.0
-        // == seg3.WEST=2.0.
+        // Крайние сегменты немного расширены наружу, чтобы боковой контур
+        // выступал за плоскости торса. Соседние сегменты остаются встык.
         float[] offsets = {
                 SurvivorChestTuning.offsetXLeft() - half + 0.05F,
                 SurvivorChestTuning.offsetXLeft() + half,
@@ -159,13 +157,13 @@ public class SurvivorBodyModel<T extends BaseSurvivorEntity> extends HumanoidMod
         };
         for (int i = 0; i < offsets.length; i++) {
             float tilt = i < 2 ? SurvivorChestTuning.tiltLeft() : SurvivorChestTuning.tiltRight();
-            // Внешние сегменты уже на 0.1: боковины уходят внутрь от торса.
+            // Внешние сегменты уже на 0.1: выступ остаётся немного уже торса.
             float segWidth = (i == 0 || i == 3) ? width - 0.1F : width;
-            // Боковины открыты только на внешних торцах детали: i==0 — левый
-            // край полосы, i==3 — правый. Внутренние стыки (i==1, i==2) закрыты:
-            // их грани обращены внутрь детали и не видны снаружи.
+            // У каждого сегмента включены обе боковые плоскости. Это закрывает
+            // боковой профиль выступа при взгляде сбоку и под углом. На стыках
+            // соседних сегментов плоскости совпадают; лишний объём не добавляется.
             addSegment(body, SEGMENTS[i], i, segWidth, height, depth,
-                    offsets[i], tilt, i == 0, i == offsets.length - 1);
+                    offsets[i], tilt);
         }
         // Нижние грани отдельными кубами: свой texOffs, не связанный с NORTH.
         // Кап покрывает всю деталь (два сегмента) и сдвинут вместе с ней внутрь.
@@ -190,25 +188,16 @@ public class SurvivorBodyModel<T extends BaseSurvivorEntity> extends HumanoidMod
      * @param index     позиция сегмента слева направо; задаёт сдвиг UV, чтобы
      *                  {@code NORTH} четырёх кубов образовали непрерывную
      *                  полосу передней грани торса
-     * @param openWest  рисовать западную грань; {@code false} — сегмент стыкуется
-     *                  с соседом слева, грань отключена
-     * @param openEast  то же для восточной грани
      */
     private static void addSegment(PartDefinition body, String name, int index,
                                    float width, float height, float depth,
-                                   float offsetX, float tilt,
-                                   boolean openWest, boolean openEast) {
+                                   float offsetX, float tilt) {
         // NORTH — передняя грань. Нижняя грань здесь НЕ рисуется: её слот UP
         // (u+d+w .. u+d+2w) не помещается в переднюю грань торса рядом со
         // NORTH (см. addUnderside). DOWN визуально верхний и попадает в строку
         // воротника, SOUTH прижат к торсу.
-        EnumSet<Direction> faces = EnumSet.of(Direction.NORTH);
-        if (openWest) {
-            faces.add(Direction.WEST);
-        }
-        if (openEast) {
-            faces.add(Direction.EAST);
-        }
+        EnumSet<Direction> faces = EnumSet.of(
+                Direction.NORTH, Direction.WEST, Direction.EAST);
 
         // UV считается по целым пикселям: дробный depth давал субпиксельный
         // старт NORTH, из-за чего рисунок торса интерполировался и уезжал.
@@ -306,5 +295,48 @@ public class SurvivorBodyModel<T extends BaseSurvivorEntity> extends HumanoidMod
             underside.visible = showChest;
         }
         super.setupAnim(entity, limbSwing, limbSwingAmount, ageInTicks, netHeadYaw, headPitch);
+        // Владелец рук задаётся оружием, а не backend'ом: с оружием TaCZ руки
+        // ставит его HumanoidModelMixin каждый кадр, и процедурный прицел поверх
+        // ломает его собственную анимацию показа — «поднял, опустил, выстрелил».
+        if (!deferWeaponAimToSubclass(entity) && !NpcGuns.isGun(entity.getMainHandItem())) {
+            applyWeaponAim(entity, netHeadYaw, headPitch);
+        }
+    }
+
+    /** Allows entity-specific model layers to apply the weapon pose after their overlays. */
+    protected boolean deferWeaponAimToSubclass(T entity) {
+        return false;
+    }
+
+    /**
+     * Поза «оружие в плечо» — как у игрока с огнестрелом в третьем лице.
+     *
+     * <p>Углы повторяют третье лицо TACZ: обе руки подняты к плечу и идут за
+     * головой, поэтому оружие смотрит туда же, куда голова. Прогресс сглажен
+     * на клиенте, так что страж поднимает оружие примерно за восемь тиков.
+     *
+     * <p>Вызывается после {@code super}, а не вместо: позы ходьбы, удара и
+     * еды остаются ванильными, мы только примешиваем прицеливание. Модель
+     * стража применяет поверх свои позы заряда и еды — они и выигрывают.
+     */
+    protected final void applyWeaponAim(T entity, float netHeadYaw, float headPitch) {
+        float progress = entity.getWeaponRaiseProgress(Minecraft.getInstance().getFrameTime());
+        if (progress <= 0.001F) {
+            return;
+        }
+        float pitch = headPitch * Mth.DEG_TO_RAD;
+        // netHeadYaw — угол головы относительно корпуса, и он приходит без
+        // нормализации: когда голова и корпус оказываются по разные стороны
+        // стыка ±180, разница доходит до ±360. Для головы это безвредно
+        // (полный оборот равен нулю), но lerp к такому углу ведёт руку по
+        // всему кругу. wrapDegrees оставляет обычные кадры без изменений и
+        // сводит стык к эквивалентному углу в (-180, 180].
+        float yaw = Mth.wrapDegrees(netHeadYaw) * Mth.DEG_TO_RAD;
+        this.rightArm.xRot = Mth.lerp(progress, this.rightArm.xRot, -1.4F + pitch);
+        this.rightArm.yRot = Mth.lerp(progress, this.rightArm.yRot, -0.3F + yaw);
+        this.rightArm.zRot = Mth.lerp(progress, this.rightArm.zRot, 0.0F);
+        this.leftArm.xRot = Mth.lerp(progress, this.leftArm.xRot, -1.4F + pitch);
+        this.leftArm.yRot = Mth.lerp(progress, this.leftArm.yRot, 0.8F + yaw);
+        this.leftArm.zRot = Mth.lerp(progress, this.leftArm.zRot, 0.0F);
     }
 }

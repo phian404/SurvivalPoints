@@ -5,8 +5,8 @@ import com.phian404.survivalpoints.camp.CampPost;
 import com.phian404.survivalpoints.camp.CampRecord;
 import com.phian404.survivalpoints.camp.CampSchedule;
 import com.phian404.survivalpoints.entity.BaseGuardianEntity;
-import com.phian404.survivalpoints.init.GuardianFeatureFlags;
-import com.phian404.survivalpoints.init.GuardianTuning;
+import com.phian404.survivalpoints.config.GuardianFeatureFlags;
+import com.phian404.survivalpoints.config.GuardianTuning;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.ai.goal.Goal;
@@ -75,6 +75,8 @@ public class GuardPostGoal extends Goal {
     private Vec3 postVec = Vec3.ZERO;
     private float outwardYaw;
     private boolean arrived;
+    /** {@code arrived} получен стоя в клетке поста, а не запасным «рядом». */
+    private boolean inCellOnArrival;
     private boolean abandoned;
     private int repathTicks;
     private int nudgeTicks;
@@ -120,6 +122,7 @@ public class GuardPostGoal extends Goal {
     @Override
     public void start() {
         this.arrived = false;
+        this.inCellOnArrival = false;
         this.abandoned = false;
         this.repathTicks = 0;
         this.nudgeTicks = 0;
@@ -143,14 +146,27 @@ public class GuardPostGoal extends Goal {
     @Override
     public void tick() {
         if (this.arrived) {
-            this.standOnPost();
-            return;
+            // В клетку страж встал сам — если его оттуда сдвинули (толкнули,
+            // бой, предмет под ногами), служба «рядом с постом» не считается:
+            // возвращаемся и встаём снова. Иначе он так и стоит в соседней
+            // клетке, а гол считает его на посту.
+            if (!this.inCellOnArrival || this.guardian.blockPosition().equals(this.post.getPos())) {
+                this.standOnPost();
+                return;
+            }
+            this.arrived = false;
+            this.inCellOnArrival = false;
+            this.nudgeTicks = 0;
+            this.repathTicks = 0;
+            this.bestDistSqr = Double.MAX_VALUE;
+            this.lastProgressTick = this.guardian.tickCount;
         }
         // Прибытие считается по клетке, а не по радиусу: pathfinder доводит до
         // соседней клетки, и страж замирал бы на диагонали от поста. Пока он
         // рядом, но не в клетке, доводим его туда напрямую.
         if (this.guardian.blockPosition().equals(this.post.getPos())) {
             this.arrived = true;
+            this.inCellOnArrival = true;
             this.nudgeTicks = 0;
             this.standOnPost();
             return;
@@ -169,6 +185,7 @@ public class GuardPostGoal extends Goal {
             // с постом — это лучше, чем бесконечно биться в препятствие.
             if (distSqr <= ARRIVE_SQR) {
                 this.arrived = true;
+                this.inCellOnArrival = false;
                 this.nudgeTicks = 0;
                 this.standOnPost();
                 return;
@@ -186,6 +203,7 @@ public class GuardPostGoal extends Goal {
             // у подножия — несёт службу оттуда, иначе пробует позже ещё раз.
             if (distSqr <= STALL_FALLBACK_SQR) {
                 this.arrived = true;
+                this.inCellOnArrival = false;
                 this.standOnPost();
             } else {
                 this.abandoned = true;

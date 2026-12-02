@@ -17,16 +17,25 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlaceSettings;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
 import net.minecraft.util.Mth;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.ai.goal.WrappedGoal;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
+
+import java.util.ArrayList;
+import java.util.List;
 
 import javax.annotation.Nullable;
 
@@ -83,7 +92,8 @@ public class GuardPostGameTests {
         float[] seen = {Float.NaN, Float.NaN};
         int[] samples = {0};
         pollUntil(helper, 300, "страж дошёл до поста",
-                () -> pollUntil(helper, 120, "страж осматривается на посту", helper::succeed, () -> {
+                () -> pollUntil(helper, 120, "страж осматривается на посту",
+                        succeedAndDiscard(helper, guard), () -> {
                     requireInCell(guard, postPos, "на посту");
                     GuardPostGoal goal = postGoal(guard);
                     if (goal == null || !goal.isAtPost()) {
@@ -141,7 +151,7 @@ public class GuardPostGameTests {
                 throw new IllegalStateException("рывок: " + maxStep[0] + " блока за тик, "
                         + describe(postGoal(guard), guard));
             }
-            helper.succeed();
+            succeedAndDiscard(helper, guard).run();
         }, () -> {
             double step = Math.hypot(guard.getX() - last[0], guard.getZ() - last[1]);
             if (step > maxStep[0]) {
@@ -186,7 +196,8 @@ public class GuardPostGameTests {
             zombie.moveTo(zombiePos.getX() + 0.5D, zombiePos.getY(), zombiePos.getZ() + 0.5D);
             level.addFreshEntity(zombie);
 
-            pollUntil(helper, 200, "страж сошёл с поста на врага", helper::succeed, () -> {
+            pollUntil(helper, 200, "страж сошёл с поста на врага",
+                    succeedAndDiscard(helper, zombie), () -> {
                 if (guard.getTarget() != zombie) {
                     throw new IllegalStateException("страж не взял цель: "
                             + describe(postGoal(guard), guard));
@@ -198,6 +209,62 @@ public class GuardPostGameTests {
                 }
             });
         }, () -> requireInCell(guard, postPos, "на посту"));
+    }
+
+    /**
+     * Страж поднимает оружие к плечу, пока цель в окне стрельбы, и опускает,
+     * когда цель исчезает.
+     *
+     * <p>Флаг чисто визуальный: он не меняет ни выбор цели, ни стрельбу.
+     * Проверяем оба перехода, потому что залипший поднятым флаг означал бы
+     * вечную позу прицела у опустившего оружие стража.
+     */
+    @GameTest(template = "empty3x3x3", timeoutTicks = 700)
+    public static void guard_raises_weapon_at_target(GameTestHelper helper) {
+        platform(helper);
+        ServerLevel level = helper.getLevel();
+
+        BlockPos center = helper.absolutePos(new BlockPos(2, 1, 2));
+        BlockPos postPos = helper.absolutePos(new BlockPos(4, 1, 2));
+        BaseGuardianEntity guard = spawnGuardian(helper, new BlockPos(0, 1, 2));
+
+        CampRecord camp = new CampRecord("gametest_guard_aim", center, 8, null);
+        CampPost post = new CampPost(CampPost.Type.WALL, postPos, 45.0F);
+        camp.addPost(post);
+        camp.assignGuardian(guard.getIdentityId(), post);
+        CampSavedData.get(level).addCamp(camp);
+        guard.setCampId(camp.getId());
+        guard.setCampPostId(post.getId());
+
+        Mob zombie = (Mob) EntityType.ZOMBIE.create(level);
+        if (zombie == null) {
+            throw new IllegalStateException("зомби не создан");
+        }
+        BlockPos zombiePos = helper.absolutePos(new BlockPos(4, 1, 4));
+        zombie.moveTo(zombiePos.getX() + 0.5D, zombiePos.getY(), zombiePos.getZ() + 0.5D);
+        level.addFreshEntity(zombie);
+
+        pollUntil(helper, 200, "оружие поднято на цель", () -> {
+            zombie.discard();
+            pollUntil(helper, 100, "оружие опущено после потери цели",
+                    succeedAndDiscard(helper, guard), () -> {
+                // Соседние сценарии идут параллельно в том же мире: если страж уже
+                // взял чужого монстра, поднятое оружие законно и не о флаге.
+                if (guard.isWeaponRaised() && guard.getTarget() == null) {
+                    throw new IllegalStateException("оружие осталось поднятым: "
+                            + describe(postGoal(guard), guard));
+                }
+            });
+        }, () -> {
+            if (guard.getTarget() != zombie && !zombie.isRemoved()) {
+                throw new IllegalStateException("страж не взял цель: "
+                        + describe(postGoal(guard), guard));
+            }
+            if (!guard.isWeaponRaised()) {
+                throw new IllegalStateException("оружие не поднято при цели в окне: "
+                        + describe(postGoal(guard), guard));
+            }
+        });
     }
 
     /** Страж стоит ровно в клетке поста. */
@@ -235,7 +302,8 @@ public class GuardPostGameTests {
         guard.setCampId(camp.getId());
         guard.setCampPostId(post.getId());
 
-        pollUntil(helper, 300, "страж поднялся на ступень к посту", helper::succeed,
+        pollUntil(helper, 300, "страж поднялся на ступень к посту",
+                succeedAndDiscard(helper, guard),
                 () -> requireInCell(guard, postPos, "на ступени"));
     }
 
@@ -278,7 +346,8 @@ public class GuardPostGameTests {
                         + " тиков, предел " + MAX_TOWER_TICKS + ": пауза");
             }
             // На посту страж стоит, а не гуляет вокруг: держим ещё сотню тиков.
-            pollUntil(helper, 100, "страж не покидает пост на вышке", helper::succeed,
+            pollUntil(helper, 100, "страж не покидает пост на вышке",
+                    succeedAndDiscard(helper, guard),
                     () -> requireInCell(guard, postPos, "на вышке"));
         }, () -> requireInCell(guard, postPos, "на вышке"));
     }
@@ -339,7 +408,8 @@ public class GuardPostGameTests {
                 BlockPos closePos = helper.absolutePos(new BlockPos(1, 1, 2));
                 close.moveTo(closePos.getX() + 0.5D, closePos.getY(), closePos.getZ() + 0.5D);
                 level.addFreshEntity(close);
-                pollUntil(helper, 80, "враг вплотную не включает меч на вышке", helper::succeed, () -> {
+                pollUntil(helper, 80, "враг вплотную не включает меч на вышке",
+                        succeedAndDiscard(helper, close, zombie), () -> {
                     if (isRunning(guard, GuardianMeleeAttackGoal.class)) {
                         throw new IllegalStateException("на вышке страж взялся за меч: "
                                 + describe(postGoal(guard), guard));
@@ -416,7 +486,8 @@ public class GuardPostGameTests {
             pollUntil(helper, 200, "страж взял цель и сошёл с поста", () -> {
                 zombie.discard();
                 guard.setTarget(null);
-                pollUntil(helper, 400, "страж вернулся на пост после боя", helper::succeed,
+                pollUntil(helper, 400, "страж вернулся на пост после боя",
+                        succeedAndDiscard(helper, guard),
                         () -> requireInCell(guard, postPos, "после боя"));
             }, () -> {
                 if (guard.getTarget() != zombie) {
@@ -429,6 +500,142 @@ public class GuardPostGameTests {
                 }
             });
         }, () -> requireInCell(guard, postPos, "на посту"));
+    }
+
+    /**
+     * Цель снята, но враг жив: гол дальнего боя обязан остановиться, а страж —
+     * вернуться на пост.
+     *
+     * <p>Раньше гол хранил собственную ссылку на цель и не сверял её с
+     * {@code getTarget()}. После сброса цели (убежала из виду или ушла
+     * далеко) гол оставался запущенным: каждый тик держал рубеж и обнулял
+     * маршрут. Страж замирал, оружие не поднималось, потому что цель сущности
+     * уже {@code null}, и выстрелов не было ни по старой цели, ни по новой.
+     */
+    @GameTest(template = "empty3x3x3", timeoutTicks = 900)
+    public static void guard_leaves_combat_when_target_dropped(GameTestHelper helper) {
+        platform(helper);
+        ServerLevel level = helper.getLevel();
+
+        BlockPos center = helper.absolutePos(new BlockPos(2, 1, 2));
+        BlockPos postPos = helper.absolutePos(new BlockPos(4, 1, 2));
+        BaseGuardianEntity guard = spawnGuardian(helper, new BlockPos(0, 1, 2));
+
+        CampRecord camp = new CampRecord("gametest_guard_drop", center, 8, null);
+        CampPost post = new CampPost(CampPost.Type.WALL, postPos, 90.0F);
+        camp.addPost(post);
+        camp.assignGuardian(guard.getIdentityId(), post);
+        CampSavedData.get(level).addCamp(camp);
+        guard.setCampId(camp.getId());
+        guard.setCampPostId(post.getId());
+
+        pollUntil(helper, 300, "страж встал на пост", () -> {
+            Mob zombie = (Mob) EntityType.ZOMBIE.create(level);
+            if (zombie == null) {
+                throw new IllegalStateException("зомби не создан");
+            }
+            zombie.setNoAi(true);
+            BlockPos zombiePos = helper.absolutePos(new BlockPos(1, 1, 2));
+            zombie.moveTo(zombiePos.getX() + 0.5D, zombiePos.getY(), zombiePos.getZ() + 0.5D);
+            level.addFreshEntity(zombie);
+
+            pollUntil(helper, 200, "страж взял цель и сошёл с поста", () -> {
+                // Враг жив, но уходит далеко: BaseGuardianEntity сбрасывает
+                // цель, гол не должен остаться со старой ссылкой.
+                zombie.moveTo(zombie.getX() + 40.0D, zombie.getY(), zombie.getZ());
+                guard.setTarget(null);
+                pollUntil(helper, 200, "страж вышел из боя после сброса цели", () ->
+                        pollUntil(helper, 400, "страж вернулся на пост после сброса цели",
+                                succeedAndDiscard(helper, zombie),
+                                () -> requireInCell(guard, postPos, "после сброса цели")),
+                        () -> {
+                            if (guard.isCombatGoalActive()) {
+                                throw new IllegalStateException("страж остался в бою без цели: "
+                                        + describe(postGoal(guard), guard));
+                            }
+                        });
+            }, () -> {
+                if (guard.getTarget() != zombie) {
+                    throw new IllegalStateException("страж не взял цель: "
+                            + describe(postGoal(guard), guard));
+                }
+                if (guard.blockPosition().equals(postPos)) {
+                    throw new IllegalStateException("страж остался на посту при враге: "
+                            + describe(postGoal(guard), guard));
+                }
+            });
+        }, () -> requireInCell(guard, postPos, "на посту"));
+    }
+
+    /**
+     * Страж покидает рубеж, с которого не видно цель.
+     *
+     * <p>Раньше рубеж держался бессрочно: страж вставал в рабочей дистанции,
+     * между ним и врагом вырастало укрытие — и он замирал на месте с опущенным
+     * оружием (стрелять нечем, цели не видно) навсегда. Теперь, простояв слепым
+     * {@code STANDOFF_BLIND_TICKS}, он сдаёт рубеж, выходит из-за укрытия и
+     * снова получает линию огня.
+     */
+    @GameTest(template = "empty3x3x3", timeoutTicks = 900)
+    public static void guard_leaves_blind_standoff_position(GameTestHelper helper) {
+        platform(helper);
+        ServerLevel level = helper.getLevel();
+
+        BlockPos center = helper.absolutePos(new BlockPos(2, 1, 2));
+        BlockPos postPos = helper.absolutePos(new BlockPos(4, 1, 2));
+        BaseGuardianEntity guard = spawnGuardian(helper, new BlockPos(0, 1, 4));
+
+        CampRecord camp = new CampRecord("gametest_guard_blind", center, 8, null);
+        CampPost post = new CampPost(CampPost.Type.WALL, postPos, 45.0F);
+        camp.addPost(post);
+        camp.assignGuardian(guard.getIdentityId(), post);
+        CampSavedData.get(level).addCamp(camp);
+        guard.setCampId(camp.getId());
+        guard.setCampPostId(post.getId());
+
+        Mob zombie = (Mob) EntityType.ZOMBIE.create(level);
+        if (zombie == null) {
+            throw new IllegalStateException("зомби не создан");
+        }
+        zombie.setNoAi(true);
+        // Шлем — чтобы зомби не горел на солнце, пока стоит за укрытием.
+        zombie.setItemSlot(EquipmentSlot.HEAD, new ItemStack(Items.IRON_HELMET));
+        BlockPos zombiePos = helper.absolutePos(new BlockPos(0, 1, 0));
+        zombie.moveTo(zombiePos.getX() + 0.5D, zombiePos.getY(), zombiePos.getZ() + 0.5D);
+        level.addFreshEntity(zombie);
+
+        pollUntil(helper, 400, "страж взял зомби целью", () -> {
+            // Укрытие ставим в клетку на линии «страж — зомби»: на общей сцене
+            // заранее выбранная клетка легко оказывается мимо линии огня.
+            Vec3 from = guard.position();
+            BlockPos cover = BlockPos.containing(
+                    (from.x + zombie.getX()) / 2.0D,
+                    from.y,
+                    (from.z + zombie.getZ()) / 2.0D);
+            for (int y = 0; y <= 2; y++) {
+                level.setBlock(cover.above(y), Blocks.STONE.defaultBlockState(), 3);
+            }
+
+            pollUntil(helper, 300, "страж перестал держать слепой рубеж",
+                    succeedAndDiscard(helper, zombie), () -> {
+                        // Держать слепой рубеж = стоять на месте, всё ещё имея
+                        // цель и не видя её. Цель без обзора сбрасывается через
+                        // NO_LINE_OF_SIGHT_TICKS; если же страж сдвинулся или
+                        // вернул линию огня, удержание уже закончилось.
+                        boolean blindHold = guard.getTarget() == zombie
+                                && !guard.hasLineOfSight(zombie)
+                                && guard.position().distanceToSqr(from) < 1.0D;
+                        if (blindHold) {
+                            throw new IllegalStateException("страж стоит на слепом рубеже: "
+                                    + describe(postGoal(guard), guard));
+                        }
+                    });
+        }, () -> {
+            if (guard.getTarget() != zombie) {
+                throw new IllegalStateException("страж не взял цель: "
+                        + describe(postGoal(guard), guard));
+            }
+        });
     }
 
     /**
@@ -472,7 +679,7 @@ public class GuardPostGameTests {
                 guard.setTarget(null);
                 pollUntil(helper, 400, "страж занял пост ночной фазы", () -> {
                     level.setDayTime(1000L);
-                    helper.succeed();
+                    succeedAndDiscard(helper, guard).run();
                 }, () -> {
                     requireInCell(guard, nightPos, "на ночном посту");
                     GuardPostGoal goal = postGoal(guard);
@@ -510,6 +717,66 @@ public class GuardPostGameTests {
         helper.succeed();
     }
 
+    /**
+     * Правый клик снаряжением по стражу: предмет уходит в его инвентарь.
+     *
+     * <p>Проверяем на арбалете — ванильном аналоге оружия. Оружие TACZ в
+     * GameTest не резолвится: клиентские моды вырезаны из прогона.
+     */
+    @GameTest(template = "empty3x3x3", timeoutTicks = 100)
+    public static void guard_takes_weapon_from_player_hand(GameTestHelper helper) {
+        platform(helper);
+        BaseGuardianEntity guard = spawnGuardian(helper, new BlockPos(2, 1, 2));
+        Player player = helper.makeMockPlayer();
+        player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.CROSSBOW));
+
+        guard.interact(player, InteractionHand.MAIN_HAND);
+
+        if (!guard.hasItem(new ItemStack(Items.CROSSBOW))) {
+            throw new IllegalStateException("арбалет не попал в инвентарь стража");
+        }
+        if (!player.getAbilities().instabuild && !player.getMainHandItem().isEmpty()) {
+            throw new IllegalStateException("арбалет остался в руке игрока: " + player.getMainHandItem());
+        }
+        succeedAndDiscard(helper, guard).run();
+    }
+
+    /**
+     * Страж подбирает патроны с земли, но не любой мусор.
+     *
+     * <p>Подбор вызывает {@code Mob.aiStep}, поэтому предмет должен лежать в
+     * хитбоксе — кладём его прямо под ноги стражу. Рядом оставляем камень:
+     * он не снаряжение и обязан остаться на земле.
+     */
+    @GameTest(template = "empty3x3x3", timeoutTicks = 200)
+    public static void guard_picks_up_ammo_from_ground(GameTestHelper helper) {
+        platform(helper);
+        BaseGuardianEntity guard = spawnGuardian(helper, new BlockPos(2, 1, 2));
+        ServerLevel level = helper.getLevel();
+
+        ItemEntity ammo = new ItemEntity(level, guard.getX() + 0.3D, guard.getY(), guard.getZ() + 0.3D,
+                new ItemStack(Items.ARROW, 5));
+        ammo.setPickUpDelay(0);
+        level.addFreshEntity(ammo);
+
+        ItemEntity junk = new ItemEntity(level, guard.getX() - 0.3D, guard.getY(), guard.getZ() - 0.3D,
+                new ItemStack(Items.COBBLESTONE, 5));
+        junk.setPickUpDelay(0);
+        level.addFreshEntity(junk);
+
+        pollUntil(helper, 60, "страж подобрал стрелы", succeedAndDiscard(helper, guard), () -> {
+            if (ammo.isAlive()) {
+                throw new IllegalStateException("стрелы лежат на земле");
+            }
+            if (!guard.hasItem(new ItemStack(Items.ARROW))) {
+                throw new IllegalStateException("стрел нет в инвентаре стража");
+            }
+            if (guard.hasItem(new ItemStack(Items.COBBLESTONE))) {
+                throw new IllegalStateException("камень попал в инвентарь — это не снаряжение");
+            }
+        });
+    }
+
     @Nullable
     private static GuardPostGoal postGoal(BaseGuardianEntity guard) {
         for (WrappedGoal wrapped : guard.goalSelector.getRunningGoals().toList()) {
@@ -541,10 +808,26 @@ public class GuardPostGameTests {
                 + " onPost=" + (goal != null && goal.isAtPost())
                 + " pos=" + guard.blockPosition()
                 + " body=" + (int) guard.yBodyRot
-                + " target=" + guard.getTarget() + "]";
+                + " target=" + guard.getTarget()
+                + " рядом=" + nearbyMobs(guard) + "]";
+    }
+
+    /** Мобы вокруг стража: чужие сущности в сцене объясняют неверную цель. */
+    private static String nearbyMobs(BaseGuardianEntity guard) {
+        List<String> found = new ArrayList<>();
+        for (Mob mob : guard.level().getEntitiesOfClass(Mob.class,
+                guard.getBoundingBox().inflate(16.0D), mob -> mob != guard)) {
+            found.add(EntityType.getKey(mob.getType()).getPath()
+                    + "@" + mob.blockPosition() + (mob.isRemoved() ? "(removed)" : ""));
+        }
+        return found.isEmpty() ? "пусто" : String.join(", ", found);
     }
 
     private static void platform(GameTestHelper helper) {
+        // Сценарии идут по одному в общей области, но страж и предметы прошлого
+        // сценария её переживают: оставшийся в клетке поста страж физически не
+        // пускает следующего. Чистим площадку до раскладки камня.
+        clearScene(helper);
         // Пост занимается по расписанию: днём — свой, ночью — вышка. Сценарии
         // расписания перематывают сутки в общем мире, поэтому день выставляем сами.
         helper.getLevel().setDayTime(1000L);
@@ -553,6 +836,161 @@ public class GuardPostGameTests {
                 helper.getLevel().setBlock(helper.absolutePos(new BlockPos(x, 0, z)),
                         Blocks.STONE.defaultBlockState(), 3);
             }
+        }
+    }
+
+    /**
+     * Завершить сценарий и убрать созданных им мобов.
+     *
+     * <p>Мобов спавним напрямую в мир, поэтому GameTest их не убирает сам:
+     * оставленный зомби уходит гулять и следующий сценарий ловит его как цель,
+     * стражи сходят с постов, а проверки падают.
+     */
+    private static Runnable succeedAndDiscard(GameTestHelper helper, Entity... leftovers) {
+        return () -> {
+            for (Entity entity : leftovers) {
+                if (entity != null) {
+                    entity.discard();
+                }
+            }
+            helper.succeed();
+        };
+    }
+
+    /**
+     * Младенец-зомби вплотную к стражу не загоняет его в вечный отход.
+     *
+     * <p>Младенец идёт быстрее стража, поэтому «пятиться, пока не оторвусь»
+     * для него невыполнимо: дистанция не растёт, и без правила «нет прироста —
+     * держу рубеж» страж пятился бы бесконечно и не стрелял (так и было в игре).
+     * Проверяем обратное: за отведённое время страж либо стреляет, либо бьёт
+     * мечом — то есть наносит урон, а не просто топчется спиной вперёд.
+     */
+    @GameTest(template = "empty3x3x3", timeoutTicks = 700)
+    public static void baby_zombie_chase_does_not_stall_guard(GameTestHelper helper) {
+        platform(helper);
+        ServerLevel level = helper.getLevel();
+
+        BlockPos center = helper.absolutePos(new BlockPos(2, 1, 2));
+        BlockPos postPos = helper.absolutePos(new BlockPos(4, 1, 2));
+        BaseGuardianEntity guard = spawnGuardian(helper, new BlockPos(0, 1, 2));
+
+        CampRecord camp = new CampRecord("gametest_guard_baby", center, 8, null);
+        CampPost post = new CampPost(CampPost.Type.WALL, postPos, 45.0F);
+        camp.addPost(post);
+        camp.assignGuardian(guard.getIdentityId(), post);
+        CampSavedData.get(level).addCamp(camp);
+        guard.setCampId(camp.getId());
+        guard.setCampPostId(post.getId());
+
+        pollUntil(helper, 300, "страж встал на пост", () -> {
+            Mob baby = (Mob) EntityType.ZOMBIE.create(level);
+            if (baby == null) {
+                throw new IllegalStateException("младенец-зомби не создан");
+            }
+            baby.setBaby(true);
+            // Вплотную: меньше блока от стража, отход начинается сразу.
+            BlockPos babyPos = postPos.offset(1, 0, 0);
+            baby.moveTo(babyPos.getX() + 0.5D, babyPos.getY(), babyPos.getZ() + 0.5D);
+            level.addFreshEntity(baby);
+
+            pollUntil(helper, 100, "младенец взял стража целью", () -> {
+                pollUntil(helper, 200, "страж не пятится бесконечно: он стреляет или бьёт",
+                        succeedAndDiscard(helper, guard, baby), () -> {
+                    boolean damaged = baby.isRemoved()
+                            || baby.getHealth() < baby.getMaxHealth()
+                            || guard.getShotsFired() > 0;
+                    if (!damaged) {
+                        throw new IllegalStateException("страж пятится и не наносит урона: "
+                                + describe(postGoal(guard), guard));
+                    }
+                });
+            }, () -> {
+                if (guard.getTarget() != baby && !baby.isRemoved()) {
+                    throw new IllegalStateException("страж не взял младенца целью: "
+                            + describe(postGoal(guard), guard));
+                }
+            });
+        }, () -> requireInCell(guard, postPos, "на посту"));
+    }
+
+    /**
+     * Страж, упёршийся в стену, всё равно ведёт огонь.
+     *
+     * <p>Отходить некуда: за спиной камень, младенец-зомби вплотную. Раньше
+     * ветка «отойди перед прицелом» не спрашивала, признан ли отход безнадёжным,
+     * и страж каждые 40 тиков заново пытался пятиться, весь бой простояв с
+     * опущенным оружием, пока его били. Проверяем: урон по врагу всё равно идёт.
+     */
+    @GameTest(template = "empty3x3x3", timeoutTicks = 700)
+    public static void guard_pinned_against_wall_still_deals_damage(GameTestHelper helper) {
+        platform(helper);
+        ServerLevel level = helper.getLevel();
+
+        BlockPos guardPos = helper.absolutePos(new BlockPos(2, 1, 2));
+        BlockPos center = guardPos;
+        BaseGuardianEntity guard = spawnGuardian(helper, new BlockPos(2, 1, 2));
+
+        CampRecord camp = new CampRecord("gametest_guard_wall", center, 8, null);
+        CampPost post = new CampPost(CampPost.Type.WALL, guardPos, 180.0F);
+        camp.addPost(post);
+        camp.assignGuardian(guard.getIdentityId(), post);
+        CampSavedData.get(level).addCamp(camp);
+        guard.setCampId(camp.getId());
+        guard.setCampPostId(post.getId());
+
+        // Стена за спиной: пятящийся страж упирается в камень и не двигается.
+        for (int x = 1; x <= 3; x++) {
+            level.setBlock(helper.absolutePos(new BlockPos(x, 1, 1)),
+                    Blocks.STONE.defaultBlockState(), 3);
+            level.setBlock(helper.absolutePos(new BlockPos(x, 2, 1)),
+                    Blocks.STONE.defaultBlockState(), 3);
+        }
+
+        Mob baby = (Mob) EntityType.ZOMBIE.create(level);
+        if (baby == null) {
+            throw new IllegalStateException("младенец-зомби не создан");
+        }
+        baby.setBaby(true);
+        BlockPos babyPos = helper.absolutePos(new BlockPos(2, 1, 3));
+        baby.moveTo(babyPos.getX() + 0.5D, babyPos.getY(), babyPos.getZ() + 0.5D);
+        level.addFreshEntity(baby);
+
+        pollUntil(helper, 100, "младенец взял стража целью", () -> {
+            pollUntil(helper, 250, "страж у стены стреляет или бьёт, а не терпит",
+                    succeedAndDiscard(helper, guard, baby), () -> {
+                boolean damaged = baby.isRemoved()
+                        || baby.getHealth() < baby.getMaxHealth()
+                        || guard.getShotsFired() > 0;
+                if (!damaged) {
+                    throw new IllegalStateException("страж у стены не наносит урона: "
+                            + describe(postGoal(guard), guard));
+                }
+            });
+        }, () -> {
+            if (guard.getTarget() != baby && !baby.isRemoved()) {
+                throw new IllegalStateException("страж не взял младенца целью: "
+                        + describe(postGoal(guard), guard));
+            }
+        });
+    }
+
+    /**
+     * Убирает с площадки мобов и предметы прошлого сценария.
+     *
+     * <p>Стражей и зомби спавним напрямую в мир, поэтому GameTest их не убирает
+     * сам, а геометрия у всех сценариев файла одна и та же. Оставшийся в клетке
+     * поста страж физически не пускает следующего.
+     */
+    private static void clearScene(GameTestHelper helper) {
+        BlockPos from = helper.absolutePos(new BlockPos(-1, -2, -1));
+        BlockPos to = helper.absolutePos(new BlockPos(5, 4, 5)).offset(1, 1, 1);
+        AABB area = new AABB(from, to);
+        // Строго своя площадка: сценарии файла идут параллельно в общем мире и
+        // стоят вплотную, поэтому стирать «с запасом» нельзя — снесёт соседа.
+        for (Entity leftover : helper.getLevel().getEntitiesOfClass(Entity.class, area,
+                entity -> entity instanceof Mob || entity instanceof ItemEntity)) {
+            leftover.discard();
         }
     }
 

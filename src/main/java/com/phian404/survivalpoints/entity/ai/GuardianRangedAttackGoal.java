@@ -1,9 +1,9 @@
 package com.phian404.survivalpoints.entity.ai;
 
 import com.phian404.survivalpoints.entity.BaseGuardianEntity;
-import com.phian404.survivalpoints.init.GuardianFeatureFlags;
-import com.phian404.survivalpoints.init.GuardianTrace;
-import com.phian404.survivalpoints.init.GuardianTuning;
+import com.phian404.survivalpoints.config.GuardianFeatureFlags;
+import com.phian404.survivalpoints.config.GuardianTuning;
+import com.phian404.survivalpoints.debug.GuardianTrace;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.goal.Goal;
@@ -41,6 +41,19 @@ public class GuardianRangedAttackGoal extends Goal {
     /** Цель, для которой страж уже выходил на рабочий рубеж. */
     private LivingEntity standoffTarget;
 
+    /** Сколько тиков подряд на занятом рубеже нет линии огня. */
+    private int blindTicks;
+
+    /** Тики текущей попытки отхода и дистанция на её начало. */
+    private int retreatTicks;
+    private double retreatStartDistance;
+
+    /**
+     * Цель, от которой отход признан безнадёжным: она быстрее, дистанция
+     * не растёт. От такой страж не пятится, а встаёт и ведёт огонь.
+     */
+    private LivingEntity hopelessTarget;
+
     public GuardianRangedAttackGoal(BaseGuardianEntity guardian) {
         this.guardian = guardian;
         this.setFlags(EnumSet.of(Goal.Flag.MOVE, Goal.Flag.LOOK));
@@ -63,7 +76,14 @@ public class GuardianRangedAttackGoal extends Goal {
 
     @Override
     public boolean canContinueToUse() {
-        return this.target != null && this.target.isAlive()
+        // Гол обязан сверяться с целью сущности, а не только со своей ссылкой.
+        // BaseGuardianEntity сбрасывает цель, когда та ушла из виду или слишком
+        // далеко (validateTarget). Раньше гол этого не замечал: оставался
+        // запущенным со старой целью, каждый тик держал рубеж и обнулял
+        // маршрут. Страж замирал, оружие не поднималось (getTarget() уже null),
+        // и выстрелов не было ни по старой цели, ни по новой.
+        return this.target != null && this.target == this.guardian.getTarget()
+                && this.target.isAlive()
                 && this.guardian.isAlive()
                 && (this.guardian.isPanicking() || !this.guardian.isMeleeActive());
     }
@@ -71,6 +91,12 @@ public class GuardianRangedAttackGoal extends Goal {
     @Override
     public void start() {
         this.guardian.resetNavigationTarget();
+        this.blindTicks = 0;
+        this.retreatTicks = 0;
+        this.retreatStartDistance = 0.0D;
+        if (this.hopelessTarget != this.target) {
+            this.hopelessTarget = null;
+        }
         // Флаг рабочего рубежа намеренно НЕ сбрасывается здесь: гол перезапускается
         // при каждом переходе MELEE ↔ RANGED, и сброс в этом месте возвращал
         // качели «приблизился — отошёл — приблизился». Рубеж сбрасывается только
@@ -79,6 +105,10 @@ public class GuardianRangedAttackGoal extends Goal {
 
     @Override
     public void stop() {
+        if (this.target != null && this.guardian.isAlive()
+                && this.guardian.getTarget() != this.target) {
+            GuardianTrace.event(this.guardian, "цель потеряна — выхожу из боя");
+        }
         this.guardian.getNavigation().stop();
         this.guardian.standStill();
     }
@@ -99,7 +129,7 @@ public class GuardianRangedAttackGoal extends Goal {
 
     @Override
     public void tick() {
-        if (this.target == null) {
+        if (this.target == null || this.target != this.guardian.getTarget()) {
             return;
         }
 
@@ -129,15 +159,36 @@ public class GuardianRangedAttackGoal extends Goal {
         if (this.standoffTarget != this.target) {
             this.standoffTarget = this.target;
             this.guardian.resetStandoff();
+            this.blindTicks = 0;
         }
 
         boolean standoffEnabled = GuardianFeatureFlags.isEnabled(GuardianFeatureFlags.Flag.STANDOFF);
+
+        // Линия огня проверяется один раз за тик: от неё зависит и поза оружия
+        // (BaseGuardianEntity.updateWeaponRaised), и решение занять рубеж.
+        boolean visible = this.guardian.getSensing().hasLineOfSight(this.target);
 
         // Дежурный на вышке ведёт огонь с настила: и сближение, и пятящийся
         // отход увели бы его с поста. Меч-гол ближнего боя этим не отключён —
         // он перехватывает врага, который поднялся на вышку.
         if (this.guardian.isOnTowerDuty()) {
             this.holdPosition();
+            return;
+        }
+
+        if (standoffEnabled && !this.guardian.isStandoffReached() && visible
+                && distance < GuardianTuning.RETREAT_STOP_DISTANCE
+                && this.target != this.hopelessTarget) {
+            // Бой начался ближе безопасной дистанции: сначала отходим на неё,
+            // и только потом поднимаем оружие (updateWeaponRaised не даёт
+            // прицеливаться во время этого отхода). Иначе страж целился
+            // вплотную к криперу и не успевал отойти.
+            //
+            // От цели, признанной безнадёжной, не пятимся и здесь: иначе
+            // упёршийся в стену страж каждые RETREAT_PROGRESS_TICKS заново
+            // начинал отход и весь бой стоял с опущенным оружием, пока его били.
+            this.blindTicks = 0;
+            this.retreatFromTarget();
             return;
         }
 
@@ -149,17 +200,51 @@ public class GuardianRangedAttackGoal extends Goal {
             // Но отступать страж по-прежнему должен: если враг подошёл слишком
             // близко — пятится, сохраняя дистанцию (лицом к врагу, стреляя).
             if (this.shouldRetreat(distance)) {
+                this.blindTicks = 0;
                 this.retreatFromTarget();
                 return;
             }
-            this.holdPosition();
+            if (!visible) {
+                // Рубеж есть, а цели не видно: оружие не поднимается и выстрелов
+                // не будет. Несколько тиков ждём (цель нырнула за укрытие на
+                // мгновение), потом рубеж сдаём и выходим из-за препятствия.
+                // Паника не двигает рубеж: паникующий страж не идёт на врага.
+                if (this.guardian.isPanicking()) {
+                    this.holdPosition();
+                    return;
+                }
+                this.blindTicks++;
+                if (this.blindTicks < GuardianTuning.STANDOFF_BLIND_TICKS) {
+                    this.holdPosition();
+                    return;
+                }
+                GuardianTrace.event(this.guardian, "рубеж без линии огня — меняю позицию");
+                this.guardian.resetStandoff();
+                this.blindTicks = 0;
+                // Рубеж сдан — проваливаемся к сближению ниже.
+            } else {
+                this.blindTicks = 0;
+                this.holdPosition();
+                return;
+            }
+        }
+
+        if (standoffEnabled && !visible && !this.guardian.isPanicking()) {
+            // Рабочий рубеж ещё не занят, а цели не видно: занимать его здесь
+            // нельзя — страж замер бы слепым. Сближаемся по маршруту, пока цель
+            // не появится в поле зрения, и только потом встаём на рубеж.
+            this.guardian.followPath(this.target.getX(), this.target.getY(), this.target.getZ(),
+                    GuardianTuning.ADVANCE_SPEED);
             return;
         }
 
-        if (distance > GuardianTuning.IDEAL_MAX_DISTANCE) {
+        if (!NpcGuns.isGun(this.guardian.getMainHandItem())
+                && distance > GuardianTuning.IDEAL_MAX_DISTANCE) {
             // Ещё не вышли на рабочую дистанцию — сближаемся по маршруту.
             // Это происходит один раз за бой: дальше страж держит занятую
             // позицию и не лезет обратно, даже если враг отошёл.
+            // С оружием TaCZ сближение отключено совсем: ствол достаёт
+            // заметно дальше, чем рубеж, и подходить незачем.
             this.guardian.followPath(this.target.getX(), this.target.getY(), this.target.getZ(),
                     GuardianTuning.ADVANCE_SPEED);
             return;
@@ -192,6 +277,15 @@ public class GuardianRangedAttackGoal extends Goal {
      * у самой границы: отступил на метр, вернулся к рубежу, снова отошёл.
      */
     private boolean shouldRetreat(double distance) {
+        if (this.target == this.hopelessTarget) {
+            // От такой цели уже не оторваться: пока она не отпустила сама,
+            // отход только тратит бой — стреляем с места.
+            if (distance >= GuardianTuning.RETREAT_STOP_DISTANCE) {
+                this.hopelessTarget = null;
+            } else {
+                return false;
+            }
+        }
         if (this.guardian.isRetreating()) {
             return distance < GuardianTuning.RETREAT_STOP_DISTANCE;
         }
@@ -204,20 +298,31 @@ public class GuardianRangedAttackGoal extends Goal {
      * <p>Пятится страж ОТ врага (лицом к нему): шаг назад относительно курса
      * тела. Отход непрерывный, поэтому пятится плавно.
      *
-     * <p>Предел отхода — якорь рубежа плюс
-     * {@link GuardianTuning#RETREAT_MAX_BACKSTEP}: иначе страж «убегает» за карту.
+     * <p>Конец отхода задаёт только текущая дистанция до цели
+     * ({@link GuardianTuning#RETREAT_STOP_DISTANCE}): предел от старого якоря
+     * рубежа не считается, иначе после прошлых отходов страж упирался
+     * в невидимую стену, не дойдя до безопасной дистанции.
      */
     private void retreatFromTarget() {
-        this.guardian.setRetreating(true);
-        Vec3 anchor = this.guardian.getStandoffAnchor();
-        if (anchor != null) {
-            double fromAnchor = this.guardian.position().subtract(anchor).length();
-            if (fromAnchor > GuardianTuning.RETREAT_MAX_BACKSTEP) {
-                // Упёрлись в предел отхода — дальше не пятимся, стоим лицом к врагу.
+        double distance = this.guardian.distanceTo(this.target);
+        if (!this.guardian.isRetreating()) {
+            // Новая попытка: запоминаем, откуда начали.
+            this.retreatTicks = 0;
+            this.retreatStartDistance = distance;
+        }
+        if (++this.retreatTicks >= GuardianTuning.RETREAT_PROGRESS_TICKS) {
+            if (distance - this.retreatStartDistance < GuardianTuning.RETREAT_PROGRESS_DISTANCE) {
+                // Цель быстрее: отход не даёт прироста. Встаём и стреляем —
+                // вместо бесконечного пячения спиной без единого выстрела.
+                this.hopelessTarget = this.target;
+                GuardianTrace.event(this.guardian, "отход без прироста дистанции — держу рубеж");
                 this.holdPosition();
                 return;
             }
+            this.retreatTicks = 0;
+            this.retreatStartDistance = distance;
         }
+        this.guardian.setRetreating(true);
 
         if (this.guardian.horizontalCollision) {
             // Упёрлись в стену — идём в обход по маршруту.
