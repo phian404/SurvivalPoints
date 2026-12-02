@@ -73,11 +73,18 @@
 Оставшаяся связь `entity` → `init`: `entity/role/RoleAssignmentService` импортирует
 `init.ModEntities`. Это законное обращение к реестру, цикл по нему не замыкается.
 
-### P4. Унифицировать взгляд NPC (оценка 6 → 8)
+### P4. Унифицировать взгляд NPC (оценка 6 → 8) — **сделано**
 `entity/ai/NpcLookHelper` проверяет `instanceof BaseSurvivorNpcEntity` и для стража
 молча падает на ванильный `LookControl`. Вынести `aimGaze/releaseGaze` в
 `BaseSurvivorEntity` (или интерфейс), чтобы хелпер работал для всех NPC.
 Хрупкая зона (тесты поворота флейкают) — делать после P1.
+
+Сделано: состояние и API взгляда (`aimGaze`, `releaseGaze`, `isGazeActive`,
+`tickGaze`, `GAZE_STEP`) перенесены в `BaseSurvivorEntity`; хелпер проверяет
+`instanceof BaseSurvivorEntity`. Ведение применяется в `BaseSurvivorEntity.tick()`
+сразу после `super.tick()`, но только пока взгляд запрошен, поэтому собственные
+повороты головы стража (`faceTarget`, `turnTowardsYaw`) не затрагиваются.
+`BaseSurvivorNpcEntity` оставил только ограничение шага за тик (`limitHeadStep`).
 
 ### P5. `camp` (оценка 7 → 8)
 `CampGenerator` и `CampSitePlanner` разрезать по фазам: планирование площадки /
