@@ -520,15 +520,6 @@ public class ModEntityRenderers {
                     && NpcGuns.isGun(entity.getMainHandItem())) {
                 TaCZAimPose.apply(entity, this, Minecraft.getInstance().getFrameTime());
 
-                // PlayerAnimatorBackend добавлял вертикальный угол головы к
-                // обеим рукам после применения gun-pack клипа. Нативная поза
-                // TaCZ задаёт хват, но не переносит этот pitch на плечи NPC:
-                // без компенсации руки и ствол отстают от вертикального наведения.
-                if (entity.isWeaponRaised()) {
-                    float aimPitch = this.head.xRot;
-                    this.rightArm.xRot += aimPitch;
-                    this.leftArm.xRot += aimPitch;
-                }
             }
 
             // Native-компенсация yaw нужна только запасной позе TaCZ. Не накладываем
