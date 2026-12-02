@@ -801,7 +801,6 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         boolean combatGoalActive = this.isCombatGoalActive();
         ItemStack heldWeapon = this.getMainHandItem();
         boolean gunInHand = NpcGuns.isGun(heldWeapon);
-        boolean rangedWeaponInHand = gunInHand || heldWeapon.is(Items.CROSSBOW);
         if (!hasFacingTarget || !gunInHand) {
             this.gunFacingGraceTicks = 0;
         } else if (combatGoalActive && this.isWeaponRaised()) {
