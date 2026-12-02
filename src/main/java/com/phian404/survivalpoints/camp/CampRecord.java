@@ -10,6 +10,7 @@ import net.minecraft.world.entity.Entity;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -205,8 +206,9 @@ public class CampRecord {
 
     // ==================== Посты ====================
 
+    /** Посты лагеря (только чтение; менять через {@link #addPost}/{@link #removePost}). */
     public List<CampPost> getPosts() {
-        return this.posts;
+        return Collections.unmodifiableList(this.posts);
     }
 
     public void addPost(CampPost post) {
@@ -244,7 +246,7 @@ public class CampRecord {
 
     /** Слоты модулей лагеря (только чтение; менять через {@link #setModuleSlot}). */
     public Map<String, CampModuleSlot> getModuleSlots() {
-        return this.moduleSlots;
+        return Collections.unmodifiableMap(this.moduleSlots);
     }
 
     /** Слот по id (или {@code null}). */
@@ -281,7 +283,7 @@ public class CampRecord {
 
     /** Все POI лагеря (только чтение; менять через {@link #replacePois}). */
     public List<CampPoi> getPois() {
-        return this.pois;
+        return Collections.unmodifiableList(this.pois);
     }
 
     /**
@@ -330,8 +332,9 @@ public class CampRecord {
 
     // ==================== Штат ====================
 
+    /** Привязка стражей к постам (только чтение; менять через {@link #assignGuardian}/{@link #releaseGuardian}). */
     public Map<UUID, UUID> getGuardianPosts() {
-        return this.guardianPosts;
+        return Collections.unmodifiableMap(this.guardianPosts);
     }
 
     /** Назначить стража на пост. */
@@ -365,9 +368,9 @@ public class CampRecord {
 
     // ==================== Население ====================
 
-    /** Постоянные identity UUID жителей (только чтение). */
+    /** Постоянные identity UUID жителей (только чтение; менять через {@link #addResident}/{@link #removeResident}). */
     public List<UUID> getResidents() {
-        return this.residents;
+        return Collections.unmodifiableList(this.residents);
     }
 
     /** Добавить жителя, если его ещё нет в списке. */
