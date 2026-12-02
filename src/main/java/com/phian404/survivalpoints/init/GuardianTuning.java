@@ -451,6 +451,65 @@ public final class GuardianTuning {
     /** На каком расстоянии страж прекращает отступать. */
     public static final double RETREAT_STOP_DISTANCE = 9.0D;
 
+    // ==================== Тактический отход в бою ====================
+    //
+    // Отход в стойке оружия отличается от паники: это не «убежать», а
+    // «сначала вернуть дистанцию, потом целиться». Поэтому у него свои
+    // пределы: таймбокс, минимальная длительность и пауза. Без них страж
+    // либо пятился бы бесконечно от быстрого врага, либо дёргался у порога.
+
+    /**
+     * Скорость тактического отхода (блоков за тик).
+     *
+     * <p>Выше {@link #RETREAT_SPEED}: пока страж целится или перезаряжается,
+     * его обычный шаг замедлен, и отойти от зомби (0.23 блока за тик) иначе
+     * невозможно. Множитель стойки ({@link #AIM_MOVE_FACTOR}) к этой скорости
+     * не применяется — иначе отход был бы медленнее врага.
+     */
+    public static final double TACTICAL_RETREAT_SPEED = 0.30D;
+
+    /** Сколько тиков длится подготовительный отход, прежде чем это «последний рубеж». */
+    public static final int RETREAT_TIMEOUT_TICKS = 60;
+
+    /** Минимальная длительность подготовительного отхода — против шага вперёд-назад. */
+    public static final int RETREAT_MIN_TICKS = 20;
+
+    /** Пауза после отхода, в течение которой новая попытка не начинается. */
+    public static final int RETREAT_COOLDOWN_TICKS = 40;
+
+    /** Сколько тиков дистанция должна быть ниже порога, чтобы начать отход. */
+    public static final int RETREAT_ENTER_DWELL_TICKS = 3;
+
+    /** Сколько тиков дистанция должна быть выше порога выхода, чтобы закончить отход. */
+    public static final int RETREAT_EXIT_DWELL_TICKS = 2;
+
+    /** Враг вплотную: аварийный отход важнее любой подготовки и блокировок. */
+    public static final double RETREAT_EMERGENCY_DISTANCE = 1.5D;
+
+    /** Где аварийный отход останавливается. */
+    public static final double RETREAT_EMERGENCY_STOP_DISTANCE = 2.5D;
+
+    /** Дольше этого аварийный отход не длится: потом снова бой. */
+    public static final int RETREAT_EMERGENCY_TICKS = 10;
+
+    /** Пауза между аварийными отходами, чтобы они не шли подряд. */
+    public static final int RETREAT_EMERGENCY_COOLDOWN_TICKS = 10;
+
+    /**
+     * Столько неудачных аварийных отходов подряд запирают аварийный отход
+     * до смены цели: дальше страж стоит и работает по врагу.
+     */
+    public static final int EMERGENCY_FAILURES_BEFORE_LOCK = 2;
+
+    /**
+     * Минимальный прирост дистанции за аварийный отход, который считается
+     * частичным успехом, даже если безопасные 2.5 блока не достигнуты.
+     */
+    public static final double RETREAT_EMERGENCY_PROGRESS_DISTANCE = 0.5D;
+
+    /** После неудачной попытки — столько тиков стоять и работать по цели. */
+    public static final int RETREAT_LAST_STAND_TICKS = 40;
+
     /** Скорость сближения с врагом. */
     public static final double ADVANCE_SPEED = 0.28D;
 

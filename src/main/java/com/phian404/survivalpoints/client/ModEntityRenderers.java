@@ -493,18 +493,18 @@ public class ModEntityRenderers {
             boolean weaponPoseActive = entity.isWeaponRaised()
                     || NpcGuns.isReloading(entity);
 
-            // Native aiming first uses the gun pack's aim_upper arm pose.
-            // TaCZ's own third-person animation is retained as a fallback.
-            // A gun-pack pose blends in/out independently of the shared model instance.
-            // Keep evaluating it while the NPC is not aiming so the arms can return smoothly.
+            // Фактическое прицеливание TaCZ, а не наша визуальная поза: poseRaised
+            // может оставаться поднятым в подготовительном отходе, но прицельную
+            // позу aim_upper страж принимает только при реальном прицеле.
+            boolean taczAiming = NpcGuns.isAiming(entity);
             float nativeAimBlendWeight = -1.0F;
             if (!currentEating && reloadWeight <= 0.001F
                     && NpcGuns.isGun(entity.getMainHandItem())) {
                 nativeAimBlendWeight = NativeGunAimPose.applyBlended(
                         entity, this, this.head.xRot, Minecraft.getInstance().getFrameTime(),
-                        entity.isWeaponRaised());
+                        taczAiming);
                 // Packs without aim_upper retain the existing TaCZ third-person pose.
-                if (nativeAimBlendWeight < 0.0F && weaponPoseActive) {
+                if (nativeAimBlendWeight < 0.0F && taczAiming) {
                     TaCZAimPose.apply(entity, this, Minecraft.getInstance().getFrameTime());
                 }
             }
