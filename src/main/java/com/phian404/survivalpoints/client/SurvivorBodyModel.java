@@ -1,6 +1,6 @@
 package com.phian404.survivalpoints.client;
 
-import com.phian404.survivalpoints.ModModelLayers;
+import com.phian404.survivalpoints.init.ModModelLayers;
 import com.phian404.survivalpoints.entity.BaseSurvivorEntity;
 import com.phian404.survivalpoints.entity.ai.NpcGuns;
 import com.phian404.survivalpoints.entity.role.SurvivorGender;

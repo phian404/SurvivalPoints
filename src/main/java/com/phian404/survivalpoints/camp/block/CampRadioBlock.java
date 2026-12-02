@@ -5,7 +5,7 @@ import com.phian404.survivalpoints.camp.CampManager;
 import com.phian404.survivalpoints.camp.CampRecord;
 import com.phian404.survivalpoints.camp.CampTuning;
 import com.phian404.survivalpoints.camp.blockentity.CampRadioBlockEntity;
-import com.phian404.survivalpoints.init.ModBlocks;
+import com.phian404.survivalpoints.init.ModBlockEntities;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
@@ -101,7 +101,7 @@ public class CampRadioBlock extends BaseEntityBlock {
     public <T extends BlockEntity> BlockEntityTicker<T> getTicker(Level level, BlockState state,
                                                                   BlockEntityType<T> type) {
         if (level.isClientSide) return null;
-        if (type != ModBlocks.CAMP_RADIO_BE.get()) return null;
+        if (type != ModBlockEntities.CAMP_RADIO_BE.get()) return null;
         return (lvl, pos, st, be) -> {
             if (be instanceof CampRadioBlockEntity radio) {
                 radio.tick(lvl, pos, st);

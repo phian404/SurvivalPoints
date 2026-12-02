@@ -14,29 +14,29 @@ public class ModCreativeTabs {
     public static final net.minecraftforge.registries.RegistryObject<CreativeModeTab> SURVIVALPOINTS_TAB =
             TABS.register("survivalpoints", () -> CreativeModeTab.builder()
                     .title(net.minecraft.network.chat.Component.translatable("itemGroup.survivalpoints"))
-                    .icon(() -> new ItemStack(ModBlocks.CAMP_RADIO_ITEM.get()))
+                    .icon(() -> new ItemStack(ModItems.CAMP_RADIO_ITEM.get()))
                     .displayItems((params, output) -> {
-                        output.accept(ModBlocks.CAMP_RADIO_ITEM.get());
-                        output.accept(ModBlocks.POST_ITEM.get());
-                        output.accept(ModBlocks.PLANK_SECTION_ITEM.get());
-                        output.accept(ModBlocks.WIRE_SECTION_ITEM.get());
-                        output.accept(ModBlocks.MESH_SECTION_ITEM.get());
-                        output.accept(ModBlocks.RUSTED_MESH_0_ITEM.get());
-                        output.accept(ModBlocks.RUSTED_MESH_1_ITEM.get());
-                        output.accept(ModBlocks.SHEET_SECTION_ITEM.get());
-                        output.accept(ModBlocks.RUSTED_SHEET_0_ITEM.get());
-                        output.accept(ModBlocks.RUSTED_SHEET_1_ITEM.get());
-                        output.accept(ModBlocks.RUSTED_WIRE_0_ITEM.get());
-                        output.accept(ModBlocks.RUSTED_WIRE_1_ITEM.get());
+                        output.accept(ModItems.CAMP_RADIO_ITEM.get());
+                        output.accept(ModItems.POST_ITEM.get());
+                        output.accept(ModItems.PLANK_SECTION_ITEM.get());
+                        output.accept(ModItems.WIRE_SECTION_ITEM.get());
+                        output.accept(ModItems.MESH_SECTION_ITEM.get());
+                        output.accept(ModItems.RUSTED_MESH_0_ITEM.get());
+                        output.accept(ModItems.RUSTED_MESH_1_ITEM.get());
+                        output.accept(ModItems.SHEET_SECTION_ITEM.get());
+                        output.accept(ModItems.RUSTED_SHEET_0_ITEM.get());
+                        output.accept(ModItems.RUSTED_SHEET_1_ITEM.get());
+                        output.accept(ModItems.RUSTED_WIRE_0_ITEM.get());
+                        output.accept(ModItems.RUSTED_WIRE_1_ITEM.get());
                         // Актуальная система ограждений — post / *_section по спеке
                         // v1.1.7-final. Legacy camp_fence / camp_fence_post /
                         // camp_barbed_wire / camp_barbed_wire_bracket / camp_wire_web
                         // удалены при очистке старых попыток.
                         // См. .roo/plans/Fences/fence-legacy-cleanup-plan.md
-                        output.accept(ModBlocks.CAMP_GATE_ITEM.get());
-                        output.accept(ModEntities.BASE_GUARDIAN_SPAWN_EGG.get());
-                        output.accept(ModEntities.BASE_SURVIVOR_SPAWN_EGG.get());
-                        output.accept(ModBlocks.NPC_DEBUG_WAND.get());
+                        output.accept(ModItems.CAMP_GATE_ITEM.get());
+                        output.accept(ModItems.BASE_GUARDIAN_SPAWN_EGG.get());
+                        output.accept(ModItems.BASE_SURVIVOR_SPAWN_EGG.get());
+                        output.accept(ModItems.NPC_DEBUG_WAND.get());
                     })
                     .build());
 

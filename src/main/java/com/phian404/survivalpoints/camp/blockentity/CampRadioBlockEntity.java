@@ -3,7 +3,7 @@ package com.phian404.survivalpoints.camp.blockentity;
 import com.phian404.survivalpoints.camp.CampRecord;
 import com.phian404.survivalpoints.camp.CampTuning;
 import com.phian404.survivalpoints.camp.block.CampRadioBlock;
-import com.phian404.survivalpoints.init.ModBlocks;
+import com.phian404.survivalpoints.init.ModBlockEntities;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.level.Level;
@@ -18,7 +18,7 @@ public class CampRadioBlockEntity extends BlockEntity {
     private int charge = 0;
 
     public CampRadioBlockEntity(BlockPos pos, BlockState state) {
-        super(ModBlocks.CAMP_RADIO_BE.get(), pos, state);
+        super(ModBlockEntities.CAMP_RADIO_BE.get(), pos, state);
     }
 
     public void tick(Level level, BlockPos pos, BlockState state) {
