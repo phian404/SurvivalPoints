@@ -147,13 +147,8 @@ public class SurvivorBodyModel<T extends BaseSurvivorEntity> extends HumanoidMod
         float half = width / 2.0F;
 
         // Четыре позиции по X: два сегмента левой детали, два — правой.
-        // Внутренние торцы (стык x=0) не рисуются: они совпадают по плоскости.
-        //
-        // Внешние сегменты (i==0, i==3) уже ширины width-0.1 и сдвинуты внутрь
-        // на 0.05: их боковины уходят с x=±3 на x=±2.9 и гарантированно не
-        // касаются торса (x=±4). Стыки seg0/seg1 и seg2/seg3 остаются встык
-        // без перекрытия и щели: seg0.EAST=-2.0 == seg1.WEST=-2.0, seg2.EAST=2.0
-        // == seg3.WEST=2.0.
+        // Крайние сегменты немного расширены наружу, чтобы боковой контур
+        // выступал за плоскости торса. Соседние сегменты остаются встык.
         float[] offsets = {
                 SurvivorChestTuning.offsetXLeft() - half - 0.05F,
                 SurvivorChestTuning.offsetXLeft() + half,
