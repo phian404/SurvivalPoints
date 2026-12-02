@@ -33,7 +33,7 @@ import java.util.Optional;
  * existing native/TaCZ pipeline.
  */
 final class NativeGunAimPose
-        extends SimplePreparableReloadListener<Map<ResourceLocation, NativeGunAimPose.ArmPose>> {
+        extends SimplePreparableReloadListener<Map<ResourceLocation, ArmPose>> {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final NativeGunAimPose INSTANCE = new NativeGunAimPose();
     private static final FileToIdConverter FILES = new FileToIdConverter("player_animator", ".json");
@@ -211,9 +211,12 @@ final class NativeGunAimPose
         private static final PartPose EMPTY = new PartPose(null, null, null, null, null, null);
 
         private void apply(ModelPart part) {
-            if (x != null) part.x = x;
-            if (y != null) part.y = y;
-            if (z != null) part.z = z;
+            // Bedrock/GeckoLib limb positions are animation offsets from the baked pivot,
+            // not absolute ModelPart coordinates. setupAnim resets the model before this
+            // pose is applied, so add the offsets to preserve the shoulder's side placement.
+            if (x != null) part.x += x;
+            if (y != null) part.y += y;
+            if (z != null) part.z += z;
             if (xRot != null) part.xRot = xRot;
             if (yRot != null) part.yRot = yRot;
             if (zRot != null) part.zRot = zRot;
