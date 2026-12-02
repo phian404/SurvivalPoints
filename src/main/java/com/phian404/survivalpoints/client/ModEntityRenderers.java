@@ -298,9 +298,14 @@ public class ModEntityRenderers {
      */
     @SubscribeEvent
     public static void registerReloadListeners(RegisterClientReloadListenersEvent event) {
-        if (net.minecraftforge.fml.ModList.get().isLoaded("tacz")
-                && net.minecraftforge.fml.ModList.get().isLoaded("playeranimator")) {
-            event.registerReloadListener(NpcReloadAnimationAssets.get());
+        if (net.minecraftforge.fml.ModList.get().isLoaded("tacz")) {
+            // Guardian aiming reads gun-pack arm transforms without linking PlayerAnimator.
+            event.registerReloadListener(NativeGunAimPose.get());
+            // Legacy action/locomotion clips remain available only while the optional
+            // PlayerAnimator integration is installed.
+            if (net.minecraftforge.fml.ModList.get().isLoaded("playeranimator")) {
+                event.registerReloadListener(NpcReloadAnimationAssets.get());
+            }
         }
     }
 
@@ -518,7 +523,14 @@ public class ModEntityRenderers {
             if (!currentEating && weaponPoseActive && reloadWeight <= 0.001F
                     && !reloadClipOwnsArms && nativeGunPose
                     && NpcGuns.isGun(entity.getMainHandItem())) {
-                TaCZAimPose.apply(entity, this, Minecraft.getInstance().getFrameTime());
+                // Prefer the gun pack's original aim_upper arm pivots/rotations,
+                // re-applied by the native renderer without PlayerAnimator classes.
+                // Keep TaCZ's native pose as a fallback for packs without aim_upper.
+                boolean gunPackAimApplied = entity.isWeaponRaised()
+                        && NativeGunAimPose.apply(entity, this);
+                if (!gunPackAimApplied) {
+                    TaCZAimPose.apply(entity, this, Minecraft.getInstance().getFrameTime());
+                }
 
             }
 
