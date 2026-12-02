@@ -184,8 +184,6 @@ public class BaseSurvivorNpcEntity extends BaseSurvivorEntity {
     @Override
     public void aiStep() {
         super.aiStep();
-        // После super: LookControl уже обнулил наклон и подвинул голову к телу,
-        // теперь записываем своё положение — оно и уйдёт клиенту в этом тике.
         if (!this.gazeActive) {
             return;
         }
@@ -207,9 +205,36 @@ public class BaseSurvivorNpcEntity extends BaseSurvivorEntity {
 
     @Override
     public void tick() {
+        // Замер головы на входе в тик: дальше её двигают ванильный
+        // LookControl (до 50° за тик) и RandomLookAroundGoal, а собственное
+        // ведение взгляда перекрывает их лишь при активном gaze. Ограничение
+        // ставится здесь, по итогу тика, поэтому рывок не проскочит, кем бы он
+        // ни был сделан, и клиент никогда не увидит шаг больше GAZE_STEP.
+        float headYawBefore = this.getYHeadRot();
+        float pitchBefore = this.getXRot();
         super.tick();
+        this.limitHeadStep(headYawBefore, pitchBefore);
         // Mob, в отличие от Monster и Player, сам не тикает замах:
         // без этого swing() не проигрывает анимацию руки.
         this.updateSwingTime();
+    }
+
+    /**
+     * Держит шаг головы за тик в пределах {@link #GAZE_STEP} по обоим углам.
+     *
+     * <p>Сравнение идёт с положением на входе в тик, а не с предыдущим
+     * вызовом {@code setYHeadRot}: ваниль может двигать голову несколько раз
+     * за тик, и по отдельности каждый шаг может быть в норме, а суммарный —
+     * нет.
+     */
+    private void limitHeadStep(float headYawBefore, float pitchBefore) {
+        float yawDelta = Mth.wrapDegrees(this.getYHeadRot() - headYawBefore);
+        if (Math.abs(yawDelta) > GAZE_STEP) {
+            this.setYHeadRot(headYawBefore + Mth.clamp(yawDelta, -GAZE_STEP, GAZE_STEP));
+        }
+        float pitchDelta = this.getXRot() - pitchBefore;
+        if (Math.abs(pitchDelta) > GAZE_STEP) {
+            this.setXRot(pitchBefore + Mth.clamp(pitchDelta, -GAZE_STEP, GAZE_STEP));
+        }
     }
 }

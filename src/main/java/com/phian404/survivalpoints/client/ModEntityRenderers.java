@@ -7,7 +7,7 @@ import com.phian404.survivalpoints.entity.BaseSurvivorNpcEntity;
 import com.phian404.survivalpoints.entity.SurvivorSkin;
 import com.phian404.survivalpoints.entity.ai.NpcGuns;
 import com.phian404.survivalpoints.entity.role.SurvivorGender;
-import com.phian404.survivalpoints.init.GuardianTuning;
+import com.phian404.survivalpoints.config.GuardianTuning;
 import com.phian404.survivalpoints.init.ModEntities;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.HumanoidArmorModel;

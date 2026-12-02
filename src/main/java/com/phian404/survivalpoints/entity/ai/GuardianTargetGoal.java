@@ -1,8 +1,8 @@
 package com.phian404.survivalpoints.entity.ai;
 
 import com.phian404.survivalpoints.entity.BaseGuardianEntity;
-import com.phian404.survivalpoints.init.GuardianTuning;
-import com.phian404.survivalpoints.init.PerfDiagnostics;
+import com.phian404.survivalpoints.config.GuardianTuning;
+import com.phian404.survivalpoints.debug.PerfDiagnostics;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.monster.Monster;
