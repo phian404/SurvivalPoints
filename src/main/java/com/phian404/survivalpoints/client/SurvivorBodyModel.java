@@ -130,9 +130,9 @@ public class SurvivorBodyModel<T extends BaseSurvivorEntity> extends HumanoidMod
      * UV считается по индексу, поэтому порядок сегментов по X должен
      * возрастать: {@code offsetXL < offsetXR}.
      *
-     * <p><b>Внутренние грани.</b> На стыках сегментов боковые грани
-     * отключаются ({@code visibleFaces} без WEST/EAST у средних), иначе на
-     * копланарных плоскостях появляется z-fighting. Внешние торцы закрыты.
+     * <p><b>Боковые грани.</b> У каждого сегмента включены WEST и EAST,
+     * чтобы боковой контур выступа был закрыт при боковом и косом ракурсе.
+     * Соседние сегменты стыкуются по общей плоскости.
      *
      * <p>Параметры берутся из {@link SurvivorChestTuning} — константы, поэтому
      * меш строится один раз при регистрации рендерера.
@@ -147,14 +147,8 @@ public class SurvivorBodyModel<T extends BaseSurvivorEntity> extends HumanoidMod
         float half = width / 2.0F;
 
         // Четыре позиции по X: два сегмента левой детали, два — правой.
-        // Внутренние торцы (стык x=0) не рисуются: они совпадают по плоскости.
-        //
-        // Внешние сегменты немного шире и вынесены наружу относительно торса.
-        // Основной торс занимает x=-4..+4: если торцы выступа заканчиваются
-        // внутри этого диапазона, WEST/EAST перекрываются телом и не видны.
-        // Увеличение ширины на 0.1 при смещении центра на 0.05 сохраняет
-        // внутренние стыки ровно на x=-2 и x=+2, но выводит внешние торцы
-        // за силуэт торса на 0.1 без щели между сегментами.
+        // Крайние сегменты немного расширены наружу, чтобы боковой контур
+        // выступал за плоскости торса. Соседние сегменты остаются встык.
         float[] offsets = {
                 SurvivorChestTuning.offsetXLeft() - half + 0.05F,
                 SurvivorChestTuning.offsetXLeft() + half,
@@ -163,13 +157,13 @@ public class SurvivorBodyModel<T extends BaseSurvivorEntity> extends HumanoidMod
         };
         for (int i = 0; i < offsets.length; i++) {
             float tilt = i < 2 ? SurvivorChestTuning.tiltLeft() : SurvivorChestTuning.tiltRight();
-            // Внешние сегменты выступают наружу на 0.1; внутренние сохраняют width.
+            // Внешние сегменты уже на 0.1: выступ остаётся немного уже торса.
             float segWidth = (i == 0 || i == 3) ? width - 0.1F : width;
-            // Боковины открыты только на внешних торцах детали: i==0 — левый
-            // край полосы, i==3 — правый. Внутренние стыки (i==1, i==2) закрыты:
-            // их грани обращены внутрь детали и не видны снаружи.
+            // У каждого сегмента включены обе боковые плоскости. Это закрывает
+            // боковой профиль выступа при взгляде сбоку и под углом. На стыках
+            // соседних сегментов плоскости совпадают; лишний объём не добавляется.
             addSegment(body, SEGMENTS[i], i, segWidth, height, depth,
-                    offsets[i], tilt, i == 0, i == offsets.length - 1);
+                    offsets[i], tilt);
         }
         // Нижние грани отдельными кубами: свой texOffs, не связанный с NORTH.
         // Кап покрывает всю деталь (два сегмента) и сдвинут вместе с ней внутрь.
@@ -194,25 +188,16 @@ public class SurvivorBodyModel<T extends BaseSurvivorEntity> extends HumanoidMod
      * @param index     позиция сегмента слева направо; задаёт сдвиг UV, чтобы
      *                  {@code NORTH} четырёх кубов образовали непрерывную
      *                  полосу передней грани торса
-     * @param openWest  рисовать западную грань; {@code false} — сегмент стыкуется
-     *                  с соседом слева, грань отключена
-     * @param openEast  то же для восточной грани
      */
     private static void addSegment(PartDefinition body, String name, int index,
                                    float width, float height, float depth,
-                                   float offsetX, float tilt,
-                                   boolean openWest, boolean openEast) {
+                                   float offsetX, float tilt) {
         // NORTH — передняя грань. Нижняя грань здесь НЕ рисуется: её слот UP
         // (u+d+w .. u+d+2w) не помещается в переднюю грань торса рядом со
         // NORTH (см. addUnderside). DOWN визуально верхний и попадает в строку
         // воротника, SOUTH прижат к торсу.
-        EnumSet<Direction> faces = EnumSet.of(Direction.NORTH);
-        if (openWest) {
-            faces.add(Direction.WEST);
-        }
-        if (openEast) {
-            faces.add(Direction.EAST);
-        }
+        EnumSet<Direction> faces = EnumSet.of(
+                Direction.NORTH, Direction.WEST, Direction.EAST);
 
         // UV считается по целым пикселям: дробный depth давал субпиксельный
         // старт NORTH, из-за чего рисунок торса интерполировался и уезжал.
