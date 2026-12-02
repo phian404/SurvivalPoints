@@ -26,6 +26,16 @@ import java.util.UUID;
  *
  * <p>Класс хранит только данные: блоки лагеря живут в мире, а связи «страж ↔ пост»
  * и «лагерь ↔ лагерь» — здесь.
+ *
+ * <p><b>Контракт коллекций.</b> Все геттеры ({@link #getPosts()}, {@link #getPois()},
+ * {@link #getResidents()}, {@link #getGuardianPosts()}, {@link #getModuleSlots()},
+ * {@link #getRelations()}) отдают неизменяемое представление: добавить или удалить
+ * элемент через них нельзя, менять состав — только методами этого класса.
+ * Представление живое (не копия), поэтому оно сразу отражает последующие изменения;
+ * итерация по нему во время мутации лагеря даст
+ * {@code ConcurrentModificationException} — такие циклы копируют список себе.
+ * Элементы ({@link CampPost}, {@link CampModuleSlot}) при этом мутабельны, поэтому
+ * «неизменяемая коллекция» не означает «неизменяемое состояние».
  */
 public class CampRecord {
 
@@ -543,9 +553,16 @@ public class CampRecord {
     }
 
     // ==================== Отношения ====================
-
+    /**
+     * Отношения с другими лагерями (только чтение; менять через
+     * {@link #setRelation}).
+     *
+     * <p>Как и остальные коллекции лагеря, это неизменяемое представление
+     * живого поля: оно отражает последующие изменения, но не даёт их вносить.
+     * Сами значения {@link CampRelation} — перечисление, менять в них нечего.
+     */
     public Map<UUID, CampRelation> getRelations() {
-        return this.relations;
+        return Collections.unmodifiableMap(this.relations);
     }
 
     public CampRelation getRelation(UUID campId) {

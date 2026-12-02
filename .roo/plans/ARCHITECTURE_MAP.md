@@ -10,11 +10,13 @@
 |---|---|---|---|---|
 | Страж (боевой NPC) | `entity`, `entity/ai` | `BaseGuardianEntity` + голы в `entity/ai` | `GuardianRangedAttackGoal`, `GuardianRetreatGoal` | `gametest/GuardPostGameTests`, `GuardianRetreatOutcomeGameTests` |
 | Мирный NPC | `entity`, `entity/ai/task` | `BaseSurvivorNpcEntity` + `NpcTaskController` | `NpcTaskController.pickForType` | `gametest/NpcGazeGameTests` |
-| Оружие NPC (TaCZ) | `entity/ai/NpcGuns` (сервер), `client/gunmodel` (рендер) | `NpcGuns` — серверные состояния; `client/*` — позы и звук | `NpcGuns.setAiming/isAiming/…` | GameTest стрельбы; в игре — бой с TaCZ-оружием |
-| Диагностика стража | `entity/GuardianDiagnostics`, `debug` | `GuardianDiagnostics` — счётчики и снимки | `BaseGuardianEntity.diagnostics()` | `gametest/GuardianDiagnosticsGameTests` |
+| Оружие NPC (TaCZ) | `compat/tacz` (сервер), `client/gunmodel` (рендер) | `GunInterop` — фасад мода, `ShootOutcome` — собственный ответ; правила — `entity/ai/NpcGuns` | `NpcGuns.fire/isAiming/isReloading` | GameTest стрельбы; в игре — бой с TaCZ-оружием |
+| Диагностика стража | `entity/GuardianDiagnostics`, `entity/GuardianHangDetector`, `entity/GuardianSnapshot` | `GuardianDiagnostics` — счётчики, `GuardianSnapshot` — форматирование | `BaseGuardianEntity.diagnostics()` | `gametest/GuardianDiagnosticsGameTests` |
+| Инфраструктура диагностики | `debug` | `GuardianTrace` (лог/чат), `PerfDiagnostics` (нагрузка) | `PerfDiagnostics.onTickStart/onGuardianHurt` | `/sp_perf` в игре |
 | Лагерь: структура | `camp` | `CampRecord` — состояние, `CampManager` — жизненный цикл | `CampManager` | GameTest `camp`-сценарии |
 | Лагерь: генерация | `camp/CampGenerator`, `CampSitePlanner` | `CampGenerator` (постановка блоков), `CampSitePlanner` (выбор площадки) | `CampGenerator.prepareTerrain` | в игре — генерация лагеря |
 | Расписание лагеря | `camp`, `entity/ai` | `CampManager` хранит расписание, голы его читают | `CampManager.getSchedule*` | GameTest расписания постов |
+| События мира | `event` | `ModEntityEvents` — урон, цели, кэш стражей | `getGuardians(Level)` | GameTest боя |
 | Блоки ограждений | `camp/block/fence`, `init` | `StackedSectionBlock` и подклассы | `ModBlocks` | в игре — установка/стекование |
 | Рендер NPC | `client/model`, `client/render` | `GuardianModel` (позы боя), рендереры в `render` | `ModEntityRenderers` (подписки) | в игре — бой/перезарядка/прицел |
 
@@ -22,22 +24,45 @@
 
 1. **`camp` не импортирует `entity.ai`.** Голы сами ходят в `camp`
    (`CampManager`, `CampRecord`) — это их данные. Обратное направление
-   запрещено: лагерь не знает про ИИ. Исключение — `CampFarmManager` и
-   `CampPopulation`: они экипируют и заселяют сущностей, это их работа.
-2. **`entity` не импортирует `debug`.** Диагностические данные сущность
-   отдаёт через `GuardianDiagnostics`; утилиты `debug` получают её
-   параметрами. Цикл `entity <-> debug` не должен возвращаться.
-3. **`com.tacz.*` только в `entity/ai/NpcGuns` (сервер) и `client/*`
-   (рендер/звук).** Новый серверный код работает с TaCZ через `NpcGuns`,
-   не импортируя TaCZ напрямую.
-4. **Коллекции `CampRecord` наружу — только read-only.** Мутации — через
-   методы записи (`addPost`, `setModuleSlot`, `replacePois`,
-   `assignGuardian`, `addResident`).
+   запрещено: лагерь не знает про ИИ. Исключения: `CampManager` (задачи NPC
+   через `NpcTaskController`), `CampFarmManager`, `CampPopulation` — они
+   работают с сущностями, это их задача.
+2. **`debug` не знает геймплей.** Он не импортирует ни `entity`, ни
+   `event`, ни `init`: `GuardianTrace` и `PerfDiagnostics` не зависят от
+   сущностей и событий мира. Данные им передают параметрами, число стражей —
+   через `PerfDiagnostics.setGuardianCounter` (подключает `event`).
+   Единственная проектная зависимость — константа `SurvivalPointsMod.MOD_ID`
+   для подписки на шину. Направление всегда
+   `entity`/`event`/`client`/`command` → `debug`, обратного нет.
+3. **`com.tacz.*` только в `compat/tacz`.** Новый серверный код работает
+   через `GunInterop`, наружу выходит собственный `ShootOutcome`; сырой
+   `ShootResult` не покидает пакет `compat`. Каждый метод фасада начинается
+   с проверки `GunInterop.isLoaded()` — без мода классы TaCZ не загружаются.
+4. **Коллекции `CampRecord` наружу — только read-only**, включая
+   `getRelations()`. Мутации — методами записи (`addPost`, `setModuleSlot`,
+   `replacePois`, `assignGuardian`, `addResident`, `setRelation`). Защита
+   поверхностная: элементы (`CampPost`, `CampModuleSlot`) мутабельны.
 5. **Регистрация — только в `init`.** `ModBlocks` — блоки, `ModItems` —
    предметы и яйца призыва, `ModBlockEntities` — блок-сущности.
    `ModEntities` не зависит от `ModBlocks`.
 6. **Модели — `client/model`, рендереры — `client/render`, подписки —
    `ModEntityRenderers`.** Никакой логики поз в подписках.
+
+## Как проверить инварианты
+
+```sh
+# 1. camp -> entity.ai (должны остаться только объявленные исключения)
+grep -rn "survivalpoints.entity.ai" src/main/java/com/phian404/survivalpoints/camp/
+
+# 2. debug — лист: вывод должен быть пустым
+grep -rn "^import com.phian404" src/main/java/com/phian404/survivalpoints/debug/
+
+# 3. TaCZ вне compat/tacz: импорты только в client/* (рендер), в entity/* — ни одного
+grep -rn "^import com\.tacz" src/main/java | cut -d: -f1 | sort -u
+
+# 4. Коллекции CampRecord: ни одна мутация не идёт через геттер
+grep -rnE "\.(getPosts|getPois|getResidents|getGuardianPosts|getModuleSlots|getRelations)\(\)\s*\.\s*(add|remove|clear|put)" src/main/java
+```
 
 ## Крупные файлы и их статус
 
@@ -45,4 +70,5 @@
   блоки неотделимы от состояния сущности (решение по P2).
 - `CampGenerator` (2000) — разрезать после покрытия GameTest генерации
   (см. `ARCHITECTURE_REFACTOR.md`, этап 3 отложен).
-- `GuardianDiagnostics` (742) — самодостаточен, форматирование — в `debug`.
+- `GuardianDiagnostics` (742) — самодостаточен; форматирование вынесено в
+  `entity/GuardianSnapshot`, чтобы `debug` не зависел от сущности.

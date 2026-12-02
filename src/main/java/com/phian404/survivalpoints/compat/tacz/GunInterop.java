@@ -10,6 +10,11 @@ import net.minecraft.world.entity.LivingEntity;
  * когда перезаряжаться, что значит ответ мода) живут в
  * {@code entity/ai/NpcGuns}; этот фасад только безопасно дотягивается
  * до API и отвечает нейтрально, если мод не загружен.
+ *
+ * <p>Каждый метод начинается с проверки {@link #LOADED}: без мода классы
+ * TaCZ не загружаются вовсе, поэтому {@link LinkageError} не создаётся на
+ * штатном пути. Перехват остаётся вторым рубежом — на случай, если мод
+ * загрузился частично.
  */
 public final class GunInterop {
 
@@ -170,6 +175,9 @@ public final class GunInterop {
 
     /** Использует ли оружие патроны из инвентаря. */
     public static boolean usesInventoryAmmo(net.minecraft.world.item.ItemStack hand) {
+        if (!LOADED) {
+            return false;
+        }
         try {
             return TaCzRaw.usesInventoryAmmo(hand);
         } catch (LinkageError absentMod) {
@@ -180,6 +188,9 @@ public final class GunInterop {
     /** Есть ли в инвентаре патроны, совместимые с оружием в руке. */
     public static boolean inventoryHasCompatibleAmmo(LivingEntity entity,
                                                      net.minecraft.world.item.ItemStack hand) {
+        if (!LOADED) {
+            return false;
+        }
         try {
             return TaCzRaw.inventoryHasCompatibleAmmo(entity, hand);
         } catch (LinkageError absentMod) {
@@ -187,17 +198,28 @@ public final class GunInterop {
         }
     }
 
-    /** Стреляет; перед первым выстрелом сам делает draw. Возвращает ответ мода. */
-    public static Object fireOnce(LivingEntity shooter, float pitch, float yaw) {
+    /**
+     * Стреляет и возвращает ответ мода в собственном типе.
+     *
+     * <p>Сопоставление {@code ShootResult} с {@link ShootOutcome} делает
+     * {@link TaCzRaw}; наружу сырой enum мода не выходит.
+     */
+    public static ShootOutcome fireOnce(LivingEntity shooter, float pitch, float yaw) {
+        if (!LOADED) {
+            return ShootOutcome.FAILED;
+        }
         try {
             return TaCzRaw.shoot(shooter, pitch, yaw);
         } catch (LinkageError absentMod) {
-            return null;
+            return ShootOutcome.FAILED;
         }
     }
 
     /** Показ оружия перед выстрелом. */
     public static void draw(LivingEntity shooter) {
+        if (!LOADED) {
+            return;
+        }
         try {
             TaCzRaw.draw(shooter);
         } catch (LinkageError absentMod) {
@@ -207,6 +229,9 @@ public final class GunInterop {
 
     /** Досылание патрона для болтовых винтовок. */
     public static void bolt(LivingEntity shooter) {
+        if (!LOADED) {
+            return;
+        }
         try {
             TaCzRaw.bolt(shooter);
         } catch (LinkageError absentMod) {
@@ -216,6 +241,9 @@ public final class GunInterop {
 
     /** Идентификатор ствола в руке или {@code null}. */
     public static net.minecraft.resources.ResourceLocation gunId(net.minecraft.world.item.ItemStack hand) {
+        if (!LOADED) {
+            return null;
+        }
         try {
             return TaCzRaw.gunId(hand);
         } catch (LinkageError absentMod) {
@@ -226,6 +254,9 @@ public final class GunInterop {
     /** Какой калибр требует этот ствол, или {@code null}. */
     public static net.minecraft.resources.ResourceLocation wantedAmmoId(
             net.minecraft.resources.ResourceLocation gunId) {
+        if (!LOADED) {
+            return null;
+        }
         try {
             return TaCzRaw.wantedAmmoId(gunId);
         } catch (LinkageError absentMod) {
@@ -235,6 +266,9 @@ public final class GunInterop {
 
     /** Краткая строка «магазин/патронник/инвентарь» для диагностики. */
     public static String describeAmmoState(net.minecraft.world.item.ItemStack hand) {
+        if (!LOADED) {
+            return "";
+        }
         try {
             return TaCzRaw.describeAmmoSlots(hand);
         } catch (LinkageError absentMod) {
@@ -246,6 +280,9 @@ public final class GunInterop {
     public static void appendAmmoSlots(StringBuilder line,
                                        net.minecraft.world.item.ItemStack hand,
                                        LivingEntity owner) {
+        if (!LOADED) {
+            return;
+        }
         try {
             owner.getCapability(net.minecraftforge.common.capabilities.ForgeCapabilities.ITEM_HANDLER, null)
                     .ifPresent(handler -> TaCzRaw.appendAmmoSlots(line, hand, handler));
@@ -254,12 +291,15 @@ public final class GunInterop {
         }
     }
 
-    /** Снимок внутренних и синхронизированных состояний TaCZ, или {@code null}. */
     /**
      * Снимок внутренних и синхронизированных состояний TaCZ — только для
      * диагностики; ничего не меняет.
+     *
+     * <p>{@code reloadType} — имя типа перезарядки, уже приведённое к строке
+     * внутри {@code compat}: наружу не выходит ни {@code ReloadState}, ни его
+     * {@code toString()}.
      */
-    public record OperatorSnapshot(Long shootCoolDown, Long drawCoolDown, Object reload,
+    public record OperatorSnapshot(Long shootCoolDown, Long drawCoolDown, String reloadType,
                                    boolean bolting, boolean aiming, float aimProgress,
                                    float sprintTime, net.minecraft.world.item.ItemStack currentGun,
                                    net.minecraft.resources.ResourceLocation currentGunId, String handGunId,
@@ -268,6 +308,9 @@ public final class GunInterop {
     }
 
     public static OperatorSnapshot snapshot(LivingEntity shooter) {
+        if (!LOADED) {
+            return null;
+        }
         try {
             return TaCzRaw.snapshot(shooter);
         } catch (LinkageError absentMod) {
@@ -277,6 +320,9 @@ public final class GunInterop {
 
     /** Идентификатор ствола, известный модификации, или {@code null}. */
     public static net.minecraft.resources.ResourceLocation currentGunId(LivingEntity shooter) {
+        if (!LOADED) {
+            return null;
+        }
         try {
             return TaCzRaw.dataHolder(shooter).currentGunId;
         } catch (LinkageError absentMod) {
@@ -286,6 +332,9 @@ public final class GunInterop {
 
     /** Сломался ли скрипт ствола, известного модификации. */
     public static boolean gunScriptFailed(LivingEntity shooter) {
+        if (!LOADED) {
+            return true;
+        }
         try {
             return TaCzRaw.dataHolder(shooter).gunScriptFailed;
         } catch (LinkageError absentMod) {
@@ -295,6 +344,9 @@ public final class GunInterop {
 
     /** Пуста ли ссылка на ствол, известный модификации. */
     public static boolean currentGunMissing(LivingEntity shooter) {
+        if (!LOADED) {
+            return true;
+        }
         try {
             return TaCzRaw.liveGunItem(TaCzRaw.dataHolder(shooter)).isEmpty();
         } catch (LinkageError absentMod) {

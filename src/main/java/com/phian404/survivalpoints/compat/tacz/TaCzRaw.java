@@ -85,8 +85,32 @@ final class TaCzRaw {
         return !needsDraw(IGunOperator.fromLivingEntity(entity));
     }
 
-    static ShootResult shoot(LivingEntity shooter, float pitch, float yaw) {
-        return IGunOperator.fromLivingEntity(shooter).shoot(() -> pitch, () -> yaw);
+    static ShootOutcome shoot(LivingEntity shooter, float pitch, float yaw) {
+        ShootResult result = IGunOperator.fromLivingEntity(shooter).shoot(() -> pitch, () -> yaw);
+        return toOutcome(result);
+    }
+
+    /**
+     * Сопоставление вариантов TaCZ с собственным результатом.
+     *
+     * <p>Список вариантов перечислен явно: если мод переименует или уберёт
+     * вариант, сломается компиляция этого места, а не поведение стрельбы.
+     * Неизвестный будущий вариант уходит в {@link ShootOutcome#FAILED} —
+     * так же, как в типизированном коде до появления фасада.
+     */
+    private static ShootOutcome toOutcome(ShootResult result) {
+        if (result == null) {
+            return ShootOutcome.FAILED;
+        }
+        return switch (result) {
+            case SUCCESS -> ShootOutcome.FIRED;
+            case NO_AMMO -> ShootOutcome.NO_AMMO;
+            case NOT_DRAW -> ShootOutcome.NOT_DRAWN;
+            case NEED_BOLT -> ShootOutcome.NEEDS_BOLT;
+            case COOL_DOWN, IS_RELOADING, IS_DRAWING, IS_BOLTING, IS_SPRINTING, IS_MELEE,
+                 OVERHEATED, FORGE_EVENT_CANCEL, NETWORK_FAIL -> ShootOutcome.BUSY;
+            default -> ShootOutcome.FAILED;
+        };
     }
 
     static void draw(LivingEntity shooter) {
@@ -169,10 +193,13 @@ final class TaCzRaw {
         ItemStack hand = shooter.getMainHandItem();
         String handGunId = hand.getItem() instanceof IGun ? String.valueOf(gunId(hand)) : "-";
         ReloadState reload = operator.getSynReloadState();
+        String reloadType = reload == null || reload.getStateType() == null
+                ? "null"
+                : reload.getStateType().name();
         return new GunInterop.OperatorSnapshot(
                 operator.getSynShootCoolDown(),
                 operator.getSynDrawCoolDown(),
-                reload,
+                reloadType,
                 operator.getSynIsBolting(),
                 operator.getSynIsAiming(),
                 operator.getSynAimingProgress(),
