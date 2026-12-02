@@ -44,6 +44,15 @@ public class GuardianRangedAttackGoal extends Goal {
     /** Сколько тиков подряд на занятом рубеже нет линии огня. */
     private int blindTicks;
 
+    /** Сколько тиков подряд дистанция держится ниже порога начала отхода. */
+    private int enterTicks;
+
+    /** Сколько тиков подряд дистанция держится выше порога выхода из отхода. */
+    private int exitTicks;
+
+    /** Дистанция до цели в начале текущей аварийной попытки. */
+    private double emergencyStartDistance;
+
     public GuardianRangedAttackGoal(BaseGuardianEntity guardian) {
         this.guardian = guardian;
         this.setFlags(EnumSet.of(Goal.Flag.MOVE, Goal.Flag.LOOK));
@@ -166,11 +175,9 @@ public class GuardianRangedAttackGoal extends Goal {
             // «приблизился — отошёл — приблизился»: стоило врагу отойти, и страж
             // снова к нему подходил. Теперь сближение бывает ровно один раз.
             //
-            // Но отступать страж по-прежнему должен: если враг подошёл слишком
-            // близко — пятится, сохраняя дистанцию (лицом к врагу, стреляя).
-            if (this.shouldRetreat(distance)) {
-                this.blindTicks = 0;
-                this.retreatFromTarget();
+            // Отход здесь — тактическая подготовка: сначала вернуть дистанцию,
+            // и только потом целиться. Решение принимает updateRetreat().
+            if (this.updateRetreat(distance)) {
                 return;
             }
             if (!visible) {
@@ -231,67 +238,178 @@ public class GuardianRangedAttackGoal extends Goal {
      * ванильного MoveControl) продолжает вести стража по старой цели.
      */
     private void holdPosition() {
-        this.guardian.setRetreating(false);
         this.guardian.standStill();
     }
 
     /**
-     * Отступать ли сейчас.
+     * Решение об отходе на занятом рубеже.
      *
-     * <p>Гистерезис: начать отход — на близкой дистанции, прекратить — только
-     * когда враг отошёл заметно дальше. Без гистерезиса страж дёргался туда-сюда
-     * у самой границы: отступил на метр, вернулся к рубежу, снова отошёл.
+     * <p>Состояния: {@code HOLD} (стоим и работаем по цели), {@code DISENGAGE}
+     * (подготовительный отход: дистанция важнее прицела) и {@code LAST_STAND}
+     * (отход исчерпал себя — стоим и стреляем, новая попытка не сразу).
+     *
+     * <p>Порядок проверок важен:
+     * <ol>
+     *   <li>аварийный отход важнее любых блокировок;</li>
+     *   <li>начатый отход продолжается до выполнения своего условия;</li>
+     *   <li>новый подготовительный отход не начинается, пока идёт прицел или
+     *       перезарядка, действует пауза или аварийный отход ещё «остывает».</li>
+     * </ol>
+     *
+     * @return true, если гол уже распорядился движением в этом тике
      */
-    private boolean shouldRetreat(double distance) {
-        if (this.guardian.isRetreating()) {
-            return distance < GuardianTuning.RETREAT_STOP_DISTANCE;
+    private boolean updateRetreat(double distance) {
+        if (this.guardian.isEmergencyRetreat()) {
+            return this.tickEmergencyRetreat(distance);
         }
-        return distance < GuardianTuning.RETREAT_START_DISTANCE;
+        if (this.guardian.isPrepRetreat()) {
+            return this.tickPrepRetreat(distance);
+        }
+
+        // --- Аварийный отход: враг вплотную ---
+        if (distance <= GuardianTuning.RETREAT_EMERGENCY_DISTANCE
+                && this.guardian.isEmergencyReady()
+                && !this.guardian.isEmergencyLocked()) {
+            this.beginEmergencyRetreat(distance);
+            return true;
+        }
+
+        if (!this.guardian.isRetreatOnCooldown()
+                && !this.guardian.isAimInProgress()
+                && distance < GuardianTuning.RETREAT_START_DISTANCE) {
+            this.enterTicks++;
+        } else {
+            this.enterTicks = 0;
+        }
+        if (this.enterTicks >= GuardianTuning.RETREAT_ENTER_DWELL_TICKS) {
+            this.enterTicks = 0;
+            this.beginPrepRetreat(distance);
+            return true;
+        }
+        return false;
+    }
+
+    private void beginPrepRetreat(double distance) {
+        this.guardian.beginRetreat(BaseGuardianEntity.RetreatMode.PREP);
+        this.exitTicks = 0;
+        this.blindTicks = 0;
+        GuardianTrace.event(this.guardian, "отход: готовлю дистанцию dist=" + round1(distance)
+                + " aim=" + this.guardian.getGunAimTicks());
+    }
+
+    private void beginEmergencyRetreat(double distance) {
+        this.guardian.beginRetreat(BaseGuardianEntity.RetreatMode.EMERGENCY);
+        this.exitTicks = 0;
+        this.emergencyStartDistance = distance;
+        GuardianTrace.event(this.guardian, "отход: аварийный dist=" + round1(distance));
     }
 
     /**
-     * Отход от подошедшего вплотную врага.
+     * Итог аварийной попытки по дистанции до той же цели в начале и в конце.
      *
-     * <p>Пятится страж ОТ врага (лицом к нему): шаг назад относительно курса
-     * тела. Отход непрерывный, поэтому пятится плавно.
-     *
-     * <p>Предел отхода — якорь рубежа плюс
-     * {@link GuardianTuning#RETREAT_MAX_BACKSTEP}: иначе страж «убегает» за карту.
+     * <p>Безопасная дистанция — успех; заметный прирост без неё — частичный
+     * успех; почти нулевой прирост — неудача. Порог прироста задан в
+     * {@link GuardianTuning#RETREAT_EMERGENCY_PROGRESS_DISTANCE}.
      */
-    private void retreatFromTarget() {
-        this.guardian.setRetreating(true);
-        Vec3 anchor = this.guardian.getStandoffAnchor();
-        if (anchor != null) {
-            double fromAnchor = this.guardian.position().subtract(anchor).length();
-            if (fromAnchor > GuardianTuning.RETREAT_MAX_BACKSTEP) {
-                // Упёрлись в предел отхода — дальше не пятимся, стоим лицом к врагу.
-                this.holdPosition();
-                return;
-            }
+    public static BaseGuardianEntity.EmergencyOutcome classifyEmergencyOutcome(
+            double startDistance, double endDistance) {
+        if (endDistance >= GuardianTuning.RETREAT_EMERGENCY_STOP_DISTANCE) {
+            return BaseGuardianEntity.EmergencyOutcome.SUCCESS;
+        }
+        if (endDistance - startDistance >= GuardianTuning.RETREAT_EMERGENCY_PROGRESS_DISTANCE) {
+            return BaseGuardianEntity.EmergencyOutcome.PARTIAL;
+        }
+        return BaseGuardianEntity.EmergencyOutcome.FAILURE;
+    }
+
+    /** Подготовительный отход: пятится, пока дистанция не вернётся или не выйдет время. */
+    private boolean tickPrepRetreat(double distance) {
+        int elapsed = this.guardian.getAgeTicks() - this.guardian.getRetreatStartedTick();
+        // Минимальная длительность: даже если враг отошёл на первом тике,
+        // страж доводит шаг назад и не дёргается вперёд-назад у границы.
+        if (elapsed >= GuardianTuning.RETREAT_MIN_TICKS
+                && distance >= GuardianTuning.RETREAT_STOP_DISTANCE
+                && ++this.exitTicks >= GuardianTuning.RETREAT_EXIT_DWELL_TICKS) {
+            this.exitTicks = 0;
+            this.guardian.endRetreat();
+            this.guardian.standStill();
+            return true;
+        }
+        if (distance < GuardianTuning.RETREAT_STOP_DISTANCE
+                || elapsed < GuardianTuning.RETREAT_MIN_TICKS) {
+            this.exitTicks = 0;
         }
 
-        if (this.guardian.horizontalCollision) {
-            // Упёрлись в стену — идём в обход по маршруту.
-            Vec3 away = this.guardian.position().subtract(this.target.position());
-            if (away.lengthSqr() < 1.0E-6D) {
-                this.holdPosition();
-                return;
+        if (elapsed >= GuardianTuning.RETREAT_TIMEOUT_TICKS
+                || this.reachedBackstepLimit()) {
+            // Не вышло: дальше пятиться бессмысленно. Стоим и работаем по цели.
+            this.guardian.lastStand();
+            this.guardian.standStill();
+            GuardianTrace.event(this.guardian, "отход: последний рубеж, dist=" + round1(distance)
+                    + " тиков=" + elapsed);
+            return true;
+        }
+        this.stepBack(distance);
+        return true;
+    }
+
+    /** Аварийный отход: короткий шаг назад, потом снова бой. */
+    private boolean tickEmergencyRetreat(double distance) {
+        int elapsed = this.guardian.getAgeTicks() - this.guardian.getRetreatStartedTick();
+        if (distance >= GuardianTuning.RETREAT_EMERGENCY_STOP_DISTANCE
+                || elapsed >= GuardianTuning.RETREAT_EMERGENCY_TICKS) {
+            BaseGuardianEntity.EmergencyOutcome outcome =
+                    classifyEmergencyOutcome(this.emergencyStartDistance, distance);
+            this.guardian.noteEmergencyOutcome(outcome);
+            this.guardian.endRetreat();
+            this.guardian.standStill();
+            if (outcome == BaseGuardianEntity.EmergencyOutcome.FAILURE
+                    && this.guardian.isEmergencyLocked()) {
+                GuardianTrace.event(this.guardian, "отход: аварийный заперт до смены цели, dist="
+                        + round1(distance));
             }
+            return true;
+        }
+        this.stepBack(distance);
+        return true;
+    }
+
+    private boolean reachedBackstepLimit() {
+        Vec3 anchor = this.guardian.getStandoffAnchor();
+        if (anchor == null) {
+            return false;
+        }
+        return this.guardian.position().subtract(anchor).length()
+                > GuardianTuning.RETREAT_MAX_BACKSTEP;
+    }
+
+    /**
+     * Один шаг назад от врага, лицом к нему.
+     *
+     * <p>Курс тела остаётся на цели (strafeRetreat), скорость не режется
+     * множителем стойки. Стена — короткий обход по маршруту, и только если
+     * и он не помогает, страж стоит на месте до конца таймбокса.
+     */
+    private void stepBack(double distance) {
+        Vec3 away = this.guardian.position().subtract(this.target.position());
+        if (away.lengthSqr() < 1.0E-6D) {
+            this.guardian.standStill();
+            return;
+        }
+        if (this.guardian.horizontalCollision) {
             Vec3 fleePoint = this.guardian.position().add(away.normalize().scale(2.0D));
             this.guardian.followPath(fleePoint.x, this.guardian.getY(), fleePoint.z,
-                    GuardianTuning.RETREAT_SPEED);
+                    GuardianTuning.TACTICAL_RETREAT_SPEED);
             return;
         }
+        this.guardian.strafeRetreat(-1.0F, 0.0F, GuardianTuning.TACTICAL_RETREAT_SPEED);
+        if (distance < GuardianTuning.RETREAT_EMERGENCY_DISTANCE) {
+            // Вплотную strafe может не справиться — толкаем корпус напрямую.
+            this.guardian.moveDirectly(away.normalize(), GuardianTuning.TACTICAL_RETREAT_SPEED);
+        }
+    }
 
-        if (GuardianFeatureFlags.isEnabled(GuardianFeatureFlags.Flag.CUSTOM_MOVE)) {
-            // Старая самодельная физика — оставлена только для сравнения
-            // с ванильным движением (A/B по флагу CUSTOM_MOVE).
-            Vec3 away = this.guardian.position().subtract(this.target.position());
-            if (away.lengthSqr() > 1.0E-6D) {
-                this.guardian.moveDirectly(away.normalize(), GuardianTuning.RETREAT_SPEED);
-            }
-            return;
-        }
-        this.guardian.strafeWithSpeed(-1.0F, 0.0F, GuardianTuning.RETREAT_SPEED);
+    private static double round1(double value) {
+        return Math.round(value * 10.0D) / 10.0D;
     }
 }
