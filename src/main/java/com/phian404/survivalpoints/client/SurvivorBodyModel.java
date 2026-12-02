@@ -153,15 +153,15 @@ public class SurvivorBodyModel<T extends BaseSurvivorEntity> extends HumanoidMod
         // внутренние стыки ровно на x=-2 и x=+2, но выводит внешние торцы
         // за силуэт торса на 0.1 без щели между сегментами.
         float[] offsets = {
-                SurvivorChestTuning.offsetXLeft() - half - 0.05F,
+                SurvivorChestTuning.offsetXLeft() - half + 0.05F,
                 SurvivorChestTuning.offsetXLeft() + half,
                 SurvivorChestTuning.offsetXRight() - half,
-                SurvivorChestTuning.offsetXRight() + half + 0.05F
+                SurvivorChestTuning.offsetXRight() + half - 0.05F
         };
         for (int i = 0; i < offsets.length; i++) {
             float tilt = i < 2 ? SurvivorChestTuning.tiltLeft() : SurvivorChestTuning.tiltRight();
             // Внешние сегменты выступают наружу на 0.1; внутренние сохраняют width. 
-            float segWidth = (i == 0 || i == 3) ? width + 0.1F : width;
+            float segWidth = (i == 0 || i == 3) ? width - 0.1F : width;
             // Боковины открыты только на внешних торцах детали: i==0 — левый
             // край полосы, i==3 — правый. Внутренние стыки (i==1, i==2) закрыты:
             // их грани обращены внутрь детали и не видны снаружи.
