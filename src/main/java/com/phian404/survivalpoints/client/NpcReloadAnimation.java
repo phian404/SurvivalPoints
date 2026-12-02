@@ -83,6 +83,9 @@ public final class NpcReloadAnimation {
 
         animation.hasTaCZTiming = true;
         animation.poseTicks = Math.max(animation.poseTicks, poseTicks);
+        float phasePoseTicks = type.isReloadFinishing() ? FINISHING_POSE_TICKS : FEEDING_POSE_TICKS;
+        animation.poseTicksPerTick = phasePoseTicks * 50.0F
+                / Math.max(1L, animation.phaseDurationMs);
     }
 
     public static void finish(BaseGuardianEntity entity) {
@@ -96,6 +99,7 @@ public final class NpcReloadAnimation {
         if (animation.lastStateType != null && animation.lastStateType.isReloadFinishing()) {
             animation.hasTaCZTiming = true;
             animation.poseTicks = FEEDING_POSE_TICKS + FINISHING_POSE_TICKS;
+            animation.poseTicksPerTick = 0.0F;
         }
     }
 
@@ -163,7 +167,10 @@ public final class NpcReloadAnimation {
             }
         }
 
-        float poseTicks = animation.hasTaCZTiming ? animation.poseTicks : elapsed;
+        float poseTicks = animation.hasTaCZTiming
+                ? animation.poseTicks + (animation.finishedAt < 0L
+                        ? Mth.clamp(partialTick, 0.0F, 1.0F) * animation.poseTicksPerTick : 0.0F)
+                : elapsed;
         return new Pose(enter * fade, poseTicks);
     }
 
@@ -180,6 +187,7 @@ public final class NpcReloadAnimation {
         private long phaseDurationMs;
         private boolean hasTaCZTiming;
         private float poseTicks;
+        private float poseTicksPerTick;
 
         private ReloadAnimation(UUID entityUuid, long startedAt, long finishedAt) {
             this.entityUuid = entityUuid;
