@@ -1,4 +1,4 @@
-package com.phian404.survivalpoints.init;
+package com.phian404.survivalpoints.debug;
 
 import com.phian404.survivalpoints.entity.BaseGuardianEntity;
 import net.minecraft.world.entity.LivingEntity;

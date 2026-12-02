@@ -1,8 +1,8 @@
 package com.phian404.survivalpoints.entity.ai;
 
 import com.phian404.survivalpoints.entity.BaseGuardianEntity;
-import com.phian404.survivalpoints.init.GuardianTuning;
-import com.phian404.survivalpoints.init.PerfDiagnostics;
+import com.phian404.survivalpoints.config.GuardianTuning;
+import com.phian404.survivalpoints.debug.PerfDiagnostics;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.monster.Monster;
@@ -89,12 +89,29 @@ public class GuardianTargetGoal extends Goal {
         boolean diag = PerfDiagnostics.isGuardianTargetDiagnosticsEnabled();
         return this.guardian.level().getEntitiesOfClass(LivingEntity.class,
                         this.guardian.getBoundingBox().inflate(GuardianTuning.TARGET_DETECT_DISTANCE),
-                        e -> (e instanceof Monster) && !(e instanceof BaseGuardianEntity) && e.isAlive()
+                        e -> this.isHostile(e) && e.isAlive()
                                 && !this.guardian.isTargetUnreachable(e)
                                 && (diag ? PerfDiagnostics.recordGuardianTargetLosCheck() : true)
                                 && this.guardian.hasLineOfSight(e))
                 .stream()
                 .min(Comparator.comparingDouble(this.guardian::distanceToSqr))
                 .orElse(null);
+    }
+
+    /**
+     * Кого страж считает врагом: монстров и того, кто его ударил.
+     *
+     * <p>Без второй части страж забывал игрока навсегда: после удара
+     * {@code ModEntityEvents} назначал его целью, но через
+     * {@link GuardianTuning#NO_LINE_OF_SIGHT_TICKS} без обзора (игрок убежал)
+     * цель сбрасывалась, а поиск искал только {@link Monster} — тот, кто ударил
+     * стража, больше не мог стать целью, даже стоя перед ним. Память о
+     * нападавшем живёт {@link GuardianTuning#PROVOKED_TARGET_TICKS}.
+     */
+    private boolean isHostile(LivingEntity entity) {
+        if (entity instanceof BaseGuardianEntity) {
+            return false;
+        }
+        return entity instanceof Monster || entity == this.guardian.getProvokedBy();
     }
 }

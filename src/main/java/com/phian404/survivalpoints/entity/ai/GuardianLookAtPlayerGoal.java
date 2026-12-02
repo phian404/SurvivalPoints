@@ -1,8 +1,8 @@
 package com.phian404.survivalpoints.entity.ai;
 
 import com.phian404.survivalpoints.entity.BaseGuardianEntity;
-import com.phian404.survivalpoints.init.GuardianFeatureFlags;
-import com.phian404.survivalpoints.init.GuardianTuning;
+import com.phian404.survivalpoints.config.GuardianFeatureFlags;
+import com.phian404.survivalpoints.config.GuardianTuning;
 import net.minecraft.world.entity.ai.goal.LookAtPlayerGoal;
 import net.minecraft.world.entity.player.Player;
 

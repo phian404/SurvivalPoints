@@ -18,6 +18,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.SwordItem;
 import com.phian404.survivalpoints.entity.BaseGuardianEntity;
+import com.phian404.survivalpoints.entity.ai.NpcGuns;
 
 public class CustomWeaponLayer<T extends LivingEntity, M extends HumanoidModel<T>> extends RenderLayer<T, M> {
 
@@ -36,7 +37,22 @@ public class CustomWeaponLayer<T extends LivingEntity, M extends HumanoidModel<T
             model.rightArm.translateAndRotate(poseStack);
 
             boolean isSword = itemstack.getItem() instanceof SwordItem;
-            if (isSword) {
+            if (NpcGuns.isGun(itemstack)) {
+                // ОРУЖИЕ TACZ: модели мода рассчитаны на ванильную цепочку
+                // ItemInHandLayer — доворот кисти (X -90°, Y 180°) и смещение
+                // в ладонь. Без неё ствол стоит вертикально перед лицом.
+                poseStack.translate(1.0D / 16.0D, 0.125D, 0.0D);
+                poseStack.mulPose(new Quaternionf().rotationX((float) Math.toRadians(-90)));
+                poseStack.mulPose(new Quaternionf().rotationY((float) Math.toRadians(180)));
+                poseStack.translate(1.0D / 16.0D, 0.125D, -0.625D);
+                // Своя модель умеет анимировать магазин и затвор; если её нет —
+                // штатная отрисовка TaCZ ниже.
+                if (entity instanceof BaseGuardianEntity guardian
+                        && NpcGunModels.render(poseStack, buffer, packedLight, itemstack, guardian, partialTick)) {
+                    poseStack.popPose();
+                    return;
+                }
+            } else if (isSword) {
                 // МЕЧ: Смещаем вниз к кисти (увеличиваем Y) и центрируем
                 poseStack.translate(-0.05D, 0.4D, -0.10D); // <-- ИЗМЕНЕНО ЗДЕСЬ
                 poseStack.mulPose(new Quaternionf().rotationX((float) Math.toRadians(-85)));
@@ -125,4 +141,3 @@ public class CustomWeaponLayer<T extends LivingEntity, M extends HumanoidModel<T
         }
     }
 }
-

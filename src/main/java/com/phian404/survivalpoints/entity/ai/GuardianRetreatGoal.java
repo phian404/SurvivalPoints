@@ -1,9 +1,9 @@
 package com.phian404.survivalpoints.entity.ai;
 
 import com.phian404.survivalpoints.entity.BaseGuardianEntity;
-import com.phian404.survivalpoints.init.GuardianFeatureFlags;
-import com.phian404.survivalpoints.init.GuardianTrace;
-import com.phian404.survivalpoints.init.GuardianTuning;
+import com.phian404.survivalpoints.config.GuardianFeatureFlags;
+import com.phian404.survivalpoints.config.GuardianTuning;
+import com.phian404.survivalpoints.debug.GuardianTrace;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.phys.Vec3;
@@ -62,6 +62,10 @@ public class GuardianRetreatGoal extends Goal {
     public void start() {
         this.screamTimer = 0;
         this.guardian.resetNavigationTarget();
+        // Флаг отхода держит этот гол, пока он активен: пока флаг поднят,
+        // оружие не поднимается вовсе. Если паника началась во время отхода
+        // из стрельбы, прежний гол уже не вернётся, чтобы флаг снять.
+        this.guardian.setRetreating(true);
         // Уход в панику — новый бой: рабочий рубеж надо занять заново.
         // Раньше это делал автомат состояний (ветка PANIC); после его удаления
         // сброс выполняется здесь, на входе в панику (риск R4 решения R0.1).
@@ -75,6 +79,7 @@ public class GuardianRetreatGoal extends Goal {
     @Override
     public void stop() {
         this.guardian.getNavigation().stop();
+        this.guardian.setRetreating(false);
         this.guardian.standStill();
     }
 
@@ -108,11 +113,17 @@ public class GuardianRetreatGoal extends Goal {
 
         double distance = this.guardian.distanceTo(this.target);
 
-        if (distance >= GuardianTuning.PANIC_RETREAT_DISTANCE) {
+        double stopDistance = this.guardian.isRetreating()
+                ? GuardianTuning.PANIC_RETREAT_STOP_DISTANCE
+                : GuardianTuning.PANIC_RETREAT_DISTANCE;
+        if (distance >= stopDistance) {
             // Безопасная дистанция достигнута — стоим и ведём огонь.
+            // Флаг отхода снимаем: пока он поднят, оружие не поднимается.
+            this.guardian.setRetreating(false);
             this.guardian.standStill();
             return;
         }
+        this.guardian.setRetreating(true);
 
         Vec3 away = this.guardian.position().subtract(this.target.position());
         if (away.lengthSqr() < 1.0E-6D) {

@@ -11,15 +11,15 @@ import com.phian404.survivalpoints.entity.ai.GuardianRangedAttackGoal;
 import com.phian404.survivalpoints.entity.ai.GuardianRetreatGoal;
 import com.phian404.survivalpoints.entity.ai.GuardianTargetGoal;
 import com.phian404.survivalpoints.entity.ai.GuardPostGoal;
+import com.phian404.survivalpoints.entity.ai.NpcGuns;
 import com.phian404.survivalpoints.entity.ai.CampRestGoal;
 import com.phian404.survivalpoints.entity.ai.CampRestrictedRandomStrollGoal;
-import com.phian404.survivalpoints.init.GuardianFeatureFlags;
-import com.phian404.survivalpoints.init.GuardianHangDetector;
-import com.phian404.survivalpoints.init.GuardianSnapshot;
-import com.phian404.survivalpoints.init.GuardianTrace;
-import com.phian404.survivalpoints.init.GuardianTuning;
-import com.phian404.survivalpoints.init.ModEntityEvents;
-import com.phian404.survivalpoints.init.PerfDiagnostics;
+import com.phian404.survivalpoints.config.GuardianFeatureFlags;
+import com.phian404.survivalpoints.config.GuardianTuning;
+import com.phian404.survivalpoints.debug.GuardianHangDetector;
+import com.phian404.survivalpoints.debug.GuardianTrace;
+import com.phian404.survivalpoints.debug.PerfDiagnostics;
+import com.phian404.survivalpoints.event.ModEntityEvents;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
@@ -43,6 +43,9 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.ServerLevelAccessor;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
@@ -71,8 +74,6 @@ import java.util.stream.Collectors;
  */
 public class BaseGuardianEntity extends BaseSurvivorEntity {
 
-    public static EntityType<BaseGuardianEntity> TYPE;
-
     private static final EntityDataAccessor<Boolean> DATA_CHARGING =
             SynchedEntityData.defineId(BaseGuardianEntity.class, EntityDataSerializers.BOOLEAN);
 
@@ -99,6 +100,66 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
 
     private static final EntityDataAccessor<Float> DATA_CROSSBOW_CHARGE_PROGRESS =
             SynchedEntityData.defineId(BaseGuardianEntity.class, EntityDataSerializers.FLOAT);
+
+    /**
+     * Последнее переданное в TACZ состояние прицеливания.
+     *
+     * <p>Нужно, чтобы {@code IGunOperator.aim} вызывался только на смене
+     * состояния, а не каждый тик.
+     */
+    private boolean gunAiming;
+
+    /** Пауза между попытками выстрела из оружия TACZ, в тиках. */
+    private int gunShotDelay;
+
+    /** Пауза между запросами на показ оружия, в тиках. */
+    private int gunDrawCooldown;
+
+    /** Сколько тиков страж ждёт показа оружия, не поднимая прицел. */
+    private int gunDrawWait;
+
+    /** Сколько тиков прицел уже отложен из-за идущей анимации показа оружия. */
+    private int gunDrawAnimTicks;
+
+    /** Предыдущее значение «оружие поднято» — по смене включается потиковая трасса. */
+    private boolean gunTraceRaised;
+
+    /** Тик, до которого пишется потиковая трасса оружия. */
+    private int gunTraceUntilTick;
+
+    /**
+     * Сколько тиков страж держит прицел по текущей цели.
+     *
+     * <p>Первый выстрел ждёт {@link GuardianTuning#GUN_AIM_SETTLE_TICKS}: иначе
+     * пуля уходила в тот же тик, что и подъём оружия, и прицеливание
+     * происходило уже под выстрелами.
+     */
+    private int gunAimTicks;
+
+    /**
+     * Короткое окно сохранения визуального наведения после временного сброса GoalSelector.
+     * Не участвует в разрешении выстрела и не меняет состояние оружия.
+     */
+    private int gunFacingGraceTicks;
+
+    /**
+     * Время удержания последней боевой позы после потери цели.
+     * Сохраняет только визуальную стойку; заряд/готовность к выстрелу
+     * по-прежнему рассчитываются по актуальной живой цели.
+     */
+    private int combatPoseGraceTicks;
+
+    /**
+     * Сколько тиков подряд корпус не считается повёрнутым к цели.
+     *
+     * <p>Нужен, чтобы отсчёт разворота головы не мигал вслед за флагами
+     * движения: одиночный тик {@code followPath} не должен переключать голову
+     * на курс маршрута и возвращать её обратно.
+     */
+    private int routeFacingTicks;
+
+    /** Пауза между запросами перезарядки: мод нельзя дёргать каждый тик. */
+    private int gunReloadCooldown;
 
     /**
      * Синхронизированный наклон головы (в градусах).
@@ -140,6 +201,16 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
      * как в ванильном {@code LookControl.clampHeadRotationToBody()}.
      */
     private float headYaw = 0.0F;
+    /**
+     * Активен ли второй этап поворота: корпус доворачивается после того,
+     * как голова первой достигла допустимого отклонения.
+     */
+    private boolean headLedBodyTurnActive;
+
+    /** Цель, для которой начался последовательный поворот. */
+    @Nullable
+    private UUID headLedTurnTarget;
+
 
     /** Сглаженный наклон головы. */
     private float headPitch = 0.0F;
@@ -224,50 +295,20 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
     private int damageStunTicks = 0;
 
     /**
-     * Сколько тиков страж находится в воздухе, не падая.
+     * Диагностика движения и боя: след тиков, счётчики и замеры аномалий.
      *
-     * <p>Нужен детектору «зависания»: если страж висит в воздухе и не падает
-     * дольше {@link GuardianTuning#HANG_DETECT_TICKS} тиков — это тот самый
-     * редкий случай, который не удалось воспроизвести вручную.
+     * <p>Живёт отдельно от поведения: ни одно поле диагностики не сохраняется
+     * в NBT и не влияет на игровую логику. Сущность остаётся единственным
+     * источником правды, а здесь только наблюдаемые величины.
      */
-    private int airborneTicks = 0;
-
-    /** Отчёт о зависании уже отправлен — чтобы не спамить. */
-    private boolean hangReported = false;
+    private final GuardianDiagnostics diagnostics = new GuardianDiagnostics();
 
     // ==================== Диагностика подскоков и погружения ====================
     // Поля нужны детектору GuardianHangDetector: он ловит НЕ «вишу и не падаю»
     // (старый симптом), а два наблюдаемых в игре случая:
     //   1) серия коротких подскоков в углу — airborne → grounded → airborne;
     //   2) погружение в воде — isInWater() и вертикальная скорость вниз.
-
-    /** Был ли страж в воздухе в прошлом тике (для распознавания приземления). */
-    private boolean wasAirborne = false;
-
-    /**
-     * Операция MoveControl в момент отрыва от земли.
-     *
-     * <p>Нужна для диагностики подскоков: к моменту приземления операция уже
-     * {@code WAIT} (ваниль снимает {@code JUMPING} по {@code onGround()}), поэтому
-     * по отчёту нельзя понять, что именно спровоцировало прыжок. Запоминаем
-     * состояние на отрыве.
-     */
-    private String takeoffOperation = "";
-
-    /** Тик последнего приземления после полёта (для окна серии подскоков). */
-    private int lastLandingTick = -1000;
-
-    /** Сколько подскоков в текущей серии. */
-    private int bounceCount = 0;
-
-    /** Серия подскоков уже отчиталась — не спамим лог. */
-    private boolean bounceReported = false;
-
-    /** Сколько тиков страж непрерывно погружается в воду. */
-    private int sinkingTicks = 0;
-
-    /** Погружение уже отчиталось — не спамим лог. */
-    private boolean sinkingReported = false;
+    // Само состояние — в GuardianDiagnostics.
 
     // ==================== Диагностика «невидимого полублока» ====================
     // Владелец описал дефект как «встаёт на невидимый полублок, затем отвисает
@@ -275,31 +316,8 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
     // этом НЕ меняется — то есть настоящего полёта не было.
     //
     // Прежний детектор подскоков такое не видел: он считал приземления после
-    // реального полёта, а здесь полёта нет вовсе.
-
-    /** Значение onGround в прошлом тике — чтобы заметить переключение. */
-    private boolean prevGroundedDiag = true;
-
-    /** y в момент последнего переключения onGround. */
-    private double lastGroundToggleY = 0.0D;
-
-    /** Тик последнего переключения onGround. */
-    private int lastGroundToggleTick = -1000;
-
-    /** Сколько переключений onGround в текущей серии. */
-    private int floatHangCount = 0;
-
-    /**
-     * Максимальное отклонение по высоте за текущую «воздушную» фазу.
-     *
-     * <p>Ключевой замер: прыжок даёт подъём ~0.42 блока, а «невидимый
-     * полублок» — почти ноль. Поэтому настоящий полёт и зависание различаются
-     * именно этой величиной, а не фактом переключения onGround.
-     */
-    private double airborneYSpan = 0.0D;
-
-    /** Серия «невидимого полублока» уже отчиталась. */
-    private boolean floatHangReported = false;
+    // реального полёта, а здесь полёта нет вовсе. Состояние —
+    // в GuardianDiagnostics.
 
     // ==================== Диагностика отбрасывания (D1) ====================
     //
@@ -313,19 +331,7 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
     //
     // Наблюдаемая «полусекундная задержка» — это время полёта такой дуги.
     // Отдельно ловим аномалию: если vy у вершины замер на > KNOCKBACK_HANG_TICKS
-    // тиков, значит вертикаль кто-то гасит.
-
-    /** Тиков подряд у вершины дуги (|vy| мала, но страж в воздухе и высоко). */
-    private int knockbackHangTicks = 0;
-
-    /** Максимальная высота текущей воздушной фазы (для отличия от шага). */
-    private double airPhaseMaxY = 0.0D;
-
-    /** Высота, с которой началась текущая воздушная фаза. */
-    private double airPhaseStartY = 0.0D;
-
-    /** Фаза «отбрасывание» уже отчиталась — не спамим лог. */
-    private boolean knockbackReported = false;
+    // тиков, значит вертикаль кто-то гасит. Состояние — в GuardianDiagnostics.
 
     // След последних тиков движения (замер M1).
     //
@@ -335,32 +341,8 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
     // диагностика не должна добавлять аллокаций в горячий путь. Строка
     // собирается один раз — только в момент отчёта.
 
-    private final double[] trailY = new double[GuardianTuning.MOTION_TRAIL_TICKS];
-    private final double[] trailVy = new double[GuardianTuning.MOTION_TRAIL_TICKS];
-    private final float[] trailZza = new float[GuardianTuning.MOTION_TRAIL_TICKS];
-    private final float[] trailXxa = new float[GuardianTuning.MOTION_TRAIL_TICKS];
-    private final boolean[] trailGrounded = new boolean[GuardianTuning.MOTION_TRAIL_TICKS];
-    private final boolean[] trailJumping = new boolean[GuardianTuning.MOTION_TRAIL_TICKS];
-    private final int[] trailOp = new int[GuardianTuning.MOTION_TRAIL_TICKS];
-    /**
-     * Тики «ступора после урона» в этом сэмпле — замер M8.
-     *
-     * <p>След показал подъём почти на блок с баллистической дугой, но флаг
-     * {@code jumping} при этом всегда {@code false}. Значит это не прыжок, а
-     * отбрасывание от удара: ванильный {@code knockback} даёт начальную
-     * вертикальную скорость 0.4, что как раз поднимает на ~1 блок.
-     * Столбец {@code stun} подтверждает или опровергает это числами.
-     */
-    private final int[] trailStun = new int[GuardianTuning.MOTION_TRAIL_TICKS];
-
-    /** Горизонтальное столкновение в этом сэмпле. */
-    private final boolean[] trailHcoll = new boolean[GuardianTuning.MOTION_TRAIL_TICKS];
-
-    /** Куда писать следующий снимок. */
-    private int trailHead = 0;
-
-    /** Сколько снимков накоплено (до {@link GuardianTuning#MOTION_TRAIL_TICKS}). */
-    private int trailSize = 0;
+    // собирается один раз — только в момент отчёта. Сам след и все его
+    // столбцы живут в GuardianDiagnostics.
 
     // ==================== Диагностика источника прыжка ====================
 
@@ -369,27 +351,8 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
      *
      * <p>Нужно для разбора «отрыва при op=WAIT»: MoveControl в WAIT прыжок не
      * заказывает, значит флаг выставил кто-то другой — подозреваемый
-     * {@code FloatGoal}.
+     * {@code FloatGoal}. Сами поля — в GuardianDiagnostics.
      */
-    private String jumpSource = "";
-
-    /** Сколько раз за жизнь страж отрывался от земли. */
-    private int jumpCount = 0;
-
-    /** Тик последнего отрыва. */
-    private int lastJumpTick = -1000;
-
-    /** Сколько тиков подряд {@code jumping} остаётся true. */
-    private int jumpingStreak = 0;
-
-    /** Серия «jumping не снимается» уже отчиталась. */
-    private boolean jumpingStreakReported = false;
-
-    /** Тик последней записи «сброс навигации» — ограничитель частоты. */
-    private int lastNavResetLogTick = -1000;
-
-    /** Ограничитель частоты записи источника прыжка. */
-    private int jumpSourceCooldown = 0;
 
     /**
      * Идёт ли сейчас отступление.
@@ -427,6 +390,18 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
     private final Map<UUID, Integer> unreachableTargets = new HashMap<>();
 
     /**
+     * Кто ударил стража и до какого тика остаётся для него врагом.
+     *
+     * <p>Цель из события удара сбрасывается через
+     * {@link GuardianTuning#NO_LINE_OF_SIGHT_TICKS} без обзора, а поиск цели
+     * берёт только монстров. Без этой памяти страж, потеряв убежавшего игрока,
+     * больше никогда его не замечал, даже когда тот возвращался вплотную.
+     */
+    @Nullable
+    private LivingEntity provokedBy;
+    private int provokedUntil = 0;
+
+    /**
      * Сколько тиков осталось «пульсу» еды.
      *
      * <p>Флаг {@code eating} верен, только пока активен гол еды. Гол каждый
@@ -443,15 +418,8 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
     private int eatPulse = 0;
 
     // ==================== Статистика стрельбы (диагностика) ====================
-
-    /** Сколько стрел выстрелено. */
-    private int shotsFired = 0;
-
-    /** Сколько попаданий зарегистрировал сервер. */
-    private int arrowsHit = 0;
-
-    /** Сколько урона суммарно нанесено. */
-    private float damageDealt = 0.0F;
+    // Сами счётчики — в GuardianDiagnostics: см. getShotsFired()/getArrowsHit()/
+    // getDamageDealt() ниже.
 
     // ==================== Помощь союзникам ====================
 
@@ -707,8 +675,22 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
             this.entityData.set(DATA_AI_STATE, id);
         }
 
-        // Синхронный флаг разворота — для рендера. isAggressive() тут не годится:
-        // в дальнем бою он false, а тело всё равно должно смотреть на цель.
+        // Синхронный флаг разворота — для рендера. Короткое окно grace не даёт
+        // GoalSelector на один тик погасить визуальный разворот, пока TaCZ ещё
+        // проигрывает позу прицеливания. Это только визуальное состояние.
+        LivingEntity facingTarget = this.getTarget();
+        boolean hasFacingTarget = facingTarget != null && facingTarget.isAlive();
+        boolean combatGoalActive = this.isCombatGoalActive();
+        ItemStack heldWeapon = this.getMainHandItem();
+        boolean gunInHand = NpcGuns.isGun(heldWeapon);
+        if (!hasFacingTarget || !gunInHand) {
+            this.gunFacingGraceTicks = 0;
+        } else if (combatGoalActive && this.isWeaponRaised()) {
+            this.gunFacingGraceTicks = 5;
+        } else if (this.gunFacingGraceTicks > 0) {
+            this.gunFacingGraceTicks--;
+        }
+
         boolean facing = this.shouldFaceTarget();
         if (this.entityData.get(DATA_FACING_TARGET) != facing) {
             this.entityData.set(DATA_FACING_TARGET, facing);
@@ -730,6 +712,11 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         }
 
         ItemStack current = this.getItemBySlot(EquipmentSlot.MAINHAND);
+        // Оружие TACZ выдаёт игрок, а не режим боя: не отбираем его под арбалет
+        // или меч. Если оружие лежит в инвентаре NPC — берём в руку сами.
+        if (NpcGuns.isGun(current) || this.equipGunFromInventory(current)) {
+            return;
+        }
         if (this.isMeleeActive()) {
             if (!current.is(Items.IRON_SWORD)) {
                 this.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.IRON_SWORD));
@@ -793,6 +780,24 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         // внутри super.tick(), до нашей логики.
         this.applyFacing();
 
+        // Не переносим внутренние углы боевого наведения в следующий режим.
+        // Когда боевой разворот выключен, ванильные голы/LookControl снова
+        // управляют yRot и yHeadRot. Подхватываем их фактические значения,
+        // чтобы следующий вход в бой не продолжал поворот из устаревшего
+        // bodyYaw/headYaw, оставшихся от предыдущей боевой стойки.
+        if (!this.isFacingTarget()) {
+            this.bodyYaw = Mth.wrapDegrees(this.getYRot());
+            this.headYaw = Mth.wrapDegrees(this.getYHeadRot());
+            this.headLedBodyTurnActive = false;
+            this.headLedTurnTarget = null;
+            this.routeFacingTicks = 0;
+        }
+
+        // Обычное наблюдение за игроком сохраняет ванильный LookAtPlayerGoal.
+        // Когда голова отклоняется более чем на 40°, плавно доворачиваем корпус.
+        this.applyIdleLookBodyFollow();
+
+        this.updateWeaponRaised();
         this.updateRangedCombat();
         this.updateChargingFlag();
 
@@ -804,6 +809,16 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         // Детектор «зависания в воздухе»: ловим редкий случай, когда страж
         // остаётся висеть после отбрасывания.
         GuardianHangDetector.check(this);
+
+        // Во время еды голова не застывает в боевом развороте: гол еды держит
+        // Flag.LOOK, LookControl молчит, и без этого страж доедает хлеб с
+        // головой, свёрнутой на цель, — из-за неё на клиенте скручивает и позу.
+        if (this.isEating()) {
+            float offset = Mth.clamp(Mth.wrapDegrees(this.getYRot() - this.headYaw),
+                    -GuardianTuning.EAT_HEAD_RELAX_SPEED_DEG, GuardianTuning.EAT_HEAD_RELAX_SPEED_DEG);
+            this.headYaw = Mth.wrapDegrees(this.headYaw + offset);
+            this.setYHeadRot(this.headYaw);
+        }
 
         // В покое голова держится строго ровно. LookControl каждый тик сбрасывает
         // наклон в ноль, но если активен LookAtPlayerGoal, он тут же снова наклоняет
@@ -852,43 +867,14 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         // Определение источника — снятие стека, операция дорогая. Делаем её не
         // чаще JUMP_SOURCE_LOG_COOLDOWN тиков: важен сам факт «кто заказывает»,
         // а не каждый тик.
-        if (this.jumpSourceCooldown > 0) {
+        if (!this.diagnostics.consumeJumpSourceCooldown()) {
             return;
         }
-        this.jumpSourceCooldown = GuardianTuning.JUMP_SOURCE_LOG_COOLDOWN;
-        this.jumpSource = resolveJumpSource();
-        GuardianTrace.event(this, "прыжок заказан: " + this.jumpSource
+        this.diagnostics.setJumpSource(GuardianDiagnostics.resolveJumpSource());
+        GuardianTrace.event(this, "прыжок заказан: " + this.diagnostics.getJumpSource()
                 + " | op=" + this.guardianMoveControl.getOperationName()
                 + " | grounded=" + this.onGround()
                 + " | water=" + this.isInWater());
-    }
-
-    /**
-     * Определяет, кто вызвал {@link #setJumping(boolean)}.
-     *
-     * <p>Идём по стеку вверх и берём первый кадр, который не относится к
-     * самому перехвату. Так в логе появляется либо ванильный {@code FloatGoal},
-     * либо {@code MoveControl}, либо наш собственный код.
-     */
-    private String resolveJumpSource() {
-        StackTraceElement[] frames = Thread.currentThread().getStackTrace();
-        for (StackTraceElement frame : frames) {
-            String cls = frame.getClassName();
-            // Пропускаем сам перехват и цепочку вызова внутри иерархии сущностей:
-            // ближайший «содержательный» кадр — это тот, кто РЕАЛЬНО заказал
-            // прыжок (FloatGoal, MoveControl.JumpControl, наш гол и т.п.).
-            if (cls.equals(BaseGuardianEntity.class.getName())
-                    || cls.equals(Thread.class.getName())
-                    || cls.equals("net.minecraft.world.entity.Entity")
-                    || cls.equals("net.minecraft.world.entity.LivingEntity")
-                    || cls.equals("net.minecraft.world.entity.Mob")
-                    || cls.equals("net.minecraft.world.entity.PathfinderMob")) {
-                continue;
-            }
-            String simple = cls.substring(cls.lastIndexOf('.') + 1);
-            return simple + "." + frame.getMethodName();
-        }
-        return "неизвестно";
     }
 
     /**
@@ -899,17 +885,18 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
      * сломает направление движения.
      */
     public boolean shouldFaceTarget() {
-        // Разворот — пока работает боевой гол (или союзник идёт на точку сбора).
-        // Раньше проверялось состояние автомата; теперь — факт активности гола.
-        if (!this.isCombatGoalActive() && !this.hasRallyPoint()) {
-            return false;
-        }
         LivingEntity target = this.getTarget();
-        // Разворот нужен в том числе в режиме сбора: иначе союзник, пришедший
-        // на помощь, разворачивается по маршруту и стреляет в спину.
-        // Движение в режиме сбора идёт в мировых координатах, поэтому разворот
-        // тела не ломает направление.
-        return target != null && target.isAlive();
+        boolean hasLiveTarget = target != null && target.isAlive();
+        if (hasLiveTarget && (this.isCombatGoalActive() || this.hasRallyPoint())) {
+            return true;
+        }
+
+        // После потери цели сохраняем последний курс только на время выхода
+        // из боевой позы. Это визуальный гистерезис, а не удержание цели.
+        ItemStack held = this.getMainHandItem();
+        boolean rangedWeapon = NpcGuns.isGun(held) || held.is(Items.CROSSBOW);
+        return rangedWeapon && (this.combatPoseGraceTicks > 0
+                || (hasLiveTarget && NpcGuns.isGun(held) && this.gunFacingGraceTicks > 0));
     }
 
     /** Имена активных голов — для диагностической команды /sp_guard. */
@@ -970,14 +957,18 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
     }
 
     private void applyFacing() {
-        if (!this.shouldFaceTarget()) {
+        // Используем тот же флаг, который уже вычислен в updateStateCache():
+        // рендер и серверное наведение не должны расходиться в один тик.
+        if (!this.isFacingTarget()) {
+            this.headLedBodyTurnActive = false;
+            this.headLedTurnTarget = null;
             return;
         }
         if (this.isMeleeActive()) {
-            // A/B-тест: кастомный доповорот корпуса и ограничение головы отключены.
+            this.headLedBodyTurnActive = false;
+            this.headLedTurnTarget = null;
             // Направление корпуса определяется ванильной системой движения,
-            // взгляд — ванильным LookControl. Синхронизируем только фактическое
-            // положение головы для рендера.
+            // взгляд — ванильным LookControl. Синхронизируем фактическую голову.
             this.entityData.set(DATA_HEAD_PITCH, this.getXRot());
             this.entityData.set(DATA_HEAD_YAW, this.getYHeadRot());
             return;
@@ -985,7 +976,53 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         LivingEntity target = this.getTarget();
         if (target != null && target.isAlive()) {
             this.faceTarget(target);
+        } else {
+            this.headLedBodyTurnActive = false;
+            this.headLedTurnTarget = null;
         }
+    }
+
+    /**
+     * Плавный доворот корпуса при обычном наблюдении за игроком.
+     *
+     * <p>Сам LookAtPlayerGoal и LookControl остаются ванильными: они по-прежнему
+     * выбирают игрока и ведут голову. Мы только повторяем курс головы корпусом,
+     * когда отклонение превышает BODY_TURN_START_DEG. Метод не вмешивается
+     * в бой, еду или движение по маршруту.
+     */
+    private void applyIdleLookBodyFollow() {
+        if (this.isFacingTarget() || this.isCombatGoalActive() || this.isEating()
+                || this.getDeltaMovement().horizontalDistanceSqr() > 0.0025D) {
+            return;
+        }
+
+        boolean lookingAtPlayer = this.goalSelector.getRunningGoals()
+                .anyMatch(wrapped -> wrapped.getGoal() instanceof GuardianLookAtPlayerGoal);
+        if (!lookingAtPlayer) {
+            return;
+        }
+
+        float currentBodyYaw = Mth.wrapDegrees(this.getYRot());
+        float currentHeadYaw = Mth.wrapDegrees(this.getYHeadRot());
+        float headOffset = Mth.wrapDegrees(currentHeadYaw - currentBodyYaw);
+        if (Math.abs(headOffset) <= GuardianTuning.BODY_TURN_START_DEG) {
+            return;
+        }
+
+        this.bodyYaw = currentBodyYaw;
+        this.advanceBodyYaw(currentHeadYaw);
+
+        // Обновляем курс сущности и визуального корпуса одним значением.
+        this.setYRot(this.bodyYaw);
+        this.yBodyRot = this.bodyYaw;
+
+        // Сохраняем направление взгляда, не позволяя голове выйти за ванильный предел.
+        float adjustedHeadOffset = Mth.clamp(
+                Mth.wrapDegrees(currentHeadYaw - this.bodyYaw),
+                -GuardianTuning.MAX_HEAD_YAW_OFFSET,
+                GuardianTuning.MAX_HEAD_YAW_OFFSET);
+        this.headYaw = Mth.wrapDegrees(this.bodyYaw + adjustedHeadOffset);
+        this.setYHeadRot(this.headYaw);
     }
 
     private void tickCountdowns() {
@@ -993,7 +1030,7 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         if (this.swingSoundCooldown > 0) this.swingSoundCooldown--;
         if (this.breadCooldown > 0) this.breadCooldown--;
         if (this.damageStunTicks > 0) this.damageStunTicks--;
-        if (this.jumpSourceCooldown > 0) this.jumpSourceCooldown--;
+        this.diagnostics.tickCooldowns();
 
         // Сторож флага еды: гол еды обязан каждый тик продлевать пульс
         // (pulseEating). Если подтверждения нет — флаг гаснет сам. Срабатывает,
@@ -1051,6 +1088,9 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
                 this.markTargetUnreachable(target);
                 GuardianTrace.event(this, "цель недостижима ("
                         + this.noLineOfSightTicks + " тиков без обзора) — сбрасываю");
+            } else if (target.isAlive()) {
+                GuardianTrace.event(this, "цель ушла далеко ("
+                        + (int) Math.sqrt(this.distanceToSqr(target)) + " бл.) — сбрасываю");
             }
             this.setTarget(null);
             this.clearRally();
@@ -1155,6 +1195,35 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
     }
 
     /**
+     * Запомнить того, кто ударил стража.
+     *
+     * <p>Цель из удара живёт дольше обычной: если игрок убежал и обзор
+     * пропал, страж всё равно должен снова взять его в цель, когда увидит,
+     * а не забыть навсегда.
+     */
+    public void noteProvoker(@Nullable LivingEntity attacker) {
+        if (attacker == null || attacker == this || !attacker.isAlive()
+                || attacker instanceof BaseGuardianEntity) {
+            return;
+        }
+        this.provokedBy = attacker;
+        this.provokedUntil = this.tickCount + GuardianTuning.PROVOKED_TARGET_TICKS;
+    }
+
+    /** Тот, кто ударил стража и ещё не забыт, иначе {@code null}. */
+    @Nullable
+    public LivingEntity getProvokedBy() {
+        if (this.provokedBy == null) {
+            return null;
+        }
+        if (!this.provokedBy.isAlive() || this.tickCount > this.provokedUntil) {
+            this.provokedBy = null;
+            return null;
+        }
+        return this.provokedBy;
+    }
+
+    /**
      * Смена цели — новый бой, значит и обход препятствия начинается заново.
      *
      * <p>Без сброса страж мог бы унаследовать «упор» от прошлой цели и сразу
@@ -1185,7 +1254,356 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         this.updateCrossbowNBT(this.crossbowChargeTime >= GuardianTuning.CROSSBOW_CHARGE_TICKS);
     }
 
+    /**
+     * Берёт оружие TACZ из инвентаря NPC в главную руку.
+     *
+     * <p>Так игроку достаточно положить оружие в инвентарь стража: тот сам
+     * сменит арбалет на него. Арбалет при этом уходит в тот же слот, чтобы не
+     * пропал и вернулся в руку, если оружие заберут.
+     */
+    private boolean equipGunFromInventory(ItemStack current) {
+        if (!NpcGuns.isLoaded()) {
+            return false;
+        }
+        for (int slot = 0; slot < this.getInventory().getSlots(); slot++) {
+            ItemStack stored = this.getInventory().getStackInSlot(slot);
+            if (!NpcGuns.isGun(stored)) {
+                continue;
+            }
+            this.getInventory().setStackInSlot(slot, current);
+            this.setItemSlot(EquipmentSlot.MAINHAND, stored);
+            GuardianTrace.event(this, "оружие: TACZ из инвентаря, слот " + slot);
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * Убирает оружие TACZ из руки на время еды.
+     *
+     * <p>Хлеб кладётся в руку поверх стека, а NPC, в отличие от игрока, старое
+     * оружие не сохраняет — оно просто исчезало, и после еды в руке оказывался
+     * новый арбалет. Поэтому оружие переезжает в инвентарь и возвращается
+     * оттуда через {@link #equipGunFromInventory(ItemStack)}.
+     */
+    public boolean canStowGunForEating() {
+        ItemStack held = this.getMainHandItem();
+        if (!NpcGuns.isGun(held)) {
+            return true;
+        }
+        // Симулируем вставку по всем слотам: оружие может поместиться не
+        // в первый слот, а в любой свободный или совместимый слот инвентаря.
+        ItemStack remaining = held.copy();
+        for (int slot = 0; slot < this.getInventory().getSlots() && !remaining.isEmpty(); slot++) {
+            remaining = this.getInventory().insertItem(slot, remaining, true);
+        }
+        return remaining.isEmpty();
+    }
+
+    public boolean stowGunForEating() {
+        ItemStack held = this.getMainHandItem();
+        if (!NpcGuns.isGun(held)) {
+            return true;
+        }
+
+        // Повторяем ту же проверку перед реальной вставкой, чтобы не потерять
+        // оружие, если инвентарь изменился после canUse().
+        if (!this.canStowGunForEating()) {
+            GuardianTrace.event(this, "оружие: не удалось убрать для еды");
+            return false;
+        }
+
+        ItemStack remaining = held;
+        for (int slot = 0; slot < this.getInventory().getSlots() && !remaining.isEmpty(); slot++) {
+            remaining = this.getInventory().insertItem(slot, remaining, false);
+        }
+        GuardianTrace.event(this, "оружие: убрано на время еды");
+        return remaining.isEmpty();
+    }
+
+    /**
+     * Поза «оружие поднято» — визуальное состояние, не боевое.
+     *
+     * <p>Страж поднимает оружие к плечу, когда цель видна и попадает в окно
+     * стрельбы, и опускает, когда уходит в ближний бой, теряет цель или цель
+     * вышла из окна. Для оружия TACZ тот же флаг дублируется в
+     * {@code IGunOperator.aim}, чтобы мод считал стража прицелившимся.
+     */
+    private void updateWeaponRaised() {
+        ItemStack weapon = this.getMainHandItem();
+        boolean gun = NpcGuns.isGun(weapon);
+        boolean raised = false;
+        boolean crossbow = weapon.is(Items.CROSSBOW);
+        LivingEntity target = this.getTarget();
+        boolean combat = this.isCombatGoalActive();
+        boolean melee = this.isMeleeActive();
+        boolean reloadActive = gun && NpcGuns.isReloading(this);
+        boolean needsReload = false;
+        boolean needsReloadChecked = false;
+        String lowerReason = !gun && !crossbow ? "not_ranged_weapon"
+                : !combat ? "combat_inactive"
+                : melee && !this.isPanicking() ? "melee_active"
+                : target == null ? "no_target"
+                : !target.isAlive() ? "target_dead"
+                : "not_ready";
+        if ((gun || crossbow) && combat && (!melee || this.isPanicking())
+                && target != null && target.isAlive()) {
+            // У оружия TACZ окно шире: им достают и на подходе, и вплотную,
+            // когда страж пятится от крипера. Арбалет живёт по старым числам.
+            double max = gun ? GuardianTuning.GUN_FIRE_MAX_DISTANCE : GuardianTuning.FIRE_MAX_DISTANCE;
+            double min = gun ? GuardianTuning.GUN_FIRE_MIN_DISTANCE : GuardianTuning.FIRE_MIN_DISTANCE;
+            double distance = this.distanceTo(target);
+            boolean visible = this.getSensing().hasLineOfSight(target);
+            if (distance > max) {
+                lowerReason = "out_of_range";
+            } else if (distance < min) {
+                lowerReason = "too_close";
+            } else if (!visible) {
+                lowerReason = "no_line_of_sight";
+            } else {
+                raised = true;
+                lowerReason = "ready";
+            }
+            if (raised && this.isRetreating() && !this.isStandoffReached()) {
+                // Первый рубеж ещё не занят, а враг подошёл ближе безопасной
+                // дистанции: сначала отход, оружие поднимем после него.
+                raised = false;
+                lowerReason = "retreat_to_safe_distance";
+                this.combatPoseGraceTicks = 0;
+            }
+            if (gun) {
+                boolean hasAmmo = NpcGuns.hasAmmoToAim(this);
+                if (!hasAmmo) {
+                    // Ни в магазине, ни в патроннике, ни в инвентаре нет патронов:
+                    // поднимать ствол и целиться нечем, поэтому стойка не занимается.
+                    raised = false;
+                    lowerReason = "no_ammo";
+                    this.gunDrawWait = 0;
+                    this.gunDrawAnimTicks = 0;
+                    this.combatPoseGraceTicks = 0;
+                }
+                // Оружие показываем раньше прицела: draw() в TACZ снимает aim
+                // и роняет руки, поэтому на первый выстрел его оставлять нельзя.
+                if (raised && !NpcGuns.isDrawn(this) && this.gunDrawWait < 40) {
+                    this.gunDrawWait++;
+                    raised = false;
+                    lowerReason = "draw";
+                    if (this.gunDrawCooldown <= 0) {
+                        NpcGuns.prepareDraw(this);
+                        this.gunDrawCooldown = 5;
+                    }
+                } else {
+                    this.gunDrawWait = 0;
+                }
+                // Пока TACZ проигрывает анимацию показа оружия, ствол уходит
+                // вниз и возвращается: если поднять прицел в этот момент,
+                // страж «поднимает и роняет» руки перед первым выстрелом.
+                // Ждём окончания показа, но не дольше 20 тиков — зависший
+                // счётчик TACZ не должен навсегда запретить прицел.
+                if (raised && NpcGuns.isDrawing(this) && this.gunDrawAnimTicks < 20) {
+                    this.gunDrawAnimTicks++;
+                    raised = false;
+                    lowerReason = "draw_running";
+                } else {
+                    this.gunDrawAnimTicks = 0;
+                }
+                // Перезарядка не снимает стойку: игрок с зажатой ПКМ тоже
+                // продолжает целиться, пока меняет магазин. Флаг отвечает
+                // только за позу, а выстрел запрещён отдельно — через gunAimTicks.
+                // Если магазин и патронник пусты, сначала перезаряжаемся,
+                // но только когда в инвентаре есть подходящие патроны.
+                if (hasAmmo && reloadActive) {
+                    lowerReason = "reload_active";
+                } else if (raised) {
+                    needsReload = NpcGuns.needsReloadBeforeAiming(this);
+                    needsReloadChecked = true;
+                    if (needsReload) {
+                        lowerReason = "needs_reload";
+                        if (this.gunReloadCooldown <= 0) {
+                            if (NpcGuns.prepareForReload(this)) {
+                                NpcGuns.reload(this);
+                                this.gunReloadCooldown = 40;
+                            } else {
+                                // Первый запрос только инициализирует оружие через draw().
+                                this.gunReloadCooldown = 2;
+                            }
+                        }
+                    }
+                }
+            }
+            if (gun && !raised && this.tickCount % 20 == 0) {
+                GuardianTrace.event(this, "gun: не поднято dist=" + (Math.round(distance * 10) / 10.0D)
+                        + " окно=" + min + ".." + max + " видно=" + visible
+                        + " причина=" + lowerReason
+                        + (visible ? "" : " мешает=" + describeLineBlocker(target)));
+            }
+        } else if (target != null && target.isAlive() && this.tickCount % 20 == 0) {
+            // Сюда попадаем, когда стрелять нечем или сейчас не время: показываем,
+            // что реально в руке, — иначе «gun:» молчит и причину не видно.
+            GuardianTrace.event(this, "рука=" + weapon.getItem() + " gun=" + gun
+                    + " арбалет=" + crossbow + " бой=" + combat + " меч=" + melee
+                    + " паника=" + this.isPanicking());
+        }
+        // Таймер относится только к визуальному выходу из боевой позы.
+        // Обновляем его по фактической готовности оружия, а не по синхронизированному
+        // isWeaponRaised(): последний включает сам grace и иначе мог бы бесконечно
+        // продлевать задержку, пока боевой goal активен.
+        if (!gun && !crossbow) {
+            this.combatPoseGraceTicks = 0;
+        } else if (raised) {
+            this.combatPoseGraceTicks = GuardianTuning.COMBAT_POSE_EXIT_DELAY_TICKS;
+        } else if (this.combatPoseGraceTicks > 0) {
+            this.combatPoseGraceTicks--;
+        }
+
+        // Grace сохраняет только позу и TaCZ aim. Реальная готовность raised по-прежнему
+        // управляет gunAimTicks и стрельбой, поэтому это не задерживает выбор цели.
+        boolean poseRaised = raised || this.combatPoseGraceTicks > 0;
+        this.setWeaponRaised(poseRaised);
+        if (gun && raised != this.gunTraceRaised) {
+            this.gunTraceRaised = raised;
+            this.gunTraceUntilTick = this.tickCount + 20;
+        }
+        this.gunAimTicks = gun && raised && !NpcGuns.isReloading(this) && !needsReload
+                ? Math.min(this.gunAimTicks + 1, GuardianTuning.GUN_AIM_SETTLE_TICKS)
+                : 0;
+        if (gun) {
+            boolean reloading = NpcGuns.isReloading(this);
+            boolean bolting = NpcGuns.isBolting(this);
+            boolean drawing = NpcGuns.isDrawing(this);
+            boolean taczAiming = NpcGuns.isAiming(this);
+            // TACZ сам сбрасывает aim при перезарядке/досылании, в том числе
+            // при forceAimExitOnReload. Одного локального gunAiming недостаточно:
+            // после такого сброса он может считать, что команда aim(true) уже отправлена.
+            // Сверяем фактическое состояние TACZ и восстанавливаем прицел после
+            // завершения операции, не заспамливая API во время самой операции.
+            boolean needsAimSync = this.gunAiming != poseRaised
+                    || (!reloading && !bolting && !drawing && taczAiming != poseRaised);
+            if (needsAimSync) {
+                this.gunAiming = poseRaised;
+                NpcGuns.setAiming(this, poseRaised);
+                LivingEntity traceTarget = this.getTarget();
+                GuardianTrace.event(this, (poseRaised ? "gun: поднят" : "gun: опущен")
+                        + " тик=" + this.tickCount
+                        + " dist=" + (traceTarget == null ? -1.0D
+                                : Math.round(this.distanceTo(traceTarget) * 10) / 10.0D)
+                        + " видно=" + (traceTarget != null && this.getSensing().hasLineOfSight(traceTarget))
+                        + " бой=" + this.isCombatGoalActive() + " меч=" + this.isMeleeActive()
+                        + " причина=" + (raised ? "ready" : lowerReason)
+                        + " reloadActive=" + reloadActive
+                        + " needsReload=" + (needsReloadChecked ? String.valueOf(needsReload) : "not_checked")
+                        + " gunReloadCooldown=" + this.gunReloadCooldown
+                        + (gun ? " ammo={" + NpcGuns.describe(this) + "}" : "")
+                        + " перезарядка=" + reloading + " досылание=" + bolting
+                        + " TACZ_aim_до=" + taczAiming
+                        + " aim=" + this.gunAimTicks);
+            }
+            // Потиковая трасса: только в окне 20 тиков после смены позы
+            // или выстрела. Нужна, чтобы поймать момент, когда руки падают
+            // между подъёмом и выстрелом, — раз в 20 тиков этот переход
+            // в лог не попадает.
+            if (this.tickCount <= this.gunTraceUntilTick) {
+                GuardianTrace.event(this, "gun: тик " + this.tickCount
+                        + " raised=" + raised
+                        + " aim=" + this.gunAimTicks + "/" + GuardianTuning.GUN_AIM_SETTLE_TICKS
+                        + " taczAim=" + taczAiming
+                        + " drawn=" + NpcGuns.isDrawn(this)
+                        + " drawing=" + drawing
+                        + " reloading=" + reloading
+                        + " bolting=" + bolting
+                        + " shotDelay=" + this.gunShotDelay
+                        + " drawCooldown=" + this.gunDrawCooldown
+                        + " result=" + NpcGuns.lastResult(this));
+            }
+        }
+        // Временная диагностика: серверный снимок для сопоставления с клиентским
+        // прогрессом — raised, gunAimTicks и номер текущей цели.
+        if (gun && this.tickCount % 20 == 0) {
+            GuardianTrace.event(this, "gun: снимок raised=" + raised
+                    + " aim=" + this.gunAimTicks + "/" + GuardianTuning.GUN_AIM_SETTLE_TICKS
+                    + " цель=" + (this.getTarget() == null ? "-" : this.getTarget().getId()));
+        }
+    }
+
     // ==================== Стрельба ====================
+
+    /**
+     * Какой блок закрывает линию огня до цели.
+     *
+     * <p>Нужен трассировке: «видно=false» без причины не отличить от ошибки
+     * в самой проверке обзора. «нет преграды» — обзор режет не блок.
+     */
+    private String describeLineBlocker(LivingEntity target) {
+        ClipContext context = new ClipContext(
+                this.getEyePosition(), target.getEyePosition(),
+                ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, this);
+        BlockHitResult hit = this.level().clip(context);
+        if (hit.getType() == HitResult.Type.MISS) {
+            return "нет преграды";
+        }
+        BlockPos pos = hit.getBlockPos();
+        return this.level().getBlockState(pos).getBlock() + " @" + pos.toShortString();
+    }
+
+    /**
+     * Стрельба из оружия TACZ: решение принимает мод, мы держим ритм.
+     *
+     * <p>Стреляем только из прицела — без цели в окне и без прямой видимости
+     * патроны не тратятся. Что случилось (пустой магазин, нужно досылание,
+     * оружие ещё не достали) мод сообщает результатом выстрела, поэтому своих
+     * догадок о состоянии оружия здесь нет.
+     */
+    private void updateGunCombat(LivingEntity target) {
+        if (this.gunShotDelay > 0) {
+            this.gunShotDelay--;
+        }
+        if (this.gunReloadCooldown > 0) {
+            this.gunReloadCooldown--;
+        }
+        if (this.gunDrawCooldown > 0) {
+            this.gunDrawCooldown--;
+        }
+        if (!this.isWeaponRaised() || this.gunShotDelay > 0) {
+            return;
+        }
+        // Сначала прицел, потом выстрел: TACZ доводит оружие к глазу не мгновенно.
+        if (this.gunAimTicks < GuardianTuning.GUN_AIM_SETTLE_TICKS) {
+            if (this.tickCount % 20 == 0) {
+                GuardianTrace.event(this, "gun: прицел " + this.gunAimTicks
+                        + "/" + GuardianTuning.GUN_AIM_SETTLE_TICKS);
+            }
+            return;
+        }
+
+        NpcGuns.FireOutcome outcome = NpcGuns.fire(this, target);
+        if (this.tickCount % 20 == 0) {
+            GuardianTrace.event(this, "gun: result=" + NpcGuns.lastResult(this)
+                    + " outcome=" + outcome
+                    + " | " + NpcGuns.describe(this)
+                    + " | " + NpcGuns.describeOperatorState(this));
+        }
+        switch (outcome) {
+            case FIRED -> {
+                this.gunShotDelay = 2;
+                // Выстрел тоже открывает окно: TaCZ играет свою анимацию
+                // отдачи, и его нужно видеть рядом с нашими углами рук.
+                this.gunTraceUntilTick = this.tickCount + 20;
+            }
+            case NEEDS_RELOAD -> {
+                this.gunShotDelay = 10;
+                if (this.gunReloadCooldown <= 0) {
+                    NpcGuns.reload(this);
+                    this.gunReloadCooldown = 40;
+                }
+            }
+            default -> {
+                this.gunShotDelay = 5;
+                if (this.tickCount % 20 == 0) {
+                    GuardianTrace.event(this, "gun: " + outcome);
+                }
+            }
+        }
+    }
 
     /**
      * Заряд и выстрел. Вынесено из гола в сущность, чтобы паника и обычный бой
@@ -1207,6 +1625,11 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         LivingEntity target = this.getTarget();
         if (target == null || !target.isAlive()) {
             this.resetChargeTime();
+            return;
+        }
+
+        if (NpcGuns.isGun(this.getMainHandItem())) {
+            this.updateGunCombat(target);
             return;
         }
 
@@ -1259,7 +1682,7 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         ItemStack weapon = this.getMainHandItem();
         if (!weapon.is(Items.CROSSBOW)) return;
 
-        this.shotsFired++;
+        this.diagnostics.countShot();
         GuardianTrace.event(this, "выстрел");
 
         // Ванильная стрела. Отдельный подкласс не нужен: «отскок» при отменённом
@@ -1404,21 +1827,7 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
 
     /** Регистрация попадания стрелы (вызывается из обработчика урона). */
     public void onArrowHit(float amount) {
-        this.arrowsHit++;
-        this.damageDealt += amount;
-        GuardianTrace.event(this, "попадание стрелы " + GuardianSnapshot.fmt(amount, 1));
-    }
-
-    public int getShotsFired() {
-        return this.shotsFired;
-    }
-
-    public int getArrowsHit() {
-        return this.arrowsHit;
-    }
-
-    public float getDamageDealt() {
-        return this.damageDealt;
+        this.diagnostics.countArrowHit(this, amount);
     }
 
     // ==================== Зов о помощи ====================
@@ -1495,11 +1904,6 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         return this.rallyPoint;
     }
 
-    @Nullable
-    public LivingEntity getRallyTarget() {
-        return this.rallyTarget;
-    }
-
     public void clearRally() {
         this.rallyPoint = null;
         this.rallyTarget = null;
@@ -1543,7 +1947,8 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
     public void strafeWithSpeed(float forwards, float right, double blocksPerTick) {
         this.guardianMoveControl.setKeepYaw(true);
         this.bodyFacesTarget = true;
-        this.guardianMoveControl.strafeWithSpeed(forwards, right, blocksPerTick);
+        this.guardianMoveControl.strafeWithSpeed(forwards, right,
+                this.combatMoveSpeed(blocksPerTick));
     }
 
     /**
@@ -1592,6 +1997,33 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
     }
 
     /**
+     * Держит ли страж сейчас стойку оружия: целится из TaCZ или перезаряжается.
+     *
+     * <p>Берётся фактическое состояние мода (после синхронизации), а не наша
+     * поза: при перезарядке TaCZ опускает прицел, но замедление обязано
+     * остаться. Ближний бой и арбалет без TaCZ сюда не входят.
+     */
+    public boolean isAimMoveSlowed() {
+        if (this.isMeleeActive()) {
+            return false;
+        }
+        return NpcGuns.isAiming(this) || NpcGuns.isReloading(this);
+    }
+
+    /** Запрошенная скорость шага с поправкой на стойку оружия. */
+    private double combatMoveSpeed(double blocksPerTick) {
+        if (!this.isAimMoveSlowed()) {
+            return blocksPerTick;
+        }
+        // Отход — отдельный коэффициент: с общим 0.30 страж пятился на 0.075
+        // блока за тик и не отрывался ни от кого, кто идёт быстрее 0.075.
+        double factor = this.isRetreating()
+                ? GuardianTuning.RETREAT_MOVE_FACTOR
+                : GuardianTuning.AIM_MOVE_FACTOR;
+        return blocksPerTick * factor;
+    }
+
+    /**
      * Идти к точке по маршруту.
      *
      * <p>Тело ведёт маршрут (ванильная навигация обходит стены, ищет выход из
@@ -1603,7 +2035,7 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         this.guardianMoveControl.clearStrafe();
         this.guardianMoveControl.setKeepYaw(false);
         this.bodyFacesTarget = false;
-        double modifier = blocksPerTick
+        double modifier = this.combatMoveSpeed(blocksPerTick)
                 / Math.max(0.01D, this.getAttributeValue(Attributes.MOVEMENT_SPEED));
         this.navigateTo(x, y, z, modifier);
     }
@@ -1683,8 +2115,11 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         // моб отталкивается сразу, и ждать разгона нельзя — иначе отходящий
         // страж не успевает отойти от подошедшего вплотную врага (тот за это
         // время успевает подойти ещё на блок). На ходу скорость меняется плавно.
-        double accel = this.moveSpeed <= 1.0E-4D ? speed : GuardianTuning.MOVE_ACCELERATION;
-        double speedDiff = speed - this.moveSpeed;
+        // В стойке прицела/перезарядки цель скорости ниже, поэтому разгон и
+        // торможение остаются такими же плавными, а не превращаются в рывок.
+        double targetSpeed = this.combatMoveSpeed(speed);
+        double accel = this.moveSpeed <= 1.0E-4D ? targetSpeed : GuardianTuning.MOVE_ACCELERATION;
+        double speedDiff = targetSpeed - this.moveSpeed;
         if (speedDiff > accel) {
             speedDiff = accel;
         } else if (speedDiff < -accel) {
@@ -1707,16 +2142,6 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         this.setDeltaMovement(dirX * this.moveSpeed, delta.y, dirZ * this.moveSpeed);
     }
 
-    /** Гасит горизонтальное движение, оставляя вертикальную скорость. */
-    public void stopHorizontalMovement() {
-        this.moveSpeed = 0.0D;
-        if (this.isInWater()) {
-            return;
-        }
-        Vec3 delta = this.getDeltaMovement();
-        this.setDeltaMovement(0.0D, delta.y, 0.0D);
-    }
-
     /** Текущий сглаженный курс движения (градусы) — для диагностики. */
     public float getMoveYaw() {
         return this.moveYaw;
@@ -1733,6 +2158,8 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
     private double navTargetY = 0.0D;
     private double navTargetZ = 0.0D;
     private int navRetargetTimer = 0;
+    /** Скорость, с которой построен текущий маршрут; NaN — маршрута ещё нет. */
+    private double navSpeed = Double.NaN;
 
     /**
      * Задаёт точку, к которой нужно дойти.
@@ -1758,16 +2185,21 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         // пересчитываем по таймеру, а быстрое смещение цели учитываем только
         // тогда, когда цель ушла совсем.
         boolean targetMoved = (dx * dx + dz * dz) > 25.0D;
+        // Смена скорости (вход в стойку прицела/перезарядку и выход из неё)
+        // должна применяться сразу, а не через NAV_RETARGET_INTERVAL тиков:
+        // иначе замедление запаздывает на полсекунды и читается как рывок.
+        boolean speedChanged = Double.compare(speed, this.navSpeed) != 0;
 
         // Путь перестраивается по таймеру, а не «как только закончился»: на
         // короткой дистанции маршрут строился бы каждый тик (дорого).
-        if (this.navRetargetTimer <= 0 || targetMoved) {
+        if (this.navRetargetTimer <= 0 || targetMoved || speedChanged) {
             long start = System.nanoTime();
             this.getNavigation().moveTo(x, y, z, speed);
             PerfDiagnostics.addPathRebuild(System.nanoTime() - start);
             this.navTargetX = x;
             this.navTargetY = y;
             this.navTargetZ = z;
+            this.navSpeed = speed;
             this.navRetargetTimer = GuardianTuning.NAV_RETARGET_INTERVAL;
         }
     }
@@ -1790,80 +2222,14 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         if (this.level().isClientSide || !GuardianTrace.isEnabled()) {
             return;
         }
-        if (this.tickCount - this.lastNavResetLogTick < GuardianTuning.NAV_RESET_LOG_COOLDOWN) {
+        if (!this.diagnostics.shouldLogNavReset(this.tickCount)) {
             return;
         }
-        this.lastNavResetLogTick = this.tickCount;
-        GuardianTrace.event(this, "сброс маршрута: " + resolveNavResetCaller()
+        this.diagnostics.markNavResetLogged(this.tickCount);
+        GuardianTrace.event(this, "сброс маршрута: " + GuardianDiagnostics.resolveNavResetCaller()
                 + " | op=" + this.guardianMoveControl.getOperationName()
                 + " | strafe=" + this.guardianMoveControl.isOurStepActive());
     }
-
-    /**
-     * Кто вызвал {@link #resetNavigationTarget()} — по стеку.
-     *
-     * <p>Возвращает ближайший кадр вне этого класса: по нему видно, какой гол
-     * или какое состояние сбрасывает маршрут.
-     */
-    private String resolveNavResetCaller() {
-        StackTraceElement[] frames = Thread.currentThread().getStackTrace();
-        String self = BaseGuardianEntity.class.getName();
-        for (StackTraceElement frame : frames) {
-            String cls = frame.getClassName();
-            if (cls.equals(self) || cls.equals(Thread.class.getName())) {
-                continue;
-            }
-            String simple = cls.substring(cls.lastIndexOf('.') + 1);
-            return simple + "." + frame.getMethodName();
-        }
-        return "неизвестно";
-    }
-
-    /**
-     * Двигает стража по маршруту навигации.
-     *
-     * <p>Направление берётся из {@code MoveControl} — это следующий узел маршрута,
-     * который выставила навигация. Скорость пишется в мировых координатах, поэтому
-     * курс тела (который держим развёрнутым к врагу) не искажает направление.
-     *
-     * <p>Навигация при этом не управляет скоростью: {@code MoveControl} сбрасывает
-     * своё состояние в том же тике, поэтому вклад в движение от навигации равен нулю.
-     *
-     * @param fallbackDir прямое направление на случай, когда пути нет (например, в воде)
-     * @return true, если страж двигается по маршруту
-     */
-    public boolean moveAlongPath(double speed, Vec3 fallbackDir) {
-        if (this.isInWater()) {
-            // Наземная навигация в воде не работает — плывём напрямую.
-            this.moveDirectly(fallbackDir, speed);
-            return true;
-        }
-
-        MoveControl moveControl = this.getMoveControl();
-        double wantedX = moveControl.getWantedX();
-        double wantedZ = moveControl.getWantedZ();
-
-        Vec3 dir = new Vec3(wantedX - this.getX(), 0.0D, wantedZ - this.getZ());
-        if (dir.lengthSqr() < 1.0E-4D) {
-            // Маршрута нет — идти некуда, страж стоит на месте.
-            return false;
-        }
-
-        this.moveDirectly(dir.normalize(), speed);
-        return true;
-    }
-
-
-
-
-
-    /**
-     * Подбирает направление, в котором можно двигаться: если «прямо» перекрыто,
-     * пробует обойти препятствие под углами. Это убирает «зависание» в стене.
-     */
-
-
-
 
     /**
      * Разворачивает тело и голову к цели. Страж всегда смотрит на врага лицом,
@@ -1873,76 +2239,126 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         double dx = target.getX() - this.getX();
         double dz = target.getZ() - this.getZ();
         double dy = target.getEyeY() - this.getEyeY();
-
-        // --- Курс тела ---
-        // Правильная формула (см. yawToTarget): с перепутанными аргументами
-        // тело доворачивалось зеркально — мимо цели.
         float desiredYaw = yawToTarget(dx, dz);
 
-        // Доворот плавный, как у ванильных мобов: доля от расхождения за тик
-        // (экспоненциальное сглаживание) плюс жёсткий предел скорости.
-        // Экспоненциальная часть даёт естественное замедление к цели, а предел
-        // не даёт прыгнуть на 180° за один кадр.
-        float diff = Mth.wrapDegrees(desiredYaw - this.bodyYaw);
-        if (Math.abs(diff) <= GuardianTuning.FACE_SNAP_ANGLE) {
-            // Доворачиваем точно и дальше не трогаем. Иначе угол вечно
-            // приближается к цели и пакет поворота уходит каждый тик зря.
-            this.bodyYaw = desiredYaw;
+        // Последовательный поворот включаем только когда страж стоит на месте.
+        // Активный strafe (в том числе отступление лицом к врагу), режим паники
+        // и движение по маршруту сохраняют прежнюю схему одновременного поворота.
+        boolean headFirstTurn = this.bodyFacesTarget
+                && !this.guardianMoveControl.isOurStepActive()
+                && !this.isRetreating()
+                && this.getDeltaMovement().horizontalDistanceSqr() <= 0.0025D;
+        if (headFirstTurn) {
+            if (this.headLedTurnTarget == null || !this.headLedTurnTarget.equals(target.getUUID())) {
+                this.headLedTurnTarget = target.getUUID();
+                this.headLedBodyTurnActive = false;
+            }
         } else {
-            float step = Mth.clamp(diff * GuardianTuning.FACE_SMOOTHING,
-                    -GuardianTuning.FACE_TURN_SPEED_DEG, GuardianTuning.FACE_TURN_SPEED_DEG);
-            this.bodyYaw = Mth.wrapDegrees(this.bodyYaw + step);
+            this.headLedTurnTarget = null;
+            this.headLedBodyTurnActive = false;
         }
 
-        // --- Курс головы ---
-        // Голова следит за целью ОТДЕЛЬНО от корпуса и доворачивается быстрее
-        // него — как у живого моба, который поворачивает голову, не разворачивая
-        // всего тела. Но, как и в ванили, она не может отойти от корпуса дальше
-        // чем на 75° (LookControl.clampHeadRotationToBody) — иначе гола
-        // дёргалась бы через пределы.
-        float desiredHeadYaw = yawToTarget(dx, dz);
-        float headDiff = Mth.wrapDegrees(desiredHeadYaw - this.headYaw);
-        if (Math.abs(headDiff) <= GuardianTuning.FACE_SNAP_ANGLE) {
-            this.headYaw = desiredHeadYaw;
+        if (headFirstTurn) {
+            // Этап 1: голова поворачивается к новой цели, пока корпус остаётся
+            // на месте. При отклонении около 40° включается этап 2, и корпус
+            // начинает сопровождать голову до совмещения с направлением цели.
+            this.advanceHeadYaw(desiredYaw);
+            float targetOffset = Mth.wrapDegrees(desiredYaw - this.bodyYaw);
+            float headOffset = Mth.wrapDegrees(this.headYaw - this.bodyYaw);
+            headOffset = Mth.clamp(headOffset,
+                    -GuardianTuning.MAX_HEAD_YAW_OFFSET, GuardianTuning.MAX_HEAD_YAW_OFFSET);
+            this.headYaw = Mth.wrapDegrees(this.bodyYaw + headOffset);
+
+            boolean headReachedTurnStart = Math.abs(targetOffset) > GuardianTuning.BODY_TURN_START_DEG
+                    && Math.signum(headOffset) == Math.signum(targetOffset)
+                    && Math.abs(headOffset) >= GuardianTuning.BODY_TURN_START_DEG
+                    - GuardianTuning.FACE_SNAP_ANGLE;
+            if (!this.headLedBodyTurnActive && headReachedTurnStart) {
+                this.headLedBodyTurnActive = true;
+            }
+
+            // Этап 2: корпус начинает прежний плавный доворот. Голова продолжает
+            // сопровождать цель и постепенно возвращается от предельного угла.
+            if (this.headLedBodyTurnActive && this.advanceBodyYaw(desiredYaw)) {
+                this.headLedBodyTurnActive = false;
+            }
         } else {
-            float headStep = Mth.clamp(headDiff * GuardianTuning.FACE_SMOOTHING,
-                    -GuardianTuning.FACE_HEAD_SPEED_DEG, GuardianTuning.FACE_HEAD_SPEED_DEG);
-            this.headYaw = Mth.wrapDegrees(this.headYaw + headStep);
+            // В движении и при отступлении оставляем прежнее одновременное
+            // наведение: это не меняет направление шага и механику стрельбы.
+            this.advanceBodyYaw(desiredYaw);
+            this.advanceHeadYaw(desiredYaw);
         }
-        float headOffset = Mth.clamp(Mth.wrapDegrees(this.headYaw - this.bodyYaw),
+
+        boolean gunAiming = NpcGuns.isGun(this.getMainHandItem())
+                && this.gunFacingGraceTicks > 0;
+        boolean bodyOnTarget = this.bodyFacesTarget || gunAiming;
+
+        // Голова никогда не выходит за допустимый угол относительно корпуса.
+        // Отсчёт идёт от того курса, который увидит клиент: при движении по
+        // маршруту корпус ведёт путь (yRot), а не доворот к цели (bodyYaw).
+        // Если мерить от bodyYaw, корпус и голова на клиенте расходятся больше
+        // человеческого предела, и руки разворачиваются на пол-оборота.
+        // Переключение отсчёта держим по нескольким тикам: временные флаги
+        // движения не должны давать разворот головы на мгновение и возврат.
+        if (bodyOnTarget) {
+            this.routeFacingTicks = 0;
+        } else if (this.routeFacingTicks < GuardianTuning.ROUTE_FACING_GRACE_TICKS) {
+            this.routeFacingTicks++;
+        }
+        boolean onAimCourse = bodyOnTarget
+                || this.routeFacingTicks < GuardianTuning.ROUTE_FACING_GRACE_TICKS;
+        float visibleBodyYaw = onAimCourse ? this.bodyYaw : this.getYRot();
+        float headOffset = Mth.clamp(Mth.wrapDegrees(this.headYaw - visibleBodyYaw),
                 -GuardianTuning.MAX_HEAD_YAW_OFFSET, GuardianTuning.MAX_HEAD_YAW_OFFSET);
-        this.headYaw = Mth.wrapDegrees(this.bodyYaw + headOffset);
+        this.headYaw = Mth.wrapDegrees(visibleBodyYaw + headOffset);
 
-        // --- Наклон головы ---
-        // Считаем вручную: LookControl каждый тик сбрасывает его в ноль и тут же
-        // наклоняет голову заново. Плюс ограничиваем наклон, чтобы цель ниже
-        // стража не заставляла страж разглядывать пол.
+        // Наклон головы ведётся отдельно от yaw и ограничен по вертикали.
         double horizontal = Math.sqrt(dx * dx + dz * dz);
         float desiredPitch = 0.0F;
         if (horizontal > 1.0E-4D || Math.abs(dy) > 1.0E-4D) {
             desiredPitch = (float) (-Math.toDegrees(Math.atan2(dy, horizontal)));
         }
-        desiredPitch = Mth.clamp(desiredPitch, -GuardianTuning.MAX_HEAD_PITCH, GuardianTuning.MAX_HEAD_PITCH);
+        desiredPitch = Mth.clamp(desiredPitch,
+                -GuardianTuning.MAX_HEAD_PITCH, GuardianTuning.MAX_HEAD_PITCH);
         this.headPitch = Mth.lerp(GuardianTuning.FACE_PITCH_SPEED, this.headPitch, desiredPitch);
 
-        if (this.bodyFacesTarget) {
-            // Тело развёрнуто на врага — курс применяем. При ходьбе по маршруту
-            // тело ведёт маршрут, и курс трогать нельзя.
+        if (bodyOnTarget) {
+            // При strafe bodyFacesTarget уже true: сохраняем штатный курс тела.
+            // На маршруте поворот остаётся прежним и не меняет вектор движения.
             this.setYRot(this.bodyYaw);
             this.yBodyRot = this.bodyYaw;
         }
         this.setYHeadRot(this.headYaw);
         this.setXRot(this.headPitch);
 
-        // Наклон головы клиент обнуляет каждый тик (LookControl), поэтому
-        // его дублируем в SynchedEntityData. Курс тела передавать не нужно:
-        // он идёт ванильным пакетом поворота и доступен клиенту как getYRot().
         this.entityData.set(DATA_HEAD_PITCH, this.headPitch);
         this.entityData.set(DATA_HEAD_YAW, this.headYaw);
-
-        // Без hasImpulse пакет с поворотом не уходит клиенту (сервер шлёт его
-        // только при движении или раз в 20 тиков).
         this.hasImpulse = true;
+    }
+
+    /** Плавно продвигает корпус к курсу, не меняя существующие скорости. */
+    private boolean advanceBodyYaw(float desiredYaw) {
+        float diff = Mth.wrapDegrees(desiredYaw - this.bodyYaw);
+        if (Math.abs(diff) <= GuardianTuning.FACE_SNAP_ANGLE) {
+            this.bodyYaw = desiredYaw;
+            return true;
+        }
+        float step = Mth.clamp(diff * GuardianTuning.FACE_SMOOTHING,
+                -GuardianTuning.FACE_TURN_SPEED_DEG, GuardianTuning.FACE_TURN_SPEED_DEG);
+        this.bodyYaw = Mth.wrapDegrees(this.bodyYaw + step);
+        return false;
+    }
+
+    /** Плавно продвигает голову к цели с прежней скоростью. */
+    private void advanceHeadYaw(float desiredYaw) {
+        float diff = Mth.wrapDegrees(desiredYaw - this.headYaw);
+        if (Math.abs(diff) <= GuardianTuning.FACE_SNAP_ANGLE) {
+            this.headYaw = desiredYaw;
+            return;
+        }
+        float step = Mth.clamp(diff * GuardianTuning.FACE_SMOOTHING,
+                -GuardianTuning.FACE_HEAD_SPEED_DEG, GuardianTuning.FACE_HEAD_SPEED_DEG);
+        this.headYaw = Mth.wrapDegrees(this.headYaw + step);
     }
 
     /**
@@ -1953,6 +2369,8 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
      * разглядывать пол или небо нечего.
      */
     public void turnTowardsYaw(float desiredYaw) {
+        this.headLedBodyTurnActive = false;
+        this.headLedTurnTarget = null;
         float previousBodyYaw = this.bodyYaw;
         float previousHeadYaw = this.headYaw;
 
@@ -2010,326 +2428,82 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         return this.damageStunTicks;
     }
 
-    /** Сколько тиков страж висит в воздухе, не падая. */
-    public int getAirborneTicks() {
-        return this.airborneTicks;
+    // ==================== Диагностика: тонкие мосты ====================
+    // Состояние и логика живут в GuardianDiagnostics. Здесь только проброс:
+    // голы, детектор и команды не знают, где именно лежит диагностика.
+
+    /** Диагностическое состояние стража. */
+    public GuardianDiagnostics diagnostics() {
+        return this.diagnostics;
     }
 
-    public void setAirborneTicks(int ticks) {
-        this.airborneTicks = ticks;
-    }
+    public int getAirborneTicks() { return this.diagnostics.getAirborneTicks(); }
+    public void setAirborneTicks(int ticks) { this.diagnostics.setAirborneTicks(ticks); }
 
-    // ==================== Доступ для GuardianHangDetector ====================
+    public String getTakeoffOperation() { return this.diagnostics.getTakeoffOperation(); }
+    public void setTakeoffOperation(String operation) { this.diagnostics.setTakeoffOperation(operation); }
 
-    /** Операция MoveControl в момент отрыва от земли — для диагностики подскоков. */
-    public String getTakeoffOperation() {
-        return this.takeoffOperation;
-    }
+    public boolean isWasAirborne() { return this.diagnostics.isWasAirborne(); }
+    public void setWasAirborne(boolean value) { this.diagnostics.setWasAirborne(value); }
 
-    public void setTakeoffOperation(String operation) {
-        this.takeoffOperation = operation;
-    }
+    public int getLastLandingTick() { return this.diagnostics.getLastLandingTick(); }
+    public void setLastLandingTick(int tick) { this.diagnostics.setLastLandingTick(tick); }
 
-    public boolean isWasAirborne() {
-        return this.wasAirborne;
-    }
+    public int getBounceCount() { return this.diagnostics.getBounceCount(); }
+    public void setBounceCount(int count) { this.diagnostics.setBounceCount(count); }
 
-    public void setWasAirborne(boolean value) {
-        this.wasAirborne = value;
-    }
+    public boolean isBounceReported() { return this.diagnostics.isBounceReported(); }
+    public void setBounceReported(boolean reported) { this.diagnostics.setBounceReported(reported); }
 
-    public int getLastLandingTick() {
-        return this.lastLandingTick;
-    }
+    public int getSinkingTicks() { return this.diagnostics.getSinkingTicks(); }
+    public void setSinkingTicks(int ticks) { this.diagnostics.setSinkingTicks(ticks); }
 
-    public void setLastLandingTick(int tick) {
-        this.lastLandingTick = tick;
-    }
+    public boolean isSinkingReported() { return this.diagnostics.isSinkingReported(); }
+    public void setSinkingReported(boolean reported) { this.diagnostics.setSinkingReported(reported); }
 
-    public int getBounceCount() {
-        return this.bounceCount;
-    }
+    public boolean isHangReported() { return this.diagnostics.isHangReported(); }
+    public void setHangReported(boolean reported) { this.diagnostics.setHangReported(reported); }
 
-    public void setBounceCount(int count) {
-        this.bounceCount = count;
-    }
+    public boolean isPrevGroundedDiag() { return this.diagnostics.isPrevGroundedDiag(); }
+    public void setPrevGroundedDiag(boolean value) { this.diagnostics.setPrevGroundedDiag(value); }
 
-    public boolean isBounceReported() {
-        return this.bounceReported;
-    }
+    public double getLastGroundToggleY() { return this.diagnostics.getLastGroundToggleY(); }
+    public void setLastGroundToggleY(double value) { this.diagnostics.setLastGroundToggleY(value); }
 
-    public void setBounceReported(boolean reported) {
-        this.bounceReported = reported;
-    }
+    public int getLastGroundToggleTick() { return this.diagnostics.getLastGroundToggleTick(); }
+    public void setLastGroundToggleTick(int tick) { this.diagnostics.setLastGroundToggleTick(tick); }
 
-    public int getSinkingTicks() {
-        return this.sinkingTicks;
-    }
+    public int getFloatHangCount() { return this.diagnostics.getFloatHangCount(); }
+    public void setFloatHangCount(int count) { this.diagnostics.setFloatHangCount(count); }
 
-    public void setSinkingTicks(int ticks) {
-        this.sinkingTicks = ticks;
-    }
+    public double getAirborneYSpan() { return this.diagnostics.getAirborneYSpan(); }
+    public void setAirborneYSpan(double value) { this.diagnostics.setAirborneYSpan(value); }
 
-    public boolean isSinkingReported() {
-        return this.sinkingReported;
-    }
+    public boolean isFloatHangReported() { return this.diagnostics.isFloatHangReported(); }
+    public void setFloatHangReported(boolean reported) { this.diagnostics.setFloatHangReported(reported); }
 
-    public void setSinkingReported(boolean reported) {
-        this.sinkingReported = reported;
-    }
-
-    /** Отчёт о зависании уже был отправлен. */
-    public boolean isHangReported() {
-        return this.hangReported;
-    }
-
-    public void setHangReported(boolean reported) {
-        this.hangReported = reported;
-    }
-
-    // ==================== Доступ для замеров M1–M5 ====================
-    // Ниже — только диагностика. Поведение стражa эти методы не меняют:
-    // ни один из них не вызывается из игровой логики, кроме самого детектора.
-
-    /** Значение onGround в прошлом тике (для поиска переключений). */
-    public boolean isPrevGroundedDiag() {
-        return this.prevGroundedDiag;
-    }
-
-    public void setPrevGroundedDiag(boolean value) {
-        this.prevGroundedDiag = value;
-    }
-
-    /** y в момент последнего переключения onGround. */
-    public double getLastGroundToggleY() {
-        return this.lastGroundToggleY;
-    }
-
-    public void setLastGroundToggleY(double value) {
-        this.lastGroundToggleY = value;
-    }
-
-    /** Тик последнего переключения onGround. */
-    public int getLastGroundToggleTick() {
-        return this.lastGroundToggleTick;
-    }
-
-    public void setLastGroundToggleTick(int tick) {
-        this.lastGroundToggleTick = tick;
-    }
-
-    /** Сколько переключений onGround в текущей серии. */
-    public int getFloatHangCount() {
-        return this.floatHangCount;
-    }
-
-    public void setFloatHangCount(int count) {
-        this.floatHangCount = count;
-    }
-
-    /** Наибольшее отклонение по высоте за текущую воздушную фазу. */
-    public double getAirborneYSpan() {
-        return this.airborneYSpan;
-    }
-
-    public void setAirborneYSpan(double value) {
-        this.airborneYSpan = value;
-    }
-
-    /** Серия «невидимого полублока» уже отчиталась. */
-    public boolean isFloatHangReported() {
-        return this.floatHangReported;
-    }
-
-    public void setFloatHangReported(boolean reported) {
-        this.floatHangReported = reported;
-    }
-
-    /**
-     * Снимок тика для замера M1 — БЕЗ аллокаций.
-     *
-     * <p>Копится каждый тик, но никуда не пишется, пока не сработает детектор.
-     * Так сделано специально: диагностика не должна стоить памяти в горячем
-     * пути, иначе она сама станет источником лагов.
-     *
-     * @param grounded  {@code onGround()} в этот тик
-     * @param y         высота стражa
-     * @param vy        вертикальная скорость
-     * @param zza       вход «вперёд/назад» ({@code MoveControl} пишет его)
-     * @param xxa       вход «влево/вправо»
-     * @param jumping   флаг прыжка
-     * @param opOrdinal порядковый номер операции {@code MoveControl}
-     */
     public void pushMotionTrail(boolean grounded, double y, double vy,
                                 float zza, float xxa, boolean jumping, int opOrdinal,
                                 int stunTicks, boolean horizontalCollision) {
-        this.trailY[this.trailHead] = y;
-        this.trailVy[this.trailHead] = vy;
-        this.trailZza[this.trailHead] = zza;
-        this.trailXxa[this.trailHead] = xxa;
-        this.trailGrounded[this.trailHead] = grounded;
-        this.trailJumping[this.trailHead] = jumping;
-        this.trailOp[this.trailHead] = opOrdinal;
-        this.trailStun[this.trailHead] = stunTicks;
-        this.trailHcoll[this.trailHead] = horizontalCollision;
-        this.trailHead = (this.trailHead + 1) % GuardianTuning.MOTION_TRAIL_TICKS;
-        if (this.trailSize < GuardianTuning.MOTION_TRAIL_TICKS) {
-            this.trailSize++;
-        }
+        this.diagnostics.pushMotionTrail(grounded, y, vy, zza, xxa, jumping, opOrdinal,
+                stunTicks, horizontalCollision);
     }
 
-    /** Есть ли накопленный след движения. */
-    public boolean hasMotionTrail() {
-        return this.trailSize > 0;
-    }
+    public boolean hasMotionTrail() { return this.diagnostics.hasMotionTrail(); }
+    public String describeMotionTrail() { return this.diagnostics.describeMotionTrail(); }
+    public void clearMotionTrail() { this.diagnostics.clearMotionTrail(); }
 
-    /**
-     * След движения одной строкой — от самого старого снимка к самому свежему.
-     *
-     * <p>Формат: {@code y/vy/g/j/zza/xxa/op}. Строка собирается только в момент
-     * отчёта, поэтому её стоимость не важна.
-     */
-    public String describeMotionTrail() {
-        if (this.trailSize == 0) {
-            return "-";
-        }
-        StringBuilder sb = new StringBuilder();
-        int start = (this.trailHead - this.trailSize + GuardianTuning.MOTION_TRAIL_TICKS)
-                % GuardianTuning.MOTION_TRAIL_TICKS;
-        for (int i = 0; i < this.trailSize; i++) {
-            int idx = (start + i) % GuardianTuning.MOTION_TRAIL_TICKS;
-            if (i > 0) {
-                sb.append(" ; ");
-            }
-            sb.append(GuardianSnapshot.fmt(this.trailY[idx], 2))
-                    .append('/').append(GuardianSnapshot.fmt(this.trailVy[idx], 3))
-                    .append('/').append(this.trailGrounded[idx] ? "G" : "a")
-                    .append('/').append(this.trailJumping[idx] ? "J" : "-")
-                    .append('/').append(GuardianSnapshot.fmt(this.trailZza[idx], 2))
-                    .append('/').append(GuardianSnapshot.fmt(this.trailXxa[idx], 2))
-                    .append('/').append(GuardianMoveControl.operationName(this.trailOp[idx]))
-                    // Замер M8: ступор после урона и упор в стену.
-                    .append("/stun=").append(this.trailStun[idx])
-                    .append("/hColl=").append(this.trailHcoll[idx] ? "1" : "0");
-        }
-        return sb.toString();
-    }
+    public void dumpSnapshot(String reason) { this.diagnostics.dumpSnapshot(this, reason); }
 
-    /** Очистить след движения после отчёта. */
-    public void clearMotionTrail() {
-        this.trailSize = 0;
-        this.trailHead = 0;
-    }
-
-    /**
-     * Снимок по требованию — то, что видно в момент «зависания».
-     *
-     * <p>Зачем отдельная команда: три прогона дали три разные картины дефекта,
-     * и по усреднённой статистике причину выделить не удалось. Здесь мы
-     * фиксируем ровно тот момент, когда владелец видит зависание, и получаем
-     * полный след движения вместо догадок.
-     *
-     * <p>Пишет одну запись в лог — независимо от флага трассировки, потому что
-     * это действие пользователя, а не фоновый шум.
-     */
-    public void dumpSnapshot(String reason) {
-        StringBuilder sb = new StringBuilder();
-        sb.append("СНИМОК g").append(this.getId())
-                .append(" | причина=").append(reason)
-                .append(" | state=").append(this.getAIState())
-                .append(" | goals=").append(this.getActiveGoalNames())
-                .append("\n    поз: x=").append(GuardianSnapshot.fmt(this.getX(), 3))
-                .append(" y=").append(GuardianSnapshot.fmt(this.getY(), 3))
-                .append(" z=").append(GuardianSnapshot.fmt(this.getZ(), 3))
-                .append(" | onGround=").append(this.onGround())
-                .append(" | надБлоком=").append(GuardianSnapshot.fmt(this.getHeightAboveBlock(), 3))
-                .append(" | блокПод=").append(this.getBlockBelowName())
-                .append("\n    скорость: dx=").append(GuardianSnapshot.fmt(this.getDeltaMovement().x, 3))
-                .append(" dy=").append(GuardianSnapshot.fmt(this.getDeltaMovement().y, 3))
-                .append(" dz=").append(GuardianSnapshot.fmt(this.getDeltaMovement().z, 3))
-                .append(" | вода=").append(this.isInWater())
-                .append(" | лава=").append(this.isInLava())
-                .append(" | лиана=").append(this.onClimbable())
-                .append(" | hColl=").append(this.horizontalCollision)
-                .append(" | vColl=").append(this.verticalCollision)
-                .append("\n    вход: zza=").append(GuardianSnapshot.fmt(this.zza, 3))
-                .append(" xxa=").append(GuardianSnapshot.fmt(this.xxa, 3))
-                .append(" | jumping=").append(this.jumping)
-                .append(" | источникПрыжка=").append(this.jumpSource.isEmpty() ? "-" : this.jumpSource)
-                .append(" | прыжков=").append(this.jumpCount)
-                .append("\n    MoveControl: заказ=").append(this.getMoveControlOperationBeforeTick())
-                .append(" после=").append(this.getMoveControlOperationAfterTick())
-                .append(" | strafe=").append(this.isStrafeStepActive())
-                .append(" | keepYaw=").append(this.guardianMoveControl.isKeepYawOn())
-                .append("\n    навигация: done=").append(this.getNavigation().isDone())
-                .append(" stuck=").append(this.getNavigation().isStuck())
-                .append(" | конец=").append(this.describePathEnd())
-                .append(" | порогНав=").append(GuardianSnapshot.fmt(
-                        this.getNavigation().getMaxDistanceToWaypoint(), 2))
-                // Замер M8: что РЕАЛЬНО вернул pathfinder (а не что мы с ним сделали).
-                .append("\n    M8-path: ").append(this.describePathStatus())
-                .append("\n    M8-types: ").append(this.describePathTypes())
-                .append("\n    M8-hit: ").append(this.describePostHitDisplacement())
-                .append("\n    M8-atk: ").append(this.describeAttackCounters())
-                .append("\n    бой: stun=").append(this.damageStunTicks)
-                .append(" | еда=").append(this.eating)
-                .append(" | заряд=").append(this.crossbowChargeTime)
-                .append(" | агрессия=").append(this.isAggressive())
-                .append(" | паника=").append(this.isPanicking())
-                .append(" | цель=").append(GuardianSnapshot.targetName(this))
-                .append("\n    курс: yaw=").append(GuardianSnapshot.fmt(this.getYRot(), 1))
-                .append(" bodyYaw=").append(GuardianSnapshot.fmt(this.yBodyRot, 1))
-                .append(" headYaw=").append(GuardianSnapshot.fmt(this.yHeadRot, 1))
-                .append(" wantYaw=").append(GuardianSnapshot.fmt(this.getDesiredYaw(), 1))
-                .append("\n    след(тик y/vy/g/j/zza/xxa/op/stun/hColl): ")
-                .append(this.describeMotionTrail());
-
-        GuardianTrace.always(sb.toString());
-    }
-
-    /** Кто последний выставил {@code jumping = true}. */
-    public String getJumpSource() {
-        return this.jumpSource;
-    }
-
-    public void setJumpSource(String source) {
-        this.jumpSource = source;
-    }
-
-    /** Сколько раз страж отрывался от земли. */
-    public int getJumpCount() {
-        return this.jumpCount;
-    }
-
-    public void setJumpCount(int count) {
-        this.jumpCount = count;
-    }
-
-    /** Тик последнего отрыва от земли. */
-    public int getLastJumpTick() {
-        return this.lastJumpTick;
-    }
-
-    public void setLastJumpTick(int tick) {
-        this.lastJumpTick = tick;
-    }
-
-    /** Сколько тиков подряд {@code jumping} остаётся true. */
-    public int getJumpingStreak() {
-        return this.jumpingStreak;
-    }
-
-    public void setJumpingStreak(int ticks) {
-        this.jumpingStreak = ticks;
-    }
-
-    /** Серия «jumping не снимается» уже отчиталась. */
-    public boolean isJumpingStreakReported() {
-        return this.jumpingStreakReported;
-    }
-
+    public String getJumpSource() { return this.diagnostics.getJumpSource(); }
+    public int getJumpCount() { return this.diagnostics.getJumpCount(); }
+    public void setJumpCount(int count) { this.diagnostics.setJumpCount(count); }
+    public void setLastJumpTick(int tick) { this.diagnostics.setLastJumpTick(tick); }
+    public int getJumpingStreak() { return this.diagnostics.getJumpingStreak(); }
+    public void setJumpingStreak(int ticks) { this.diagnostics.setJumpingStreak(ticks); }
+    public boolean isJumpingStreakReported() { return this.diagnostics.isJumpingStreakReported(); }
     public void setJumpingStreakReported(boolean reported) {
-        this.jumpingStreakReported = reported;
+        this.diagnostics.setJumpingStreakReported(reported);
     }
 
     /** Значение флага {@code jumping} — только для диагностики. */
@@ -2337,206 +2511,33 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         return this.jumping;
     }
 
-    // ==================== Доступ для детектора ОТБРОС (M8) ====================
-
-    /** Тиков подряд у вершины дуги отбрасывания. */
-    public int getKnockbackHangTicks() {
-        return this.knockbackHangTicks;
+    /** Держит ли MoveControl курс тела при шаге — только для снимка. */
+    public boolean isKeepYawOn() {
+        return this.guardianMoveControl.isKeepYawOn();
     }
 
-    public void setKnockbackHangTicks(int ticks) {
-        this.knockbackHangTicks = ticks;
-    }
-
-    /** Высота, с которой началась текущая воздушная фаза. */
-    public double getAirPhaseStartY() {
-        return this.airPhaseStartY;
-    }
-
-    public void setAirPhaseStartY(double y) {
-        this.airPhaseStartY = y;
-    }
-
-    /** Максимальная высота текущей воздушной фазы. */
-    public double getAirPhaseMaxY() {
-        return this.airPhaseMaxY;
-    }
-
-    public void setAirPhaseMaxY(double y) {
-        this.airPhaseMaxY = y;
-    }
-
-    /** Фаза «отбрасывание» уже отчиталась. */
-    public boolean isKnockbackReported() {
-        return this.knockbackReported;
-    }
-
+    public int getKnockbackHangTicks() { return this.diagnostics.getKnockbackHangTicks(); }
+    public void setKnockbackHangTicks(int ticks) { this.diagnostics.setKnockbackHangTicks(ticks); }
+    public double getAirPhaseStartY() { return this.diagnostics.getAirPhaseStartY(); }
+    public void setAirPhaseStartY(double y) { this.diagnostics.setAirPhaseStartY(y); }
+    public double getAirPhaseMaxY() { return this.diagnostics.getAirPhaseMaxY(); }
+    public void setAirPhaseMaxY(double y) { this.diagnostics.setAirPhaseMaxY(y); }
+    public boolean isKnockbackReported() { return this.diagnostics.isKnockbackReported(); }
     public void setKnockbackReported(boolean reported) {
-        this.knockbackReported = reported;
+        this.diagnostics.setKnockbackReported(reported);
     }
 
-    /**
-     * Блок под ногами стражa в виде {@code minecraft:id[y=..]}.
-     *
-     * <p>Нужен замеру M1: если {@code onGround() == true}, а под ногами воздух —
-     * это и есть «невидимый полублок» из описания владельца.
-     */
-    public String getBlockBelowName() {
-        net.minecraft.core.BlockPos below =
-                net.minecraft.core.BlockPos.containing(this.getX(), this.getY() - 0.2D, this.getZ());
-        return this.level().getBlockState(below).getBlock()
-                .builtInRegistryHolder().key().location().toString();
-    }
-
-    /** Высота над блоком под ногами (дробная часть координаты y). */
-    public double getHeightAboveBlock() {
-        return this.getY() - Math.floor(this.getY());
-    }
-
-    /**
-     * Конечный узел текущего маршрута — замер M7.
-     *
-     * <p>Нужен, чтобы проверить найденную причину D2: навигация ведёт стража не
-     * к самой цели, а к последнему узлу пути, и этот узел может стоять дальше
-     * радиуса удара. Тогда страж «дошёл» (маршрут завершён), но бить не может —
-     * и стоит, пока цель не сдвинется.
-     *
-     * <p>Формат: {@code x/z} и расстояние до конечного узла, либо {@code -}.
-     */
-    public String describePathEnd() {
-        net.minecraft.world.level.pathfinder.Path path = this.getNavigation().getPath();
-        if (path == null) {
-            return "-";
-        }
-        net.minecraft.world.level.pathfinder.Node end = path.getEndNode();
-        if (end == null) {
-            return "-";
-        }
-        double dx = end.x + 0.5D - this.getX();
-        double dz = end.z + 0.5D - this.getZ();
-        double dist = Math.sqrt(dx * dx + dz * dz);
-        return GuardianSnapshot.fmt(end.x + 0.5D, 1) + "/" + GuardianSnapshot.fmt(end.z + 0.5D, 1)
-                + "@" + GuardianSnapshot.fmt(dist, 2)
-                + "(узлов=" + path.getNodeCount()
-                + ",пройдено=" + path.getNextNodeIndex() + ")";
-    }
-
-    /** Достигнут ли последний узел маршрута (маршрут построен, но исчерпан). */
-    public boolean isPathExhausted() {
-        net.minecraft.world.level.pathfinder.Path path = this.getNavigation().getPath();
-        return path != null && path.getNextNodeIndex() >= path.getNodeCount() - 1;
-    }
-
-    // ==================== Замер M8: сырое состояние пути ====================
-    //
-    // Зачем. Разбор «зависания у стены» дважды упёрся в догадки: сначала
-    // решили, что путь выбраковывается нашим isUsablePath(), но удаление
-    // проверки ничего не изменило. Значит вопрос не в том, ЧТО МЫ делаем с
-    // путём, а в том, ЧТО ВОЗВРАЩАЕТ pathfinder. Эти три метода печатают
-    // ровно это и ничего не меняют в поведении.
-
-    /**
-     * Сырое состояние текущего маршрута: достижимость, остаток, узлы.
-     *
-     * <p>{@code canReach} — ключевое поле: {@code true} при неполном пути
-     * означало бы, что pathfinder считает цель достигнутой, хотя моб до неё
-     * не дойдёт. Это ровно тот случай, который давал «стоит с
-     * {@code navDone=true}».
-     */
-    public String describePathStatus() {
-        net.minecraft.world.level.pathfinder.Path path = this.getNavigation().getPath();
-        if (path == null) {
-            return "path=null";
-        }
-        net.minecraft.world.level.pathfinder.Node end = path.getEndNode();
-        // Только ASCII: консоль Windows ломает кириллицу, а разбирать числа надо.
-        return "canReach=" + path.canReach()
-                + " distToTarget=" + GuardianSnapshot.fmt(path.getDistToTarget(), 2)
-                + " nodes=" + path.getNodeCount()
-                + " nextIdx=" + path.getNextNodeIndex()
-                + " targetBlk=" + path.getTarget().toShortString()
-                + " endNode=" + (end == null ? "-" : end.x + "/" + end.y + "/" + end.z);
-    }
-
-    /**
-     * Тип проходимости блоков вокруг стража и у цели (замер M8).
-     *
-     * <p>Проверяемая версия: если блок, в котором стоит страж, помечен не как
-     * {@code WALKABLE}, {@code WalkNodeEvaluator} может не отдать соседей —
-     * тогда путь вырождается в ОДИН узел независимо от нашего кода. Именно
-     * это объясняло бы, почему удаление нашего обхода ничего не изменило.
-     */
-    public String describePathTypes() {
-        net.minecraft.world.level.pathfinder.NodeEvaluator evaluator =
-                this.getNavigation().getNodeEvaluator();
-        if (evaluator == null) {
-            return "no-nodeEvaluator";
-        }
-        net.minecraft.core.BlockPos feet =
-                net.minecraft.core.BlockPos.containing(this.getX(), this.getY(), this.getZ());
-        net.minecraft.core.BlockPos below = feet.below();
-        String inFeet = String.valueOf(evaluator.getBlockPathType(
-                this.level(), feet.getX(), feet.getY(), feet.getZ()));
-        String underFeet = String.valueOf(evaluator.getBlockPathType(
-                this.level(), below.getX(), below.getY(), below.getZ()));
-
-        String atTarget = "-";
-        LivingEntity target = this.getTarget();
-        if (target != null) {
-            net.minecraft.core.BlockPos tp = target.blockPosition();
-            atTarget = String.valueOf(evaluator.getBlockPathType(
-                    this.level(), tp.getX(), tp.getY(), tp.getZ()));
-        }
-        return "inFeet=" + inFeet + " underFeet=" + underFeet + " atTarget=" + atTarget;
-    }
-
-    /** Тик последнего полученного урона — для замера сдвига после удара. */
-    private int lastHurtTick = -1;
-    private double lastHurtX = 0.0D;
-    private double lastHurtZ = 0.0D;
-
-    /**
-     * Насколько страж сместился по горизонтали с момента последнего урона.
-     *
-     * <p>Отвечает на вопрос, который не решается снимком: после удара у стены
-     * он реально пытается сдвинуться (пусть и незначительно) или полностью
-     * зафиксирован. В снимке видно только текущую позицию.
-     */
+    public String getBlockBelowName() { return this.diagnostics.getBlockBelowName(this); }
+    public double getHeightAboveBlock() { return this.diagnostics.getHeightAboveBlock(this); }
+    public String describePathEnd() { return this.diagnostics.describePathEnd(this); }
+    public boolean isPathExhausted() { return this.diagnostics.isPathExhausted(this); }
     public String describePostHitDisplacement() {
-        if (this.lastHurtTick < 0) {
-            return "-";
-        }
-        double dx = this.getX() - this.lastHurtX;
-        double dz = this.getZ() - this.lastHurtZ;
-        double moved = Math.sqrt(dx * dx + dz * dz);
-        return "moved=" + GuardianSnapshot.fmt(moved, 3) + " ticks=" + (this.tickCount - this.lastHurtTick);
+        return this.diagnostics.describePostHitDisplacement(this);
     }
-
-    // Счётчики боя. Работают ВСЕГДА, в отличие от трассировки (/sp_trace),
-    // которую легко забыть включить — именно на этом был потерян прогон:
-    // «0 событий удар мечом» означало лишь «трассировка выключена».
-    // По ним видно в любом /sp_snap, бьёт страж или только стоит.
-    private int meleeSwingCount = 0;
-    private int meleeHitCount = 0;
-
-    /** Строка для снимка: сколько раз махнул и сколько раз попал. */
-    public String describeAttackCounters() {
-        return "swings=" + this.meleeSwingCount + " hits=" + this.meleeHitCount;
-    }
-
-    /** Учесть взмах мечом (вызывается из {@link #swing}). */
-    private void countSwing() {
-        if (this.meleeSwingCount < Integer.MAX_VALUE) {
-            this.meleeSwingCount++;
-        }
-    }
-
-    /** Учесть попадание (вызывается из {@link #doHurtTarget}). */
-    private void countHit() {
-        if (this.meleeHitCount < Integer.MAX_VALUE) {
-            this.meleeHitCount++;
-        }
-    }
+    public String describeAttackCounters() { return this.diagnostics.describeAttackCounters(); }
+    public int getShotsFired() { return this.diagnostics.getShotsFired(); }
+    public int getArrowsHit() { return this.diagnostics.getArrowsHit(); }
+    public float getDamageDealt() { return this.diagnostics.getDamageDealt(); }
 
     /** Идёт ли сейчас отступление от врага. */
     public boolean isRetreating() {
@@ -2580,7 +2581,7 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         super.swing(hand);
         if (hand == net.minecraft.world.InteractionHand.MAIN_HAND
                 && this.isMeleeActive()) {
-            this.countSwing();
+            this.diagnostics.countSwing();
             this.playSwordSwingSound();
         }
     }
@@ -2598,7 +2599,7 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         if (this.isMeleeActive()) {
             // Считаем ПОПЫТКУ, а не только успех: если урон не прошёл
             // (неуязвимость, щит, имунность), flag = false, но удар был.
-            this.countHit();
+            this.diagnostics.countHit();
         }
         if (flag && this.isMeleeActive()) {
             this.playSound(SoundEvents.PLAYER_ATTACK_KNOCKBACK, 1.0F, 1.0F);
@@ -2623,9 +2624,7 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
             // Замер M8: запоминаем точку удара, чтобы потом посчитать, сдвинулся
             // ли страж вообще. Снимок показывает только текущую позицию и на
             // вопрос «он пытался выйти или зафиксирован» не отвечает.
-            this.lastHurtTick = this.tickCount;
-            this.lastHurtX = this.getX();
-            this.lastHurtZ = this.getZ();
+            this.diagnostics.noteHurt(this);
             // Сводка по нагрузке сервера в момент удара (если включён /sp_perf on).
             if (!this.level().isClientSide && this.level() instanceof ServerLevel serverLevel) {
                 PerfDiagnostics.onGuardianHurt(serverLevel, this, source, amount);

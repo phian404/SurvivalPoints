@@ -1,9 +1,10 @@
-package com.phian404.survivalpoints.init;
+package com.phian404.survivalpoints.debug;
 
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.context.CommandContext;
 import com.phian404.survivalpoints.SurvivalPointsMod;
 import com.phian404.survivalpoints.entity.BaseGuardianEntity;
+import com.phian404.survivalpoints.event.ModEntityEvents;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;

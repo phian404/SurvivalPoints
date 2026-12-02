@@ -1,10 +1,13 @@
-package com.phian404.survivalpoints.init;
+package com.phian404.survivalpoints.event;
 
 import com.phian404.survivalpoints.camp.CampManager;
 import com.phian404.survivalpoints.camp.CampRecord;
 import com.phian404.survivalpoints.camp.site.CampSiteDirector;
 import com.phian404.survivalpoints.entity.BaseGuardianEntity;
 import com.phian404.survivalpoints.entity.BaseSurvivorEntity;
+import com.phian404.survivalpoints.config.GuardianTuning;
+import com.phian404.survivalpoints.debug.GuardianTrace;
+import com.phian404.survivalpoints.debug.PerfDiagnostics;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -138,6 +141,10 @@ public class ModEntityEvents {
 
             if (event.getSource().getEntity() instanceof LivingEntity attacker) {
                 guardian.setTarget(attacker);
+                // Цель из удара должна пережить потерю обзора: иначе
+                // убежавший игрок выпадает из целей навсегда (поиск цели
+                // берёт только монстров).
+                guardian.noteProvoker(attacker);
             }
         }
     }
