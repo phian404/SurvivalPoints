@@ -2118,7 +2118,8 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
     public void strafeWithSpeed(float forwards, float right, double blocksPerTick) {
         this.guardianMoveControl.setKeepYaw(true);
         this.bodyFacesTarget = true;
-        this.guardianMoveControl.strafeWithSpeed(forwards, right, blocksPerTick);
+        this.guardianMoveControl.strafeWithSpeed(forwards, right,
+                this.combatMoveSpeed(blocksPerTick));
     }
 
     /**
@@ -2167,6 +2168,27 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
     }
 
     /**
+     * Держит ли страж сейчас стойку оружия: целится из TaCZ или перезаряжается.
+     *
+     * <p>Берётся фактическое состояние мода (после синхронизации), а не наша
+     * поза: при перезарядке TaCZ опускает прицел, но замедление обязано
+     * остаться. Ближний бой и арбалет без TaCZ сюда не входят.
+     */
+    public boolean isAimMoveSlowed() {
+        if (this.isMeleeActive()) {
+            return false;
+        }
+        return NpcGuns.isAiming(this) || NpcGuns.isReloading(this);
+    }
+
+    /** Запрошенная скорость шага с поправкой на стойку оружия. */
+    private double combatMoveSpeed(double blocksPerTick) {
+        return this.isAimMoveSlowed()
+                ? blocksPerTick * GuardianTuning.AIM_MOVE_FACTOR
+                : blocksPerTick;
+    }
+
+    /**
      * Идти к точке по маршруту.
      *
      * <p>Тело ведёт маршрут (ванильная навигация обходит стены, ищет выход из
@@ -2178,7 +2200,7 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         this.guardianMoveControl.clearStrafe();
         this.guardianMoveControl.setKeepYaw(false);
         this.bodyFacesTarget = false;
-        double modifier = blocksPerTick
+        double modifier = this.combatMoveSpeed(blocksPerTick)
                 / Math.max(0.01D, this.getAttributeValue(Attributes.MOVEMENT_SPEED));
         this.navigateTo(x, y, z, modifier);
     }
@@ -2258,8 +2280,11 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         // моб отталкивается сразу, и ждать разгона нельзя — иначе отходящий
         // страж не успевает отойти от подошедшего вплотную врага (тот за это
         // время успевает подойти ещё на блок). На ходу скорость меняется плавно.
-        double accel = this.moveSpeed <= 1.0E-4D ? speed : GuardianTuning.MOVE_ACCELERATION;
-        double speedDiff = speed - this.moveSpeed;
+        // В стойке прицела/перезарядки цель скорости ниже, поэтому разгон и
+        // торможение остаются такими же плавными, а не превращаются в рывок.
+        double targetSpeed = this.combatMoveSpeed(speed);
+        double accel = this.moveSpeed <= 1.0E-4D ? targetSpeed : GuardianTuning.MOVE_ACCELERATION;
+        double speedDiff = targetSpeed - this.moveSpeed;
         if (speedDiff > accel) {
             speedDiff = accel;
         } else if (speedDiff < -accel) {
@@ -2308,6 +2333,8 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
     private double navTargetY = 0.0D;
     private double navTargetZ = 0.0D;
     private int navRetargetTimer = 0;
+    /** Скорость, с которой построен текущий маршрут; NaN — маршрута ещё нет. */
+    private double navSpeed = Double.NaN;
 
     /**
      * Задаёт точку, к которой нужно дойти.
@@ -2333,16 +2360,21 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         // пересчитываем по таймеру, а быстрое смещение цели учитываем только
         // тогда, когда цель ушла совсем.
         boolean targetMoved = (dx * dx + dz * dz) > 25.0D;
+        // Смена скорости (вход в стойку прицела/перезарядку и выход из неё)
+        // должна применяться сразу, а не через NAV_RETARGET_INTERVAL тиков:
+        // иначе замедление запаздывает на полсекунды и читается как рывок.
+        boolean speedChanged = Double.compare(speed, this.navSpeed) != 0;
 
         // Путь перестраивается по таймеру, а не «как только закончился»: на
         // короткой дистанции маршрут строился бы каждый тик (дорого).
-        if (this.navRetargetTimer <= 0 || targetMoved) {
+        if (this.navRetargetTimer <= 0 || targetMoved || speedChanged) {
             long start = System.nanoTime();
             this.getNavigation().moveTo(x, y, z, speed);
             PerfDiagnostics.addPathRebuild(System.nanoTime() - start);
             this.navTargetX = x;
             this.navTargetY = y;
             this.navTargetZ = z;
+            this.navSpeed = speed;
             this.navRetargetTimer = GuardianTuning.NAV_RETARGET_INTERVAL;
         }
     }
