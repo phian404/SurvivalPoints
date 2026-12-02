@@ -69,8 +69,8 @@ final class NativeGunAimPose
             return false;
         }
 
-        pose.rightArm.apply(model.rightArm);
-        pose.leftArm.apply(model.leftArm);
+        pose.rightArm().apply(model.rightArm);
+        pose.leftArm().apply(model.leftArm);
         return true;
     }
 
@@ -210,9 +210,9 @@ record NativeGunArmPose(NativeGunArmPartPose rightArm, NativeGunArmPartPose left
 }
 
 record NativeGunArmPartPose(Float x, Float y, Float z, Float xRot, Float yRot, Float zRot) {
-        private static final NativeGunArmPartPose EMPTY = new NativeGunArmPartPose(null, null, null, null, null, null);
+    static final NativeGunArmPartPose EMPTY = new NativeGunArmPartPose(null, null, null, null, null, null);
 
-        private void apply(ModelPart part) {
+    void apply(ModelPart part) {
             // Bedrock/GeckoLib limb positions are animation offsets from the baked pivot,
             // not absolute ModelPart coordinates. setupAnim resets the model before this
             // pose is applied, so add the offsets to preserve the shoulder's side placement.
@@ -224,4 +224,3 @@ record NativeGunArmPartPose(Float x, Float y, Float z, Float xRot, Float yRot, F
             if (zRot != null) part.zRot = zRot;
         }
     }
-}
