@@ -3,7 +3,7 @@ package com.phian404.survivalpoints.command;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.context.CommandContext;
-import com.phian404.survivalpoints.debug.GuardianSnapshot;
+import com.phian404.survivalpoints.entity.GuardianSnapshot;
 import com.phian404.survivalpoints.entity.BaseGuardianEntity;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;

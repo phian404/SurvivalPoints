@@ -3,8 +3,7 @@ package com.phian404.survivalpoints.debug;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.context.CommandContext;
 import com.phian404.survivalpoints.SurvivalPointsMod;
-import net.minecraft.world.entity.Entity;
-import com.phian404.survivalpoints.event.ModEntityEvents;
+import java.util.function.IntSupplier;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
@@ -12,6 +11,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.Entity;
 import net.minecraftforge.event.RegisterCommandsEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
@@ -39,6 +39,13 @@ public class PerfDiagnostics {
 
     /** Автосообщения при ударе по стражу. */
     private static boolean autoReport = false;
+
+    /**
+     * Источник числа стражей в мире. Задаётся слоем {@code event}, который
+     * владеет кэшем стражей: сам {@code debug} в {@code event} не ходит,
+     * иначе пакеты начинают ссылаться друг на друга.
+     */
+    private static IntSupplier guardianCounter = () -> 0;
 
     // --- Окно измерения (1 секунда) ---
     private static long windowStartNanos = 0L;
@@ -194,6 +201,11 @@ public class PerfDiagnostics {
         return count;
     }
 
+    /** Подключить источник числа стражей (вызывается один раз слоем {@code event}). */
+    public static void setGuardianCounter(IntSupplier supplier) {
+        guardianCounter = supplier == null ? () -> 0 : supplier;
+    }
+
     /** Обновить снимок количества сущностей и чанков (вызывается явно). */
     public static void refreshCounts() {
         PerfDiagnostics.entityCount = countEntities();
@@ -207,6 +219,9 @@ public class PerfDiagnostics {
      *
      * <p>Если включён режим {@code /sp_perf on} — кидаем сводку по нагрузке
      * игрокам рядом. Так ловятся моменты, когда сервер «заикает».
+     *
+     * <p>Число стражей берётся из источника, подключённого слоем {@code event}:
+     * сам {@code debug} за ним не ходит, иначе пакеты ссылаются друг на друга.
      */
     public static void onGuardianHurt(ServerLevel level, Entity guardian,
                                       DamageSource source, float amount) {
@@ -215,7 +230,7 @@ public class PerfDiagnostics {
             return;
         }
 
-        Component report = Component.literal(buildReport(level, guardian, source, amount));
+        Component report = Component.literal(buildReport(guardian, source, amount));
         for (ServerPlayer player : level.getServer().getPlayerList().getPlayers()) {
             if (player.level() == level && player.distanceToSqr(guardian) < 64.0D * 64.0D) {
                 player.sendSystemMessage(report);
@@ -223,8 +238,7 @@ public class PerfDiagnostics {
         }
     }
 
-    private static String buildReport(ServerLevel level, Entity guardian,
-                                       DamageSource source, float amount) {
+    private static String buildReport(Entity guardian, DamageSource source, float amount) {
         long targetSearches = PerfDiagnostics.guardianTargetCanUse + PerfDiagnostics.guardianTargetTick;
         double targetAvgMs = targetSearches > 0
                 ? (PerfDiagnostics.guardianTargetNanos / 1_000_000.0D) / targetSearches
@@ -238,7 +252,7 @@ public class PerfDiagnostics {
                 + " §7мс/с, §f" + PerfDiagnostics.pathRebuilds + "§7 путей/с)"
                 + " §8| §7сущностей §f" + PerfDiagnostics.entityCount
                 + " §8| §7чанков §f" + PerfDiagnostics.chunkCount
-                + " §8| §7стражей §f" + ModEntityEvents.getGuardians(level).size()
+                + " §8| §7стражей §f" + guardianCounter.getAsInt()
                 + " §8| §7поиск цели " + (PerfDiagnostics.guardianTargetDiagnostics ? "§aвкл" : "§7выкл")
                 + " §8| §7поисков §f" + targetSearches + "/с (canUse " + PerfDiagnostics.guardianTargetCanUse
                 + ", tick " + PerfDiagnostics.guardianTargetTick + ")"
@@ -280,8 +294,7 @@ public class PerfDiagnostics {
 
         static int report(CommandContext<CommandSourceStack> ctx) {
             PerfDiagnostics.refreshCounts();
-            ServerLevel level = ctx.getSource().getLevel();
-            ctx.getSource().sendSuccess(() -> Component.literal(buildReport(level, null, null, 0.0F)), false);
+            ctx.getSource().sendSuccess(() -> Component.literal(buildReport(null, null, 0.0F)), false);
             return 1;
         }
 

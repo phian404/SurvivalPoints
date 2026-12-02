@@ -1,6 +1,7 @@
 package com.phian404.survivalpoints.entity.ai;
 
 import com.phian404.survivalpoints.compat.tacz.GunInterop;
+import com.phian404.survivalpoints.compat.tacz.ShootOutcome;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
@@ -23,8 +24,8 @@ import java.util.WeakHashMap;
  */
 public final class NpcGuns {
 
-    /** Последний ответ TaCZ на попытку выстрела — только для трассировки. */
-    private static final Map<LivingEntity, Object> LAST_RESULT = new WeakHashMap<>();
+    /** Последний ответ мода на попытку выстрела — только для трассировки. */
+    private static final Map<LivingEntity, ShootOutcome> LAST_RESULT = new WeakHashMap<>();
 
     private NpcGuns() {
     }
@@ -62,8 +63,8 @@ public final class NpcGuns {
         return GunInterop.isBolting(entity);
     }
 
-    /** Последний ответ TaCZ: {@code null}, если выстрелов ещё не было. */
-    public static Object lastResult(LivingEntity shooter) {
+    /** Последний ответ мода: {@code null}, если выстрелов ещё не было. */
+    public static ShootOutcome lastResult(LivingEntity shooter) {
         return LAST_RESULT.get(shooter);
     }
 
@@ -75,8 +76,8 @@ public final class NpcGuns {
         if (!isLoaded()) {
             return "TACZ не загружен";
         }
-        Object snapshot = GunInterop.snapshot(shooter);
-        if (!(snapshot instanceof GunInterop.OperatorSnapshot s)) {
+        GunInterop.OperatorSnapshot s = GunInterop.snapshot(shooter);
+        if (s == null) {
             return "TACZ state unavailable";
         }
         String currentGunName = s.currentGun().isEmpty() ? "-" : s.currentGun().getItem().toString();
@@ -85,7 +86,7 @@ public final class NpcGuns {
         return "TACZ{"
                 + "shootCdSync=" + s.shootCoolDown()
                 + ",drawCd=" + s.drawCoolDown()
-                + ",reload=" + (s.reload() == null ? "null" : s.reload().toString())
+                + ",reload=" + s.reloadType()
                 + ",bolting=" + s.bolting()
                 + ",aim=" + s.aiming()
                 + ",aimProgress=" + s.aimProgress()
@@ -248,29 +249,25 @@ public final class NpcGuns {
                 GunInterop.draw(shooter);
                 return FireOutcome.WAIT;
             }
-            Object rawResult = GunInterop.fireOnce(shooter, pitch, yaw);
-            if (rawResult == null) {
-                return FireOutcome.FAILED;
-            }
-            String kind = rawResult.toString();
-            LAST_RESULT.put(shooter, rawResult);
-            // Ответ TaCZ разбираем по имени варианта: SUCCESS — выстрел,
-            // NO_AMMO — пусто, NOT_DRAW/NEED_BOLT — мод ждёт действия стрелка,
-            // остальное — временное состояние, просто подождать.
-            return switch (kind) {
-                case "SUCCESS" -> FireOutcome.FIRED;
-                case "NO_AMMO" -> FireOutcome.NEEDS_RELOAD;
-                case "NOT_DRAW" -> {
+            ShootOutcome outcome = GunInterop.fireOnce(shooter, pitch, yaw);
+            LAST_RESULT.put(shooter, outcome);
+            // Правила «что делать при каждом ответе» живут здесь; сам ответ
+            // уже приведён к собственному типу внутри compat/tacz.
+            return switch (outcome) {
+                case FIRED -> FireOutcome.FIRED;
+                case NO_AMMO -> FireOutcome.NEEDS_RELOAD;
+                case NOT_DRAWN -> {
                     GunInterop.draw(shooter);
                     yield FireOutcome.WAIT;
                 }
-                case "NEED_BOLT" -> {
+                case NEEDS_BOLT -> {
                     // Ручной затвор: мод ждёт от стрелка досылания патрона.
                     // Без bolt() такая винтовка не выстрелит никогда.
                     GunInterop.bolt(shooter);
                     yield FireOutcome.WAIT;
                 }
-                default -> FireOutcome.WAIT;
+                case BUSY -> FireOutcome.WAIT;
+                case FAILED -> FireOutcome.FAILED;
             };
         } catch (LinkageError absentMod) {
             return FireOutcome.FAILED;

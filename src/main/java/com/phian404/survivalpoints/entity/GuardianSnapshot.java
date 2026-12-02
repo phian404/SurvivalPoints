@@ -1,6 +1,5 @@
-package com.phian404.survivalpoints.debug;
+package com.phian404.survivalpoints.entity;
 
-import com.phian404.survivalpoints.entity.BaseGuardianEntity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.ai.goal.WrappedGoal;
