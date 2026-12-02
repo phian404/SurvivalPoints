@@ -810,18 +810,6 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
             this.gunFacingGraceTicks--;
         }
 
-        // После смерти или потери цели боевая поза снимается сразу.
-        // Grace нужен только для кратких внутренних переходов, пока живая
-        // цель ещё есть; он не должен переживать завершение боя.
-        LivingEntity poseTarget = this.getTarget();
-        boolean hasLivePoseTarget = poseTarget != null && poseTarget.isAlive();
-        if (!hasLivePoseTarget || !rangedWeaponInHand) {
-            this.combatPoseGraceTicks = 0;
-        } else if (combatGoalActive && this.isWeaponRaised()) {
-            this.combatPoseGraceTicks = GuardianTuning.COMBAT_POSE_EXIT_DELAY_TICKS;
-        } else if (this.combatPoseGraceTicks > 0) {
-            this.combatPoseGraceTicks--;
-        }
         boolean facing = this.shouldFaceTarget();
         if (this.entityData.get(DATA_FACING_TARGET) != facing) {
             this.entityData.set(DATA_FACING_TARGET, facing);
@@ -1609,10 +1597,21 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
                     + " арбалет=" + crossbow + " бой=" + combat + " меч=" + melee
                     + " паника=" + this.isPanicking());
         }
-        // Отдельно удерживаем синхронизированную визуальную позу после потери
-        // цели. Фактический raised ниже остаётся источником gunAimTicks и гейта
-        // выстрела, поэтому grace не позволяет стрелять по отсутствующей цели.
-        boolean poseRaised = raised || ((gun || crossbow) && this.combatPoseGraceTicks > 0);
+        // Таймер относится только к визуальному выходу из боевой позы.
+        // Обновляем его по фактической готовности оружия, а не по синхронизированному
+        // isWeaponRaised(): последний включает сам grace и иначе мог бы бесконечно
+        // продлевать задержку, пока боевой goal активен.
+        if (!gun && !crossbow) {
+            this.combatPoseGraceTicks = 0;
+        } else if (raised) {
+            this.combatPoseGraceTicks = GuardianTuning.COMBAT_POSE_EXIT_DELAY_TICKS;
+        } else if (this.combatPoseGraceTicks > 0) {
+            this.combatPoseGraceTicks--;
+        }
+
+        // Grace сохраняет только позу и TaCZ aim. Реальная готовность raised по-прежнему
+        // управляет gunAimTicks и стрельбой, поэтому это не задерживает выбор цели.
+        boolean poseRaised = raised || this.combatPoseGraceTicks > 0;
         this.setWeaponRaised(poseRaised);
         if (gun && raised != this.gunTraceRaised) {
             this.gunTraceRaised = raised;
