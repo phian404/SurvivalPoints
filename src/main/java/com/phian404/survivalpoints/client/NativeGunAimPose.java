@@ -22,6 +22,7 @@ import java.io.Reader;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
+import java.util.WeakHashMap;
 
 /**
  * Native copy of the arm pose authored by each TaCZ gun pack in its
@@ -39,6 +40,10 @@ final class NativeGunAimPose
     private static final FileToIdConverter FILES = new FileToIdConverter("player_animator", ".json");
 
     private volatile Map<ResourceLocation, NativeGunArmPose> poses = Map.of();
+
+    // Renderer models are shared by multiple entities; blend progress must not live on the model.
+    // Weak keys let despawned client entities be collected without a separate cleanup event.
+    private static final Map<BaseGuardianEntity, BlendState> BLEND_STATES = new WeakHashMap<>();
 
     private NativeGunAimPose() {
     }
