@@ -150,15 +150,15 @@ public class SurvivorBodyModel<T extends BaseSurvivorEntity> extends HumanoidMod
         // Крайние сегменты немного расширены наружу, чтобы боковой контур
         // выступал за плоскости торса. Соседние сегменты остаются встык.
         float[] offsets = {
-                SurvivorChestTuning.offsetXLeft() - half - 0.05F,
+                SurvivorChestTuning.offsetXLeft() - half + 0.05F,
                 SurvivorChestTuning.offsetXLeft() + half,
                 SurvivorChestTuning.offsetXRight() - half,
-                SurvivorChestTuning.offsetXRight() + half + 0.05F
+                SurvivorChestTuning.offsetXRight() + half - 0.05F
         };
         for (int i = 0; i < offsets.length; i++) {
             float tilt = i < 2 ? SurvivorChestTuning.tiltLeft() : SurvivorChestTuning.tiltRight();
-            // Внешние сегменты выступают наружу на 0.1; внутренние сохраняют width.
-            float segWidth = (i == 0 || i == 3) ? width + 0.1F : width;
+            // Внешние сегменты уже на 0.1: выступ остаётся немного уже торса.
+            float segWidth = (i == 0 || i == 3) ? width - 0.1F : width;
             // У каждого сегмента включены обе боковые плоскости. Это закрывает
             // боковой профиль выступа при взгляде сбоку и под углом. На стыках
             // соседних сегментов плоскости совпадают; лишний объём не добавляется.
