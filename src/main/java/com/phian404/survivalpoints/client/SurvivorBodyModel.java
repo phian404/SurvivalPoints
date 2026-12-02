@@ -155,15 +155,15 @@ public class SurvivorBodyModel<T extends BaseSurvivorEntity> extends HumanoidMod
         // без перекрытия и щели: seg0.EAST=-2.0 == seg1.WEST=-2.0, seg2.EAST=2.0
         // == seg3.WEST=2.0.
         float[] offsets = {
-                SurvivorChestTuning.offsetXLeft() - half + 0.05F,
+                SurvivorChestTuning.offsetXLeft() - half - 0.05F,
                 SurvivorChestTuning.offsetXLeft() + half,
                 SurvivorChestTuning.offsetXRight() - half,
-                SurvivorChestTuning.offsetXRight() + half - 0.05F
+                SurvivorChestTuning.offsetXRight() + half + 0.05F
         };
         for (int i = 0; i < offsets.length; i++) {
             float tilt = i < 2 ? SurvivorChestTuning.tiltLeft() : SurvivorChestTuning.tiltRight();
-            // Внешние сегменты уже на 0.1: боковины уходят внутрь от торса.
-            float segWidth = (i == 0 || i == 3) ? width - 0.1F : width;
+            // Внешние сегменты выступают наружу на 0.1; внутренние сохраняют width.
+            float segWidth = (i == 0 || i == 3) ? width + 0.1F : width;
             // Боковины открыты только на внешних торцах детали: i==0 — левый
             // край полосы, i==3 — правый. Внутренние стыки (i==1, i==2) закрыты:
             // их грани обращены внутрь детали и не видны снаружи.
