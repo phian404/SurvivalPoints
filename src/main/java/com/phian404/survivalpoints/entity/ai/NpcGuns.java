@@ -188,19 +188,51 @@ public final class NpcGuns {
             if (gun.getCurrentAmmoCount(hand) > 0 || gun.hasBulletInBarrel(hand)) {
                 return false;
             }
-            boolean[] compatibleAmmoFound = {false};
-            entity.getCapability(ForgeCapabilities.ITEM_HANDLER, null).ifPresent(handler -> {
-                for (int slot = 0; slot < handler.getSlots(); slot++) {
-                    if (matches(gun, hand, handler.getStackInSlot(slot))) {
-                        compatibleAmmoFound[0] = true;
-                        break;
-                    }
-                }
-            });
-            return compatibleAmmoFound[0];
+            return hasCompatibleAmmoInInventory(entity, gun, hand);
         } catch (LinkageError absentMod) {
             return false;
         }
+    }
+
+    /**
+     * Есть ли чем стрелять: патрон в патроннике, патроны в магазине или
+     * совместимые патроны в инвентаре.
+     *
+     * <p>Без единого патрона стойка прицеливания бессмысленна: страж только
+     * держит оружие у плеча и не может выстрелить. Без мода или без оружия
+     * в руке проверка ничего не запрещает — там решение остаётся за прежней
+     * логикой.
+     */
+    public static boolean hasAmmoToAim(LivingEntity entity) {
+        if (!isLoaded()) {
+            return true;
+        }
+        ItemStack hand = entity.getMainHandItem();
+        if (!isGun(hand)) {
+            return true;
+        }
+        try {
+            IGun gun = (IGun) hand.getItem();
+            if (gun.getCurrentAmmoCount(hand) > 0 || gun.hasBulletInBarrel(hand)) {
+                return true;
+            }
+            return hasCompatibleAmmoInInventory(entity, gun, hand);
+        } catch (LinkageError absentMod) {
+            return true;
+        }
+    }
+
+    private static boolean hasCompatibleAmmoInInventory(LivingEntity entity, IGun gun, ItemStack hand) {
+        boolean[] compatibleAmmoFound = {false};
+        entity.getCapability(ForgeCapabilities.ITEM_HANDLER, null).ifPresent(handler -> {
+            for (int slot = 0; slot < handler.getSlots(); slot++) {
+                if (matches(gun, hand, handler.getStackInSlot(slot))) {
+                    compatibleAmmoFound[0] = true;
+                    break;
+                }
+            }
+        });
+        return compatibleAmmoFound[0];
     }
 
     /**

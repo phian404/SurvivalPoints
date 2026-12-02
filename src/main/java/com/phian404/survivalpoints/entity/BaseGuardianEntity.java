@@ -1534,6 +1534,16 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
                 lowerReason = "ready";
             }
             if (gun) {
+                boolean hasAmmo = NpcGuns.hasAmmoToAim(this);
+                if (!hasAmmo) {
+                    // Ни в магазине, ни в патроннике, ни в инвентаре нет патронов:
+                    // поднимать ствол и целиться нечем, поэтому стойка не занимается.
+                    raised = false;
+                    lowerReason = "no_ammo";
+                    this.gunDrawWait = 0;
+                    this.gunDrawAnimTicks = 0;
+                    this.combatPoseGraceTicks = 0;
+                }
                 // Оружие показываем раньше прицела: draw() в TACZ снимает aim
                 // и роняет руки, поэтому на первый выстрел его оставлять нельзя.
                 if (raised && !NpcGuns.isDrawn(this) && this.gunDrawWait < 40) {
@@ -1564,7 +1574,7 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
                 // только за позу, а выстрел запрещён отдельно — через gunAimTicks.
                 // Если магазин и патронник пусты, сначала перезаряжаемся,
                 // но только когда в инвентаре есть подходящие патроны.
-                if (reloadActive) {
+                if (hasAmmo && reloadActive) {
                     lowerReason = "reload_active";
                 } else if (raised) {
                     needsReload = NpcGuns.needsReloadBeforeAiming(this);
