@@ -565,6 +565,10 @@ public class ModEntityRenderers {
                 this.leftArm.yRot = leftArmYawOffset + limitedHeadYaw;
             }
 
+            // Волосы/шляпа — отдельная ModelPart, копируем уже после нативной
+            // позы головы, чтобы они повторяли наклон из aim_upper.
+            this.hat.copyFrom(this.head);
+
             // Анимацию удара мечом не трогаем: её рисует ванильная
             // HumanoidModel (setupAttackAnimation по LivingEntity.swingAnimation).
         }
