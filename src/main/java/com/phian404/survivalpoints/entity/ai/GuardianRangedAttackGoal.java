@@ -161,6 +161,17 @@ public class GuardianRangedAttackGoal extends Goal {
             return;
         }
 
+        if (standoffEnabled && !this.guardian.isStandoffReached() && visible
+                && distance < GuardianTuning.RETREAT_STOP_DISTANCE) {
+            // Бой начался ближе безопасной дистанции: сначала отходим на неё,
+            // и только потом поднимаем оружие (updateWeaponRaised не даёт
+            // прицеливаться во время этого отхода). Иначе страж целился
+            // вплотную к криперу и не успевал отойти.
+            this.blindTicks = 0;
+            this.retreatFromTarget();
+            return;
+        }
+
         if (standoffEnabled && this.guardian.isStandoffReached()) {
             // Рубеж занят. Сближаться больше НЕЛЬЗЯ — именно это и давало
             // «приблизился — отошёл — приблизился»: стоило врагу отойти, и страж
@@ -207,10 +218,13 @@ public class GuardianRangedAttackGoal extends Goal {
             return;
         }
 
-        if (distance > GuardianTuning.IDEAL_MAX_DISTANCE) {
+        if (!NpcGuns.isGun(this.guardian.getMainHandItem())
+                && distance > GuardianTuning.IDEAL_MAX_DISTANCE) {
             // Ещё не вышли на рабочую дистанцию — сближаемся по маршруту.
             // Это происходит один раз за бой: дальше страж держит занятую
             // позицию и не лезет обратно, даже если враг отошёл.
+            // С оружием TaCZ сближение отключено совсем: ствол достаёт
+            // заметно дальше, чем рубеж, и подходить незачем.
             this.guardian.followPath(this.target.getX(), this.target.getY(), this.target.getZ(),
                     GuardianTuning.ADVANCE_SPEED);
             return;
@@ -255,20 +269,13 @@ public class GuardianRangedAttackGoal extends Goal {
      * <p>Пятится страж ОТ врага (лицом к нему): шаг назад относительно курса
      * тела. Отход непрерывный, поэтому пятится плавно.
      *
-     * <p>Предел отхода — якорь рубежа плюс
-     * {@link GuardianTuning#RETREAT_MAX_BACKSTEP}: иначе страж «убегает» за карту.
+     * <p>Конец отхода задаёт только текущая дистанция до цели
+     * ({@link GuardianTuning#RETREAT_STOP_DISTANCE}): предел от старого якоря
+     * рубежа не считается, иначе после прошлых отходов страж упирался
+     * в невидимую стену, не дойдя до безопасной дистанции.
      */
     private void retreatFromTarget() {
         this.guardian.setRetreating(true);
-        Vec3 anchor = this.guardian.getStandoffAnchor();
-        if (anchor != null) {
-            double fromAnchor = this.guardian.position().subtract(anchor).length();
-            if (fromAnchor > GuardianTuning.RETREAT_MAX_BACKSTEP) {
-                // Упёрлись в предел отхода — дальше не пятимся, стоим лицом к врагу.
-                this.holdPosition();
-                return;
-            }
-        }
 
         if (this.guardian.horizontalCollision) {
             // Упёрлись в стену — идём в обход по маршруту.
