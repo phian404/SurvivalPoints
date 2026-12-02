@@ -485,7 +485,10 @@ public class ModEntityRenderers {
             // и наша поза лишь перезаписывает его прицеливание стойкой удержания.
             // Поэтому при оружии TaCZ процедурный прицел не применяется; безоружный
             // страж и остальные предметы идут прежним путём.
-            if (!currentEating && reloadWeight <= 0.001F
+            // Поза натягивания арбалета уже выставлена выше и должна остаться:
+            // общая поза «оружие к плечу» перезаписывает обе руки и гасит
+            // движение левой руки к тетиве.
+            if (!currentEating && !currentCharging && reloadWeight <= 0.001F
                     && !NpcGuns.isGun(entity.getMainHandItem())) {
                 applyWeaponAim(entity, netHeadYaw, headPitch);
             }
