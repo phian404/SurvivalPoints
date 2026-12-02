@@ -2041,9 +2041,15 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
 
     /** Запрошенная скорость шага с поправкой на стойку оружия. */
     private double combatMoveSpeed(double blocksPerTick) {
-        return this.isAimMoveSlowed()
-                ? blocksPerTick * GuardianTuning.AIM_MOVE_FACTOR
-                : blocksPerTick;
+        if (!this.isAimMoveSlowed()) {
+            return blocksPerTick;
+        }
+        // Отход — отдельный коэффициент: с общим 0.30 страж пятился на 0.075
+        // блока за тик и не отрывался ни от кого, кто идёт быстрее 0.075.
+        double factor = this.isRetreating()
+                ? GuardianTuning.RETREAT_MOVE_FACTOR
+                : GuardianTuning.AIM_MOVE_FACTOR;
+        return blocksPerTick * factor;
     }
 
     /**
