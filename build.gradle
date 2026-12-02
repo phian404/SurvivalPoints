@@ -119,6 +119,13 @@ repositories {
         flatDir {
     dir 'libs'
         }
+        maven {
+        url = "https://api.modrinth.com/maven"
+    }
+        maven {
+        url = "https://www.cursemaven.com"
+    }
+
     // If you have mod jar dependencies in ./libs, you can declare them as a repository like so.
     // See https://docs.gradle.org/current/userguide/declaring_repositories.html#sub:flat_dir_resolver
     // flatDir {
@@ -137,6 +144,9 @@ dependencies {
     runtimeOnly fg.deobf("blank:embeddium:0.3.31+mc1.20.1")
     runtimeOnly fg.deobf("blank:ragdollified-1.20.1:1.1.1-hotfix-RELEASE")
     runtimeOnly fg.deobf("blank:cruor-forge-1.20.1:0.1.5-beta")
+    runtimeOnly fg.deobf("blank:zombieawareness-1.20.1:1.13.1")
+    runtimeOnly fg.deobf("maven.modrinth:rLLJ1OZM:6rPDKAT8")
+    
     // идут через IGun/IGunOperator. На сервере мод не обязателен — код за
     // проверкой ModList.isLoaded("tacz").
     // API TaCZ доступен при компиляции.
