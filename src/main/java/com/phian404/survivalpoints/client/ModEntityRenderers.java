@@ -294,18 +294,12 @@ public class ModEntityRenderers {
 
     /**
      * TaCZ gun packs expose their third-person arm poses as resource JSON.
-     * The native aim-pose reader is independent of the optional PlayerAnimator mod.
+     * The native reader is loaded only when TaCZ is present.
      */
     @SubscribeEvent
     public static void registerReloadListeners(RegisterClientReloadListenersEvent event) {
         if (net.minecraftforge.fml.ModList.get().isLoaded("tacz")) {
-            // Guardian aiming reads gun-pack arm transforms without linking PlayerAnimator.
             event.registerReloadListener(NativeGunAimPose.get());
-            // Legacy action/locomotion clips remain available only while the optional
-            // PlayerAnimator integration is installed.
-            if (net.minecraftforge.fml.ModList.get().isLoaded("playeranimator")) {
-                event.registerReloadListener(NpcReloadAnimationAssets.get());
-            }
         }
     }
 
@@ -351,16 +345,15 @@ public class ModEntityRenderers {
         @Override
         protected boolean deferWeaponAimToSubclass(BaseGuardianEntity entity) {
             // The final native aim pose must be applied after guardian overlays.
-            return GuardianAnimation.usesNativeBackend(entity);
+            return true;
         }
 
         @Override
         public void setupAnim(BaseGuardianEntity entity, float limbSwing, float limbSwingAmount, float ageInTicks, float netHeadYaw, float headPitch) {
             // Рендерер переиспользует по одному экземпляру модели на каждую
             // геометрию (WIDE/SLIM) для всех стражей соответствующего пола.
-            // PlayerAnimator меняет не только углы, но и позиции ModelPart;
-            // без возврата к baked pose смещения переживают следующий кадр и
-            // даже попадают в следующего NPC того же пола.
+            // Возвращаем все части к baked pose, чтобы изменения позы прошлого
+            // кадра или предыдущего NPC не переносились на следующую отрисовку.
             this.head.resetPose();
             this.hat.resetPose();
             this.body.resetPose();
@@ -410,24 +403,9 @@ public class ModEntityRenderers {
                 this.leftArm.zRot = 0.0F;
             }
 
-            // Prefer the real gun-pack PlayerAnimator clip. It is applied after the
-            // vanilla/TaCZ pose has been calculated. The procedural pose remains a
-            // fallback when PlayerAnimator or this weapon's reload_upper clip is absent.
-            if (!currentEating) {
-                GuardianAnimation.apply(entity, this, Minecraft.getInstance().getFrameTime());
-            }
-            // The PlayerAnimator adapter applies locomotion every frame, so its
-            // return value must not suppress the independent reload overlay.
-            // Keep the proven procedural reload pose layered over the base/action
-            // animation until the synchronized TaCZ reload state finishes.
+            // Перезарядка NPC использует только нативную процедурную позу.
             float reloadWeight = 0.0F;
-            // В PlayerAnimator-режиме руки на время перезарядки ведёт клип
-            // reload_upper: процедурный оверлей уступает ему, иначе он
-            // перезаписывает повороты рук каждый кадр. Без клипа и в native
-            // оверлей работает как раньше.
-            boolean reloadClipOwnsArms = GuardianAnimation.reloadClipOwnsArms(entity);
-            if (!currentEating && !reloadClipOwnsArms
-                    && com.phian404.survivalpoints.entity.ai.NpcGuns.isGun(entity.getMainHandItem())) {
+            if (!currentEating && NpcGuns.isGun(entity.getMainHandItem())) {
                 NpcReloadAnimation.Pose reloadPose = NpcReloadAnimation.getPose(
                         entity, Minecraft.getInstance().getFrameTime());
                 float weight = reloadPose.weight();
@@ -499,21 +477,19 @@ public class ModEntityRenderers {
                 }
             }
 
-            // Прицел применяется последним, но уступает клипу перезарядки:
-            // пока он играет, руки принадлежат ему, а прицел возвращается сразу
-            // после — иначе анимация перезарядки не видна.
+            // Прицел применяется последним и уступает процедурной позе перезарядки,
+            // чтобы руки не перезаписывали движения извлечения и установки магазина.
             //
             // Владелец рук задаётся контрактом, а не backend'ом: для оружия TACZ
             // руки каждый кадр ставит сам TaCZ (HumanoidModelMixin → InnerThirdPersonManager),
             // и наша поза лишь перезаписывает его прицеливание стойкой удержания.
             // Поэтому при оружии TaCZ процедурный прицел не применяется; безоружный
             // страж и остальные предметы идут прежним путём.
-            if (!currentEating && reloadWeight <= 0.001F && GuardianAnimation.usesNativeBackend(entity)
+            if (!currentEating && reloadWeight <= 0.001F
                     && !NpcGuns.isGun(entity.getMainHandItem())) {
                 applyWeaponAim(entity, netHeadYaw, headPitch);
             }
 
-            boolean nativeGunPose = GuardianAnimation.usesNativeBackend(entity);
             boolean weaponPoseActive = entity.isWeaponRaised()
                     || NpcGuns.isReloading(entity);
 
@@ -522,8 +498,8 @@ public class ModEntityRenderers {
             // A gun-pack pose blends in/out independently of the shared model instance.
             // Keep evaluating it while the NPC is not aiming so the arms can return smoothly.
             float nativeAimBlendWeight = -1.0F;
-            if (!currentEating && reloadWeight <= 0.001F && !reloadClipOwnsArms
-                    && nativeGunPose && NpcGuns.isGun(entity.getMainHandItem())) {
+            if (!currentEating && reloadWeight <= 0.001F
+                    && NpcGuns.isGun(entity.getMainHandItem())) {
                 nativeAimBlendWeight = NativeGunAimPose.applyBlended(
                         entity, this, this.head.xRot, Minecraft.getInstance().getFrameTime(),
                         entity.isWeaponRaised());
@@ -537,7 +513,7 @@ public class ModEntityRenderers {
             // The rigid arm transform preserves the gun-pack hand/grip alignment.
             boolean nativeAimBlendActive = nativeAimBlendWeight > 0.0001F;
             if ((weaponPoseActive || nativeAimBlendActive)
-                    && nativeGunPose && NpcGuns.isGun(entity.getMainHandItem())) {
+                    && NpcGuns.isGun(entity.getMainHandItem())) {
                 float aimCorrectionWeight = nativeAimBlendWeight >= 0.0F ? nativeAimBlendWeight : 1.0F;
                 float headLimit = GuardianTuning.MAX_HEAD_YAW_OFFSET * net.minecraft.util.Mth.DEG_TO_RAD;
                 float wrappedHeadYaw = net.minecraft.util.Mth.wrapDegrees(
@@ -559,8 +535,7 @@ public class ModEntityRenderers {
                 // Keep both hands rigidly aligned with the torso turn. Adding
                 // only yRot changes the arm's local Euler rotation and makes
                 // the support hand drift away from the foregrip at large aim
-                // offsets. This is the same matrix-space correction formerly
-                // supplied by PlayerAnimatorBackend.
+                // offsets.
                 turnArmWithTorso(this.rightArm, torsoTurn);
                 turnArmWithTorso(this.leftArm, torsoTurn);
             }
