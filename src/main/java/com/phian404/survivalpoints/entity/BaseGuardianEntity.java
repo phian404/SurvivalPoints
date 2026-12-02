@@ -1533,6 +1533,13 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
                 raised = true;
                 lowerReason = "ready";
             }
+            if (raised && this.isRetreating() && !this.isStandoffReached()) {
+                // Первый рубеж ещё не занят, а враг подошёл ближе безопасной
+                // дистанции: сначала отход, оружие поднимем после него.
+                raised = false;
+                lowerReason = "retreat_to_safe_distance";
+                this.combatPoseGraceTicks = 0;
+            }
             if (gun) {
                 boolean hasAmmo = NpcGuns.hasAmmoToAim(this);
                 if (!hasAmmo) {

@@ -448,7 +448,7 @@ public final class GuardianTuning {
      */
     public static final double RETREAT_START_DISTANCE = 5.0D;
 
-    /** На каком расстоянии страж прекращает отступать. */
+    /** На каком расстоянии страж прекращает отступать. Оно же — безопасная дистанция, на которую он отходит перед прицеливанием. */
     public static final double RETREAT_STOP_DISTANCE = 9.0D;
 
     /** Скорость сближения с врагом. */
@@ -463,15 +463,6 @@ public final class GuardianTuning {
      * навигацией, и с самописной физикой отхода.
      */
     public static final double AIM_MOVE_FACTOR = 0.30D;
-
-    /**
-     * Насколько далеко страж может отойти от своего рубежа.
-     *
-     * <p>Пятиться можно сколько угодно — но тогда страж «убегает» за карту.
-     * Предел считается от якоря рубежа: страж пятится, удерживая дистанцию,
-     * но не покидает окрестности своей позиции.
-     */
-    public static final double RETREAT_MAX_BACKSTEP = 12.0D;
 
     /** Скорость перемещения союзника к точке сбора (прямое движение, блоков за тик). */
     public static final double RALLY_SPEED = 0.30D;
