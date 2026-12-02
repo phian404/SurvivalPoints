@@ -53,30 +53,96 @@ final class NativeGunAimPose
     }
 
     /**
-     * Applies the matching gun-pack's aim_upper arm transforms.
+     * Blends the current model pose towards the selected gun pack's aim_upper pose.
      *
-     * @return true when this gun pack supplied a usable pose; false lets the
-     *         caller fall back to TaCZ's native third-person arm animation.
+     * @return blend weight in [0, 1], or -1 when this pack has no native aim pose.
      */
-    static boolean apply(BaseGuardianEntity entity, net.minecraft.client.model.HumanoidModel<?> model) {
+    static float applyBlended(BaseGuardianEntity entity,
+                              net.minecraft.client.model.HumanoidModel<?> model,
+                              float headPitch, float partialTick, boolean aiming) {
         Optional<GunDisplayInstance> display = TimelessAPI.getGunDisplay(entity.getMainHandItem());
         if (display.isEmpty()) {
-            return false;
+            return -1.0F;
         }
 
         ResourceLocation animationSet = display.get().getPlayerAnimator3rd();
         if (animationSet == null) {
-            return false;
+            return -1.0F;
         }
 
         NativeGunArmPose pose = INSTANCE.poses.get(animationSet);
         if (pose == null) {
-            return false;
+            return -1.0F;
         }
 
-        pose.rightArm().apply(model.rightArm);
-        pose.leftArm().apply(model.leftArm);
-        return true;
+        float now = entity.tickCount + Mth.clamp(partialTick, 0.0F, 1.0F);
+        BlendState state = BLEND_STATES.computeIfAbsent(entity, ignored -> new BlendState(now));
+        float weight = state.update(aiming, now);
+
+        blendPart(model.rightArm, pose.rightArm(), weight, headPitch);
+        blendPart(model.leftArm, pose.leftArm(), weight, headPitch);
+
+        if (!aiming && weight <= 0.0001F) {
+            BLEND_STATES.remove(entity);
+        }
+        return weight;
+    }
+
+    private static void blendPart(ModelPart part, NativeGunArmPartPose pose, float weight, float headPitch) {
+        float baseX = part.x;
+        float baseY = part.y;
+        float baseZ = part.z;
+        float baseXRot = part.xRot;
+        float baseYRot = part.yRot;
+        float baseZRot = part.zRot;
+
+        float targetX = baseX + (pose.x() == null ? 0.0F : pose.x());
+        float targetY = baseY + (pose.y() == null ? 0.0F : pose.y());
+        float targetZ = baseZ + (pose.z() == null ? 0.0F : pose.z());
+        float targetXRot = (pose.xRot() == null ? baseXRot : pose.xRot()) + headPitch;
+        float targetYRot = pose.yRot() == null ? baseYRot : pose.yRot();
+        float targetZRot = pose.zRot() == null ? baseZRot : pose.zRot();
+
+        part.x = Mth.lerp(weight, baseX, targetX);
+        part.y = Mth.lerp(weight, baseY, targetY);
+        part.z = Mth.lerp(weight, baseZ, targetZ);
+        part.xRot = lerpAngle(baseXRot, targetXRot, weight);
+        part.yRot = lerpAngle(baseYRot, targetYRot, weight);
+        part.zRot = lerpAngle(baseZRot, targetZRot, weight);
+    }
+
+    private static float lerpAngle(float from, float to, float weight) {
+        float delta = Mth.wrapDegrees((to - from) * Mth.RAD_TO_DEG) * Mth.DEG_TO_RAD;
+        return from + delta * weight;
+    }
+
+    private static final class BlendState {
+        private float fromWeight;
+        private float targetWeight;
+        private float transitionStart;
+        private float transitionDuration = 4.0F;
+        private boolean aiming;
+
+        private BlendState(float now) {
+            transitionStart = now;
+        }
+
+        private float update(boolean nextAiming, float now) {
+            if (nextAiming != aiming) {
+                fromWeight = weightAt(now);
+                targetWeight = nextAiming ? 1.0F : 0.0F;
+                transitionStart = now;
+                transitionDuration = nextAiming ? 5.0F : 4.0F;
+                aiming = nextAiming;
+            }
+            return weightAt(now);
+        }
+
+        private float weightAt(float now) {
+            float progress = Mth.clamp((now - transitionStart) / transitionDuration, 0.0F, 1.0F);
+            float eased = progress * progress * (3.0F - 2.0F * progress);
+            return Mth.lerp(eased, fromWeight, targetWeight);
+        }
     }
 
     @Override
