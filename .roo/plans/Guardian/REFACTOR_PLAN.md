@@ -1,0 +1,94 @@
+# План приведения кода стража и NPC в порядок
+
+Составлен по анализу дерева на `feature/tacz-npc-aim-ready-gate` (tip `2cb9c83` + правки `3c45433`).
+Цель — не переписать архитектуру, а снять узкие места, мешающие расширению.
+
+## Оценка аспектов (из 10)
+
+| Аспект | Балл | Главная причина |
+|---|---|---|
+| Структура пакетов | 7 | `init` смешивает 4 роли, цикл `entity` ↔ `init` (10 и 8 файлов) |
+| Иерархия NPC | 6 | страж в обход `BaseSurvivorNpcEntity`, взгляд реализован дважды |
+| `BaseGuardianEntity` | 4 | 3 394 строки, 174 метода, 149 public, ~900 строк диагностики |
+| Пакет `init` | 5 | реестры + тюнинг + диагностика + команды в одном месте |
+| AI-гоулы | 7 | отход продублирован по смыслу в трёх местах |
+| Клиент | 7 | два бэкенда позы оправданы; клиент читает серверный тюнинг |
+| `camp` | 7 | `CampGenerator` 2 000 + `CampSitePlanner` 1 539 строк |
+| Дубликаты | 7 | копипасты мало, смысловые повторы есть |
+| Диагностика | 5 | вросла в сущность, статическое глобальное состояние |
+| Тесты | 8 | 31 GameTest; флейки поворота |
+| **Готовность к расширению** | **6** | каждый следующий этап дороже предыдущего |
+
+## Фазы
+
+### P0. Гигиена репозитория — сделано
+Удалён мусорный файл `e HEAD` из корня (попал в коммит `3ff6ca6`).
+
+### P1. Вынести диагностику из стража (оценка 4 → 7)
+Что выносится из `entity/BaseGuardianEntity.java`:
+- поля-состояние диагностики (строки ~307–540):
+  `airborneTicks`, `hangReported`, `wasAirborne`, `takeoffOperation`, `lastLandingTick`,
+  `bounceCount`, `bounceReported`, `sinkingTicks`, `sinkingReported`, `prevGroundedDiag`,
+  `lastGroundToggleY`, `lastGroundToggleTick`, `floatHangCount`, `airborneYSpan`,
+  `floatHangReported`, `knockbackHangTicks`, `airPhaseMaxY`, `airPhaseStartY`,
+  `knockbackReported`, `trailHead`, `trailSize`, `jumpSource`, `jumpCount`,
+  `lastJumpTick`, `jumpingStreak`, `jumpingStreakReported`, `lastNavResetLogTick`,
+  `jumpSourceCooldown`, `shotsFired`, `arrowsHit`, `damageDealt`,
+  `lastHurtTick/lastHurtX/lastHurtZ`, `meleeSwingCount/meleeHitCount`;
+- методы строк ~2680–3215: геттеры/сеттеры детектора, `pushMotionTrail`,
+  `describeMotionTrail`, `clearMotionTrail`, `hasMotionTrail`, `dumpSnapshot`,
+  `getBlockBelowName`, `getHeightAboveBlock`, `describePathEnd`, `isPathExhausted`,
+  `describePathStatus`, `describePathTypes`, `describePostHitDisplacement`,
+  `describeAttackCounters`, `recordMotionSample`, `resolveJumpSource`.
+
+Как:
+- новый класс `entity/GuardianDiagnostics` — состояние владеет сущность
+  (`private final GuardianDiagnostics diagnostics`), а не статика;
+- `GuardianHangDetector.check(guard)` → `GuardianHangDetector.check(guard, diagnostics)`;
+- `dumpSnapshot` делегирует `diagnostics.dumpSnapshot(guard, reason)`;
+- статические `GuardianSnapshot`/`GuardianTrace` остаются в `init` (их читают команды).
+
+Поведение не меняется: ни один вынесенный метод не участвует в игровой логике,
+кроме счётчиков (`shotsFired`, `arrowsHit`, `damageDealt`, `melee*`) — они остаются
+вызовами биллинга из боевого кода, меняется только место хранения.
+
+Проверка: `compileJava`, затем GameTest.
+
+### P2. Разрезать оставшийся страж (оценка 7 → 8, после P1)
+Блоки: бой (`updateWeaponRaised` 195, `performRangedAttack` 104), движение
+(`strafeWithSpeed`, `moveDirectly`), ориентация (`faceTarget` 100, `turnTowardsYaw`),
+синхронизация/еда. Состояние остаётся на сущности, классы получают его параметрами
+за тик. Условная фаза: делать, если после P1 класс всё ещё не читается.
+
+### P3. Разобрать `init` и разорвать цикл (оценка 5 → 8)
+- `GuardDebugCommand`, `GuardianTraceCommand`, `CampDebugCommand` → `command`;
+- `GuardianHangDetector`, `PerfDiagnostics`, `GuardianTrace`, `GuardianSnapshot` → `debug`;
+- `GuardianTuning` разделить на боевой/лагерный/клиентский;
+- в `init` остаются только регистрации (`ModBlocks`, `ModEntities`, `ModEventBusEvents`,
+  `ModCreativeTabs`), тюнинг и флаги переезжают в `entity/config`.
+
+### P4. Унифицировать взгляд NPC (оценка 6 → 8)
+`entity/ai/NpcLookHelper` проверяет `instanceof BaseSurvivorNpcEntity` и для стража
+молча падает на ванильный `LookControl`. Вынести `aimGaze/releaseGaze` в
+`BaseSurvivorEntity` (или интерфейс), чтобы хелпер работал для всех NPC.
+Хрупкая зона (тесты поворота флейкают) — делать после P1.
+
+### P5. `camp` (оценка 7 → 8)
+`CampGenerator` и `CampSitePlanner` разрезать по фазам: планирование площадки /
+генерация модулей / размещение структур. Только если лагеря планируется расширять.
+
+### P6. Тесты (оценка 8 → 9)
+Регрессионные GameTest на вынесенные слои: ориентация (влияет на поведение),
+диагностика (проверка «не влияет»). Флейки `head_turns_are_smooth` лечатся в P1/P2.
+
+## Порядок
+
+P0 → P1 → P3 → P4 → (P2 по результату) → P5, P6.
+
+Сильный рефакторинг (перекройка иерархии, новые абстракции поверх всего) не
+планируется: P0+P1+P3+P4 дают основную часть эффекта при меньшем риске.
+
+## Объёмы
+
+S ≤ ~200 строк, M ~200–600, L > 600.
+P1 — M (механический перенос), P2 — L, P3 — M, P4 — S–M, P5 — L.
