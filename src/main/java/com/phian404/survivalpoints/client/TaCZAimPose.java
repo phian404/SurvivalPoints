@@ -15,11 +15,11 @@ import net.minecraft.client.model.geom.ModelPart;
  * restored so custom third-person animations and the existing turn pose remain
  * owned by their current pipeline.
  */
-final class TaCZAimPose {
+public final class TaCZAimPose {
     private TaCZAimPose() {
     }
 
-    static void apply(BaseGuardianEntity entity, HumanoidModel<?> model, float partialTick) {
+    public static void apply(BaseGuardianEntity entity, HumanoidModel<?> model, float partialTick) {
         float progress = TaCZAimInterpolation.get(entity, partialTick);
         TimelessAPI.getGunDisplay(entity.getMainHandItem()).ifPresent(display -> {
             Transform body = Transform.capture(model.body);

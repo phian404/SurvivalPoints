@@ -33,7 +33,7 @@ import java.util.WeakHashMap;
  * while aim direction, body yaw, shooting and reload remain owned by the
  * existing native/TaCZ pipeline.
  */
-final class NativeGunAimPose
+public final class NativeGunAimPose
         extends SimplePreparableReloadListener<Map<ResourceLocation, NativeGunArmPose>> {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final NativeGunAimPose INSTANCE = new NativeGunAimPose();
@@ -48,7 +48,7 @@ final class NativeGunAimPose
     private NativeGunAimPose() {
     }
 
-    static NativeGunAimPose get() {
+    public static NativeGunAimPose get() {
         return INSTANCE;
     }
 
@@ -57,7 +57,7 @@ final class NativeGunAimPose
      *
      * @return blend weight in [0, 1], or -1 when this pack has no native aim pose.
      */
-    static float applyBlended(BaseGuardianEntity entity,
+    public static float applyBlended(BaseGuardianEntity entity,
                               net.minecraft.client.model.HumanoidModel<?> model,
                               float headPitch, float partialTick, boolean aiming) {
         Optional<GunDisplayInstance> display = TimelessAPI.getGunDisplay(entity.getMainHandItem());
