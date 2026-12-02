@@ -114,8 +114,6 @@ minecraft {
 sourceSets.main.resources { srcDir 'src/generated/resources' }
 
 repositories {
-    // PlayerAnimator API: optional client-side animation backend for TaCZ NPC reloads.
-    maven { url = 'https://maven.kosmx.dev/' }
     // Put repositories for dependencies here
     // ForgeGradle automatically adds the Forge maven and Maven Central for you
         flatDir {
@@ -146,9 +144,6 @@ dependencies {
 
     // TaCZ загружается в dev-среде для тестирования интеграции.
     runtimeOnly fg.deobf("blank:tacz-forge-1.20.1:1.2.0-hotfix")
-    // Compile-only: PlayerAnimator is an optional client mod and is never bundled.
-    compileOnly fg.deobf("dev.kosmx.player-anim:player-animation-lib-forge:${player_animator_compile_version}")
-    
 
     // Example mod dependency with JEI - using fg.deobf() ensures the dependency is remapped to your development mappings
     // The JEI API is declared for compile time use, while the full JEI artifact is used at runtime

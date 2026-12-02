@@ -4,7 +4,6 @@ import com.phian404.survivalpoints.entity.BaseGuardianEntity;
 import com.phian404.survivalpoints.entity.ai.NpcGuns;
 import com.tacz.guns.api.TimelessAPI;
 import com.tacz.guns.api.entity.IGunOperator;
-import com.tacz.guns.api.event.common.GunMeleeEvent;
 import com.tacz.guns.api.event.common.GunShootEvent;
 import com.tacz.guns.api.item.IGun;
 import com.tacz.guns.client.sound.SoundPlayManager;
@@ -53,7 +52,6 @@ public final class NpcReloadClientEvents {
             return;
         }
         MinecraftForge.EVENT_BUS.addListener(NpcReloadClientEvents::onGunShoot);
-        MinecraftForge.EVENT_BUS.addListener(NpcReloadClientEvents::onGunMelee);
         MinecraftForge.EVENT_BUS.addListener(NpcReloadClientEvents::onClientTick);
     }
 
@@ -64,17 +62,8 @@ public final class NpcReloadClientEvents {
         }
 
         NpcReloadAnimation.interruptByShot(guardian);
-        GuardianAnimation.shot(guardian, event.getGunItemStack());
     }
 
-    private static void onGunMelee(GunMeleeEvent event) {
-        if (event.getLogicalSide() != LogicalSide.CLIENT
-                || !(event.getShooter() instanceof BaseGuardianEntity guardian)) {
-            return;
-        }
-
-        GuardianAnimation.melee(guardian, event.getGunItemStack());
-    }
 
     private static void onClientTick(TickEvent.ClientTickEvent event) {
         if (event.phase != TickEvent.Phase.END) {
@@ -87,7 +76,6 @@ public final class NpcReloadClientEvents {
             RELOAD_MARKERS.clear();
             TaCZAimInterpolation.clear();
             NpcReloadAnimation.clear();
-            GuardianAnimation.resetAll();
             return;
         }
 
@@ -96,7 +84,6 @@ public final class NpcReloadClientEvents {
         NpcReloadAnimation.tick(minecraft.level, guardian ->
                 IGunOperator.fromLivingEntity(guardian)
                         .getSynReloadState().getStateType().isReloading());
-        GuardianAnimation.tick(minecraft.level);
     }
 
     /**
@@ -127,14 +114,12 @@ public final class NpcReloadClientEvents {
                 track.reloading = true;
                 NpcReloadAnimation.begin(guardian);
                 ItemStack gunStack = guardian.getMainHandItem();
-                GuardianAnimation.beginReload(guardian, gunStack);
                 playGunpackReloadSound(guardian, gunStack);
                 com.mojang.logging.LogUtils.getLogger().info(
                         "Detected TaCZ NPC reload start: entity={}, gun={}", uuid, gunStack.getItem());
             } else if (!reloading && track.reloading) {
                 track.reloading = false;
                 NpcReloadAnimation.finish(guardian);
-                GuardianAnimation.finishReload(guardian);
             }
         }
 
