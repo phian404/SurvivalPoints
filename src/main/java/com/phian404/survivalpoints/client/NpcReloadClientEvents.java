@@ -107,8 +107,10 @@ public final class NpcReloadClientEvents {
             }
 
             boolean hasGun = NpcGuns.isGun(guardian.getMainHandItem());
-            boolean reloading = hasGun && IGunOperator.fromLivingEntity(guardian)
-                    .getSynReloadState().getStateType().isReloading();
+            var reloadState = hasGun
+                    ? IGunOperator.fromLivingEntity(guardian).getSynReloadState()
+                    : null;
+            boolean reloading = reloadState != null && reloadState.getStateType().isReloading();
 
             if (reloading && !track.reloading) {
                 track.reloading = true;
@@ -121,6 +123,10 @@ public final class NpcReloadClientEvents {
                 track.reloading = false;
                 NpcReloadAnimation.finish(guardian);
             }
+
+            // Use the synchronized per-phase countdown to drive the existing
+            // procedural hand timeline at this weapon's actual reload speed.
+            NpcReloadAnimation.sample(guardian, reloadState);
         }
 
         Iterator<Map.Entry<Integer, ReloadTrack>> iterator = RELOAD_TRACKING.entrySet().iterator();
