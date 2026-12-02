@@ -146,21 +146,22 @@ public class SurvivorBodyModel<T extends BaseSurvivorEntity> extends HumanoidMod
         // Четыре позиции по X: два сегмента левой детали, два — правой.
         // Внутренние торцы (стык x=0) не рисуются: они совпадают по плоскости.
         //
-        // Внешние сегменты (i==0, i==3) уже ширины width-0.1 и сдвинуты внутрь
-        // на 0.05: их боковины уходят с x=±3 на x=±2.9 и гарантированно не
-        // касаются торса (x=±4). Стыки seg0/seg1 и seg2/seg3 остаются встык
-        // без перекрытия и щели: seg0.EAST=-2.0 == seg1.WEST=-2.0, seg2.EAST=2.0
-        // == seg3.WEST=2.0.
+        // Внешние сегменты немного шире и вынесены наружу относительно торса.
+        // Основной торс занимает x=-4..+4: если торцы выступа заканчиваются
+        // внутри этого диапазона, WEST/EAST перекрываются телом и не видны.
+        // Увеличение ширины на 0.1 при смещении центра на 0.05 сохраняет
+        // внутренние стыки ровно на x=-2 и x=+2, но выводит внешние торцы
+        // за силуэт торса на 0.1 без щели между сегментами.
         float[] offsets = {
-                SurvivorChestTuning.offsetXLeft() - half + 0.05F,
+                SurvivorChestTuning.offsetXLeft() - half - 0.05F,
                 SurvivorChestTuning.offsetXLeft() + half,
                 SurvivorChestTuning.offsetXRight() - half,
-                SurvivorChestTuning.offsetXRight() + half - 0.05F
+                SurvivorChestTuning.offsetXRight() + half + 0.05F
         };
         for (int i = 0; i < offsets.length; i++) {
             float tilt = i < 2 ? SurvivorChestTuning.tiltLeft() : SurvivorChestTuning.tiltRight();
-            // Внешние сегменты уже на 0.1: боковины уходят внутрь от торса.
-            float segWidth = (i == 0 || i == 3) ? width - 0.1F : width;
+            // Внешние сегменты выступают наружу на 0.1; внутренние сохраняют width. 
+            float segWidth = (i == 0 || i == 3) ? width + 0.1F : width;
             // Боковины открыты только на внешних торцах детали: i==0 — левый
             // край полосы, i==3 — правый. Внутренние стыки (i==1, i==2) закрыты:
             // их грани обращены внутрь детали и не видны снаружи.
