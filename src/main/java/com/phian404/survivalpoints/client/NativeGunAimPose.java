@@ -204,7 +204,7 @@ final class NativeGunAimPose
         return parent.getAsJsonObject(key);
     }
 
-    private record ArmPose(PartPose rightArm, PartPose leftArm) {
+    record ArmPose(PartPose rightArm, PartPose leftArm) {
     }
 
     private record PartPose(Float x, Float y, Float z, Float xRot, Float yRot, Float zRot) {
