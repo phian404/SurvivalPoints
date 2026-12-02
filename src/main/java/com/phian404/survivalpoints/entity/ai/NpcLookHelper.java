@@ -1,6 +1,6 @@
 package com.phian404.survivalpoints.entity.ai;
 
-import com.phian404.survivalpoints.entity.BaseSurvivorNpcEntity;
+import com.phian404.survivalpoints.entity.BaseSurvivorEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Mob;
@@ -31,8 +31,8 @@ public final class NpcLookHelper {
 
     /** Попросить NPC повернуть голову к точке. */
     public static void lookAt(Mob mob, double x, double y, double z) {
-        if (mob instanceof BaseSurvivorNpcEntity npc) {
-            npc.aimGaze(x, y, z);
+        if (mob instanceof BaseSurvivorEntity survivor) {
+            survivor.aimGaze(x, y, z);
             return;
         }
         mob.getLookControl().setLookAt(x, y, z, mob.getMaxHeadYRot(), PITCH_SPEED);
@@ -40,8 +40,8 @@ public final class NpcLookHelper {
 
     /** Отпустить взгляд, когда цель заканчивает работу: голова плавно вернётся вперёд. */
     public static void releaseGaze(Mob mob) {
-        if (mob instanceof BaseSurvivorNpcEntity npc) {
-            npc.releaseGaze();
+        if (mob instanceof BaseSurvivorEntity survivor) {
+            survivor.releaseGaze();
         }
     }
 

@@ -26,6 +26,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.common.capabilities.Capability;
 import net.minecraftforge.common.capabilities.ForgeCapabilities;
 import net.minecraftforge.common.util.LazyOptional;
@@ -335,12 +336,103 @@ public abstract class BaseSurvivorEntity extends PathfinderMob {
         return Mth.lerp(partialTicks, this.weaponRaiseO, this.weaponRaise);
     }
 
+    /**
+     * Скорость доворота взгляда, градусов за тик. AI-цель тикает через тик, а
+     * ванильный {@code LookControl} живёт 2 тика и обнуляет наклон, поэтому
+     * голову ведёт сама сущность — каждый тик, но не быстрее этого шага.
+     */
+    protected static final float GAZE_STEP = 10.0F;
+    /** Предел наклона головы, градусов (ванильный {@code getMaxHeadXRot()}). */
+    private static final float GAZE_PITCH_LIMIT = 40.0F;
+
+    private boolean gazeActive;
+    private boolean gazeReleasing;
+    private float gazeYaw;
+    private float gazePitch;
+    private float gazeTargetYaw;
+    private float gazeTargetPitch;
+
+    /**
+     * Направить взгляд в точку. Голова идёт к ней плавно, пока цель не сменится.
+     *
+     * <p>В отличие от {@code LookControl}, ведение не привязано к тику AI-цели:
+     * иначе между вызовами контрол успевает выровнять голову по телу, и она
+     * дёргается. Ведение полностью перекрывает {@code LookControl}, пока
+     * активно, поэтому отпускать его нужно через {@link #releaseGaze()}.
+     */
+    public void aimGaze(double x, double y, double z) {
+        Vec3 eye = this.getEyePosition();
+        double dx = x - eye.x;
+        double dy = y - eye.y;
+        double dz = z - eye.z;
+        if (!this.gazeActive) {
+            this.gazeYaw = this.getYHeadRot();
+            this.gazePitch = this.getXRot();
+            this.gazeActive = true;
+        }
+        this.gazeReleasing = false;
+        double horiz = Math.sqrt(dx * dx + dz * dz);
+        // Точка ровно над/под NPC: азимут не определён, оставляем прежний,
+        // иначе голова дёргается в случайную сторону.
+        if (horiz > 0.05D) {
+            this.gazeTargetYaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
+        }
+        this.gazeTargetPitch = Mth.clamp(
+                (float) Math.toDegrees(Math.atan2(-dy, horiz)),
+                -GAZE_PITCH_LIMIT, GAZE_PITCH_LIMIT);
+    }
+
+    /**
+     * Отпустить взгляд: голова плавно возвращается вперёд, к направлению тела,
+     * и только потом управление получает {@code LookControl}. Если отпустить
+     * сразу, он обнулит наклон за один тик — это и есть видимый рывок.
+     */
+    public void releaseGaze() {
+        if (!this.gazeActive) {
+            return;
+        }
+        this.gazeReleasing = true;
+    }
+
+    /** Взгляд ведёт сущность, а не ванильный {@code LookControl}. */
+    public boolean isGazeActive() {
+        return this.gazeActive;
+    }
+
+    /**
+     * Ведение взгляда: голову двигает сущность, а не ванильный {@code LookControl}.
+     *
+     * <p>Вызывается в конце тика. Если взгляд никто не запрашивал, метод ничего
+     * не делает — собственная механика головы роли (например, повороты стража
+     * в бою) остаётся нетронутой.
+     */
+    protected void tickGaze() {
+        if (!this.gazeActive) {
+            return;
+        }
+        if (this.gazeReleasing) {
+            this.gazeTargetPitch = 0.0F;
+            this.gazeTargetYaw = this.yBodyRot;
+        }
+        this.gazeYaw = Mth.approachDegrees(this.gazeYaw, this.gazeTargetYaw, GAZE_STEP);
+        this.gazePitch += Mth.clamp(this.gazeTargetPitch - this.gazePitch, -GAZE_STEP, GAZE_STEP);
+        this.setYHeadRot(this.gazeYaw);
+        this.setXRot(this.gazePitch);
+        if (this.gazeReleasing
+                && Math.abs(Mth.wrapDegrees(this.gazeTargetYaw - this.gazeYaw)) < 0.5F
+                && Math.abs(this.gazeTargetPitch - this.gazePitch) < 0.5F) {
+            this.gazeActive = false;
+            this.gazeReleasing = false;
+        }
+    }
+
     @Override
     public void tick() {
         if (!this.level().isClientSide) {
             this.pickUpNearbySupplies();
         }
         super.tick();
+        this.tickGaze();
         if (this.level().isClientSide) {
             this.weaponRaiseO = this.weaponRaise;
             float target = this.isWeaponRaised() ? 1.0F : 0.0F;
