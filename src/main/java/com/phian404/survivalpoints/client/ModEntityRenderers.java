@@ -519,35 +519,31 @@ public class ModEntityRenderers {
 
             // Native aiming first uses the gun pack's aim_upper arm pose.
             // TaCZ's own third-person animation is retained as a fallback.
-            if (!currentEating && weaponPoseActive && reloadWeight <= 0.001F
-                    && !reloadClipOwnsArms && nativeGunPose
-                    && NpcGuns.isGun(entity.getMainHandItem())) {
-                // Prefer the gun pack's original aim_upper arm pivots/rotations,
-                // re-applied by the native renderer without PlayerAnimator classes.
-                // Keep TaCZ's native pose as a fallback for packs without aim_upper.
-                float aimHeadPitch = this.head.xRot;
-                boolean gunPackAimApplied = entity.isWeaponRaised()
-                        && NativeGunAimPose.apply(entity, this);
-                if (gunPackAimApplied) {
-                    // Match PlayerAnimatorBackend's aim path: apply the gun-pack
-                    // arm/grip pose first, then carry the current head pitch into
-                    // both shoulders so the weapon follows vertical target aim.
-                    this.rightArm.xRot += aimHeadPitch;
-                    this.leftArm.xRot += aimHeadPitch;
-                } else {
+            // A gun-pack pose blends in/out independently of the shared model instance.
+            // Keep evaluating it while the NPC is not aiming so the arms can return smoothly.
+            float nativeAimBlendWeight = -1.0F;
+            if (!currentEating && reloadWeight <= 0.001F && !reloadClipOwnsArms
+                    && nativeGunPose && NpcGuns.isGun(entity.getMainHandItem())) {
+                nativeAimBlendWeight = NativeGunAimPose.applyBlended(
+                        entity, this, this.head.xRot, Minecraft.getInstance().getFrameTime(),
+                        entity.isWeaponRaised());
+                // Packs without aim_upper retain the existing TaCZ third-person pose.
+                if (nativeAimBlendWeight < 0.0F && weaponPoseActive) {
                     TaCZAimPose.apply(entity, this, Minecraft.getInstance().getFrameTime());
                 }
-
             }
 
             // Apply the native body-yaw correction to the selected native arm pose.
             // The rigid arm transform preserves the gun-pack hand/grip alignment.
-            if (weaponPoseActive && nativeGunPose && NpcGuns.isGun(entity.getMainHandItem())) {
+            boolean nativeAimBlendActive = nativeAimBlendWeight > 0.0001F;
+            if ((weaponPoseActive || nativeAimBlendActive)
+                    && nativeGunPose && NpcGuns.isGun(entity.getMainHandItem())) {
+                float aimCorrectionWeight = nativeAimBlendWeight >= 0.0F ? nativeAimBlendWeight : 1.0F;
                 float headLimit = GuardianTuning.MAX_HEAD_YAW_OFFSET * net.minecraft.util.Mth.DEG_TO_RAD;
                 float wrappedHeadYaw = net.minecraft.util.Mth.wrapDegrees(
                         this.head.yRot * net.minecraft.util.Mth.RAD_TO_DEG) * net.minecraft.util.Mth.DEG_TO_RAD;
                 float clampedHeadYaw = net.minecraft.util.Mth.clamp(wrappedHeadYaw, -headLimit, headLimit);
-                float armTurn = clampedHeadYaw - wrappedHeadYaw;
+                float armTurn = (clampedHeadYaw - wrappedHeadYaw) * aimCorrectionWeight;
                 this.head.yRot = clampedHeadYaw;
                 if (armTurn != 0.0F) {
                     this.rightArm.yRot += armTurn;
@@ -557,7 +553,8 @@ public class ModEntityRenderers {
                 float torsoTurn = net.minecraft.util.Mth.clamp(
                         clampedHeadYaw * GuardianTuning.TORSO_FOLLOW_SHARE,
                         -GuardianTuning.MAX_TORSO_YAW_OFFSET * net.minecraft.util.Mth.DEG_TO_RAD,
-                        GuardianTuning.MAX_TORSO_YAW_OFFSET * net.minecraft.util.Mth.DEG_TO_RAD);
+                        GuardianTuning.MAX_TORSO_YAW_OFFSET * net.minecraft.util.Mth.DEG_TO_RAD)
+                        * aimCorrectionWeight;
                 this.body.yRot += torsoTurn;
                 // Keep both hands rigidly aligned with the torso turn. Adding
                 // only yRot changes the arm's local Euler rotation and makes
