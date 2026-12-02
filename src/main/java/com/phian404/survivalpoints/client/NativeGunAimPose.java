@@ -81,6 +81,7 @@ final class NativeGunAimPose
 
         blendPart(model.rightArm, pose.rightArm(), weight, headPitch);
         blendPart(model.leftArm, pose.leftArm(), weight, headPitch);
+        blendHead(model.head, pose.head(), weight);
 
         if (!aiming && weight <= 0.0001F) {
             BLEND_STATES.remove(entity);
@@ -109,6 +110,20 @@ final class NativeGunAimPose
         part.xRot = lerpAngle(baseXRot, targetXRot, weight);
         part.yRot = lerpAngle(baseYRot, targetYRot, weight);
         part.zRot = lerpAngle(baseZRot, targetZRot, weight);
+    }
+
+    private static void blendHead(ModelPart head, NativeGunArmPartPose pose, float weight) {
+        if (pose == NativeGunArmPartPose.EMPTY) {
+            return;
+        }
+
+        // Head yaw and target pitch remain owned by vanilla/guardian look control.
+        // The gun-pack contributes only its authored aim tilt and roll.
+        float basePitch = head.xRot;
+        float targetPitch = basePitch + (pose.xRot() == null ? 0.0F : pose.xRot());
+        float targetRoll = pose.zRot() == null ? head.zRot : pose.zRot();
+        head.xRot = lerpAngle(basePitch, targetPitch, weight);
+        head.zRot = lerpAngle(head.zRot, targetRoll, weight);
     }
 
     private static float lerpAngle(float from, float to, float weight) {
@@ -185,11 +200,14 @@ final class NativeGunAimPose
 
         NativeGunArmPartPose right = parsePart(firstPresent(bones, "right_arm", "rightArm"));
         NativeGunArmPartPose left = parsePart(firstPresent(bones, "left_arm", "leftArm"));
-        if (right == null && left == null) {
+        NativeGunArmPartPose head = parsePart(firstPresent(bones, "head", "Head"));
+        if (right == null && left == null && head == null) {
             return null;
         }
-        return new NativeGunArmPose(right == null ? NativeGunArmPartPose.EMPTY : right,
-                left == null ? NativeGunArmPartPose.EMPTY : left);
+        return new NativeGunArmPose(
+                right == null ? NativeGunArmPartPose.EMPTY : right,
+                left == null ? NativeGunArmPartPose.EMPTY : left,
+                head == null ? NativeGunArmPartPose.EMPTY : head);
     }
 
     private static NativeGunArmPartPose parsePart(JsonObject bone) {
@@ -277,7 +295,8 @@ final class NativeGunAimPose
 
 }
 
-record NativeGunArmPose(NativeGunArmPartPose rightArm, NativeGunArmPartPose leftArm) {
+record NativeGunArmPose(NativeGunArmPartPose rightArm, NativeGunArmPartPose leftArm,
+                         NativeGunArmPartPose head) {
 }
 
 record NativeGunArmPartPose(Float x, Float y, Float z, Float xRot, Float yRot, Float zRot) {
