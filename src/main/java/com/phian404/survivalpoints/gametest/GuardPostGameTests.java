@@ -846,6 +846,63 @@ public class GuardPostGameTests {
         };
     }
 
+    /**
+     * Младенец-зомби вплотную к стражу не загоняет его в вечный отход.
+     *
+     * <p>Младенец идёт быстрее стража, поэтому «пятиться, пока не оторвусь»
+     * для него невыполнимо: дистанция не растёт, и без правила «нет прироста —
+     * держу рубеж» страж пятился бы бесконечно и не стрелял (так и было в игре).
+     * Проверяем обратное: за отведённое время страж либо стреляет, либо бьёт
+     * мечом — то есть наносит урон, а не просто топчется спиной вперёд.
+     */
+    @GameTest(template = "empty3x3x3", timeoutTicks = 700)
+    public static void baby_zombie_chase_does_not_stall_guard(GameTestHelper helper) {
+        platform(helper);
+        ServerLevel level = helper.getLevel();
+
+        BlockPos center = helper.absolutePos(new BlockPos(2, 1, 2));
+        BlockPos postPos = helper.absolutePos(new BlockPos(4, 1, 2));
+        BaseGuardianEntity guard = spawnGuardian(helper, new BlockPos(0, 1, 2));
+
+        CampRecord camp = new CampRecord("gametest_guard_baby", center, 8, null);
+        CampPost post = new CampPost(CampPost.Type.WALL, postPos, 45.0F);
+        camp.addPost(post);
+        camp.assignGuardian(guard.getIdentityId(), post);
+        CampSavedData.get(level).addCamp(camp);
+        guard.setCampId(camp.getId());
+        guard.setCampPostId(post.getId());
+
+        pollUntil(helper, 300, "страж встал на пост", () -> {
+            Mob baby = (Mob) EntityType.ZOMBIE.create(level);
+            if (baby == null) {
+                throw new IllegalStateException("младенец-зомби не создан");
+            }
+            baby.setBaby(true);
+            // Вплотную: меньше блока от стража, отход начинается сразу.
+            BlockPos babyPos = postPos.offset(1, 0, 0);
+            baby.moveTo(babyPos.getX() + 0.5D, babyPos.getY(), babyPos.getZ() + 0.5D);
+            level.addFreshEntity(baby);
+
+            pollUntil(helper, 100, "младенец взял стража целью", () -> {
+                pollUntil(helper, 200, "страж не пятится бесконечно: он стреляет или бьёт",
+                        succeedAndDiscard(helper, guard, baby), () -> {
+                    boolean damaged = baby.isRemoved()
+                            || baby.getHealth() < baby.getMaxHealth()
+                            || guard.getShotsFired() > 0;
+                    if (!damaged) {
+                        throw new IllegalStateException("страж пятится и не наносит урона: "
+                                + describe(postGoal(guard), guard));
+                    }
+                });
+            }, () -> {
+                if (guard.getTarget() != baby && !baby.isRemoved()) {
+                    throw new IllegalStateException("страж не взял младенца целью: "
+                            + describe(postGoal(guard), guard));
+                }
+            });
+        }, () -> requireInCell(guard, postPos, "на посту"));
+    }
+
     private static void clearScene(GameTestHelper helper) {
         BlockPos from = helper.absolutePos(new BlockPos(-1, -2, -1));
         BlockPos to = helper.absolutePos(new BlockPos(5, 4, 5)).offset(1, 1, 1);
