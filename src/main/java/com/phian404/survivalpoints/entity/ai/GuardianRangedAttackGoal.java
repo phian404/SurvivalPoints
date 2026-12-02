@@ -44,9 +44,6 @@ public class GuardianRangedAttackGoal extends Goal {
     /** Сколько тиков подряд на занятом рубеже нет линии огня. */
     private int blindTicks;
 
-    /** Сколько тиков подряд дистанция держится ниже порога начала перегруппировки. */
-    private int enterTicks;
-
     public GuardianRangedAttackGoal(BaseGuardianEntity guardian) {
         this.guardian = guardian;
         this.setFlags(EnumSet.of(Goal.Flag.MOVE, Goal.Flag.LOOK));
@@ -169,9 +166,11 @@ public class GuardianRangedAttackGoal extends Goal {
             // «приблизился — отошёл — приблизился»: стоило врагу отойти, и страж
             // снова к нему подходил. Теперь сближение бывает ровно один раз.
             //
-            // Отход здесь — тактическая подготовка: сначала вернуть дистанцию,
-            // и только потом целиться. Решение принимает updateRetreat().
-            if (this.updateRetreat(distance)) {
+            // Но отступать страж по-прежнему должен: если враг подошёл слишком
+            // близко — пятится, сохраняя дистанцию (лицом к врагу, стреляя).
+            if (this.shouldRetreat(distance)) {
+                this.blindTicks = 0;
+                this.retreatFromTarget();
                 return;
             }
             if (!visible) {
@@ -237,90 +236,27 @@ public class GuardianRangedAttackGoal extends Goal {
     }
 
     /**
-     * Решение об отходе на занятом рубеже.
+     * Отступать ли сейчас.
      *
-     * <p>Сначала перегруппировка: если враг ближе
-     * {@link GuardianTuning#RETREAT_START_DISTANCE}, страж возвращает дистанцию
-     * бегом, без прицела и новых перезарядок. Когда дистанция вернулась
-     * ({@link GuardianTuning#RETREAT_STOP_DISTANCE}) или истёк таймаут,
-     * перегруппировка заканчивается, и дальше работает прежний медленный отход
-     * в стойке оружия ({@link #retreatFromTarget()}).
-     *
-     * <p>Подготовка прицела не прерывается: пока {@code gunAimTicks} не дошёл
-     * до порога, перегруппировка не начинается — страж доводит ствол и стреляет.
-     *
-     * @return true, если гол уже распорядился движением в этом тике
+     * <p>Гистерезис: начать отход — на близкой дистанции, прекратить — только
+     * когда враг отошёл заметно дальше. Без гистерезиса страж дёргался туда-сюда
+     * у самой границы: отступил на метр, вернулся к рубежу, снова отошёл.
      */
-    private boolean updateRetreat(double distance) {
-        if (this.guardian.isRepositioning()) {
-            return this.tickRepositioning(distance);
-        }
+    private boolean shouldRetreat(double distance) {
         if (this.guardian.isRetreating()) {
-            if (distance < GuardianTuning.RETREAT_STOP_DISTANCE) {
-                this.retreatFromTarget();
-                return true;
-            }
-            this.guardian.setRetreating(false);
+            return distance < GuardianTuning.RETREAT_STOP_DISTANCE;
         }
-        if (this.guardian.isRepositionOnCooldown()) {
-            if (distance < GuardianTuning.RETREAT_START_DISTANCE) {
-                this.retreatFromTarget();
-                return true;
-            }
-            return false;
-        }
-        if (this.guardian.isAimInProgress()
-                || distance >= GuardianTuning.RETREAT_START_DISTANCE) {
-            this.enterTicks = 0;
-            return false;
-        }
-        if (++this.enterTicks >= GuardianTuning.REPOSITION_ENTER_DWELL_TICKS) {
-            this.enterTicks = 0;
-            this.beginRepositioning(distance);
-            return true;
-        }
-        return false;
-    }
-
-    private void beginRepositioning(double distance) {
-        this.guardian.beginRepositioning();
-        this.blindTicks = 0;
-        GuardianTrace.event(this.guardian, "перегруппировка: бегу за дистанцией dist="
-                + round1(distance));
-    }
-
-    /**
-     * Перегруппировка: пятится бегом, пока дистанция не вернётся.
-     *
-     * <p>Вышло — обычный бой. Не вышло за таймаут — страж перестаёт бежать и
-     * переходит на прежний медленный отход в прицеле, то есть не набирает
-     * дистанцию рывками и не убегает далеко.
-     */
-    private boolean tickRepositioning(double distance) {
-        if (distance >= GuardianTuning.RETREAT_STOP_DISTANCE) {
-            this.guardian.endRepositioning();
-            this.guardian.standStill();
-            GuardianTrace.event(this.guardian, "перегруппировка: дистанция " + round1(distance));
-            return true;
-        }
-        int elapsed = this.guardian.getAgeTicks() - this.guardian.getRepositionStartedTick();
-        if (elapsed >= GuardianTuning.REPOSITION_TIMEOUT_TICKS) {
-            this.guardian.endRepositioning();
-            GuardianTrace.event(this.guardian, "перегруппировка: таймаут " + elapsed
-                    + ", обычный отход dist=" + round1(distance));
-            this.retreatFromTarget();
-            return true;
-        }
-        this.stepBack(distance);
-        return true;
+        return distance < GuardianTuning.RETREAT_START_DISTANCE;
     }
 
     /**
      * Отход от подошедшего вплотную врага.
      *
      * <p>Пятится страж ОТ врага (лицом к нему): шаг назад относительно курса
-     * тела. Скорость — {@link GuardianTuning#RETREAT_SPEED}, то есть медленно:
-     * это отход уже в стойке оружия, а не перегруппировка бегом.
+     * тела. Отход непрерывный, поэтому пятится плавно.
+     *
+     * <p>Предел отхода — якорь рубежа плюс
+     * {@link GuardianTuning#RETREAT_MAX_BACKSTEP}: иначе страж «убегает» за карту.
      */
     private void retreatFromTarget() {
         this.guardian.setRetreating(true);
@@ -357,29 +293,5 @@ public class GuardianRangedAttackGoal extends Goal {
             return;
         }
         this.guardian.strafeWithSpeed(-1.0F, 0.0F, GuardianTuning.RETREAT_SPEED);
-    }
-
-    /**
-     * Один шаг назад от врага на скорости перегруппировки.
-     *
-     * <p>Только эта фаза идёт быстрее стойки; шаг всё ещё лицом к врагу.
-     */
-    private void stepBack(double distance) {
-        Vec3 away = this.guardian.position().subtract(this.target.position());
-        if (away.lengthSqr() < 1.0E-6D) {
-            this.guardian.standStill();
-            return;
-        }
-        if (this.guardian.horizontalCollision) {
-            Vec3 fleePoint = this.guardian.position().add(away.normalize().scale(2.0D));
-            this.guardian.followPath(fleePoint.x, this.guardian.getY(), fleePoint.z,
-                    GuardianTuning.REPOSITION_SPEED);
-            return;
-        }
-        this.guardian.strafeRetreat(-1.0F, 0.0F, GuardianTuning.REPOSITION_SPEED);
-    }
-
-    private static double round1(double value) {
-        return Math.round(value * 10.0D) / 10.0D;
     }
 }

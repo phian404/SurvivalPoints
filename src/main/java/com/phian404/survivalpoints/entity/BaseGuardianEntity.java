@@ -474,17 +474,6 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
      */
     private boolean retreating = false;
 
-    /**
-     * Идёт перегруппировка: страж сначала возвращает дистанцию бегом, без
-     * прицела и новых перезарядок. Отдельно от {@link #retreating} — тот
-     * остаётся старым медленным отходом в стойке оружия.
-     */
-    private boolean repositioning = false;
-    /** Тик, на котором началась перегруппировка. */
-    private int repositionStartedTick = 0;
-    /** До этого тика новая перегруппировка не начинается. */
-    private int repositionCooldownUntilTick = 0;
-
     private int swingSoundCooldown = 0;
     private int breadCooldown = 0;
     private boolean eating = false;
@@ -1518,10 +1507,6 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         boolean combat = this.isCombatGoalActive();
         boolean melee = this.isMeleeActive();
         boolean reloadActive = gun && NpcGuns.isReloading(this);
-        // Пока идёт перегруппировка, новых прицелов и перезарядок не начинаем:
-        // сначала дистанция, потом бой. Уже начатая перезарядка не отменяется —
-        // её просто не разрешено запускать заново в этих тиках.
-        boolean retreating = this.isRepositioning();
         boolean needsReload = false;
         boolean needsReloadChecked = false;
         String lowerReason = !gun && !crossbow ? "not_ranged_weapon"
@@ -1586,7 +1571,7 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
                     needsReloadChecked = true;
                     if (needsReload) {
                         lowerReason = "needs_reload";
-                        if (!retreating && this.gunReloadCooldown <= 0) {
+                        if (this.gunReloadCooldown <= 0) {
                             if (NpcGuns.prepareForReload(this)) {
                                 NpcGuns.reload(this);
                                 this.gunReloadCooldown = 40;
@@ -1623,18 +1608,15 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
             this.combatPoseGraceTicks--;
         }
 
-        // Grace сохраняет только визуальную позу. Реальная готовность raised по-прежнему
+        // Grace сохраняет только позу и TaCZ aim. Реальная готовность raised по-прежнему
         // управляет gunAimTicks и стрельбой, поэтому это не задерживает выбор цели.
         boolean poseRaised = raised || this.combatPoseGraceTicks > 0;
-        // Поза и прицел — разные вещи. В отходе оружие остаётся поднятым (поза),
-        // но страж не принимает прицельную позу и не стреляет: сначала дистанция.
-        boolean aimWanted = poseRaised && !retreating;
         this.setWeaponRaised(poseRaised);
         if (gun && raised != this.gunTraceRaised) {
             this.gunTraceRaised = raised;
             this.gunTraceUntilTick = this.tickCount + 20;
         }
-        this.gunAimTicks = gun && raised && !retreating && !NpcGuns.isReloading(this) && !needsReload
+        this.gunAimTicks = gun && raised && !NpcGuns.isReloading(this) && !needsReload
                 ? Math.min(this.gunAimTicks + 1, GuardianTuning.GUN_AIM_SETTLE_TICKS)
                 : 0;
         if (gun) {
@@ -1647,13 +1629,13 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
             // после такого сброса он может считать, что команда aim(true) уже отправлена.
             // Сверяем фактическое состояние TACZ и восстанавливаем прицел после
             // завершения операции, не заспамливая API во время самой операции.
-            boolean needsAimSync = this.gunAiming != aimWanted
-                    || (!reloading && !bolting && !drawing && taczAiming != aimWanted);
+            boolean needsAimSync = this.gunAiming != poseRaised
+                    || (!reloading && !bolting && !drawing && taczAiming != poseRaised);
             if (needsAimSync) {
-                this.gunAiming = aimWanted;
-                NpcGuns.setAiming(this, aimWanted);
+                this.gunAiming = poseRaised;
+                NpcGuns.setAiming(this, poseRaised);
                 LivingEntity traceTarget = this.getTarget();
-                GuardianTrace.event(this, (aimWanted ? "gun: поднят" : "gun: опущен")
+                GuardianTrace.event(this, (poseRaised ? "gun: поднят" : "gun: опущен")
                         + " тик=" + this.tickCount
                         + " dist=" + (traceTarget == null ? -1.0D
                                 : Math.round(this.distanceTo(traceTarget) * 10) / 10.0D)
@@ -1734,11 +1716,6 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
             this.gunDrawCooldown--;
         }
         if (!this.isWeaponRaised() || this.gunShotDelay > 0) {
-            return;
-        }
-        // В перегруппировке не стреляем: сначала дистанция. Поза для этого
-        // не опускается — оружие остаётся у плеча, но прицела и выстрела нет.
-        if (this.isRepositioning() || !NpcGuns.isAiming(this)) {
             return;
         }
         // Сначала прицел, потом выстрел: TACZ доводит оружие к глазу не мгновенно.
@@ -2146,18 +2123,6 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
     }
 
     /**
-     * Шаг без поправки на стойку — для перегруппировки.
-     *
-     * <p>Курс тела остаётся на враге: страж пятится лицом к нему. Скорость
-     * не режется множителем прицела, иначе от быстрого врага не отойти.
-     */
-    public void strafeRetreat(float forwards, float right, double blocksPerTick) {
-        this.guardianMoveControl.setKeepYaw(true);
-        this.bodyFacesTarget = true;
-        this.guardianMoveControl.strafeWithSpeed(forwards, right, blocksPerTick);
-    }
-
-    /**
      * Текущая операция MoveControl — только для диагностики.
      *
      * <p>Показывает, что реально делает ваниль в этот тик: {@code STRAFE} (наш
@@ -2317,9 +2282,7 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         // время успевает подойти ещё на блок). На ходу скорость меняется плавно.
         // В стойке прицела/перезарядки цель скорости ниже, поэтому разгон и
         // торможение остаются такими же плавными, а не превращаются в рывок.
-        // Перегруппировка идёт на собственной скорости: иначе от быстрого
-        // врага не уйти (скорость ниже врага). Обычный шаг режется стойкой.
-        double targetSpeed = this.isRepositioning() ? speed : this.combatMoveSpeed(speed);
+        double targetSpeed = this.combatMoveSpeed(speed);
         double accel = this.moveSpeed <= 1.0E-4D ? targetSpeed : GuardianTuning.MOVE_ACCELERATION;
         double speedDiff = targetSpeed - this.moveSpeed;
         if (speedDiff > accel) {
@@ -3241,57 +3204,6 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
 
     public void setRetreating(boolean retreating) {
         this.retreating = retreating;
-    }
-
-    /** Идёт ли перегруппировка перед прицелом. */
-    public boolean isRepositioning() {
-        return this.repositioning;
-    }
-
-    public int getRepositionStartedTick() {
-        return this.repositionStartedTick;
-    }
-
-    /** Текущий тик жизни сущности — по нему считаются таймеры перегруппировки. */
-    public int getAgeTicks() {
-        return this.tickCount;
-    }
-
-    /** Прогресс подготовки прицела в тиках (0..GUN_AIM_SETTLE_TICKS). */
-    public int getGunAimTicks() {
-        return this.gunAimTicks;
-    }
-
-    /** Начать перегруппировку. Условия входа проверяет гол. */
-    public void beginRepositioning() {
-        this.repositioning = true;
-        this.repositionStartedTick = this.tickCount;
-        this.repositionCooldownUntilTick = 0;
-    }
-
-    /** Закончить перегруппировку и выдержать паузу перед новой попыткой. */
-    public void endRepositioning() {
-        this.repositioning = false;
-        this.repositionCooldownUntilTick = this.tickCount + GuardianTuning.REPOSITION_COOLDOWN_TICKS;
-    }
-
-    /** Перегруппировка на паузе: только что бежали назад или не вышло. */
-    public boolean isRepositionOnCooldown() {
-        return this.tickCount < this.repositionCooldownUntilTick;
-    }
-
-    /**
-     * Подготовка прицела ещё не закончена.
-     *
-     * <p>Пока {@code gunAimTicks} не дошёл до порога, перегруппировка не
-     * начинается: страж даёт себе довести ствол и выстрелить, а отходит уже
-     * после выстрела (тогда счётчик стоит на пороге, и подготовка не в процессе).
-     */
-    public boolean isAimInProgress() {
-        return !this.isMeleeActive()
-                && NpcGuns.isGun(this.getMainHandItem())
-                && this.gunAimTicks > 0
-                && this.gunAimTicks < GuardianTuning.GUN_AIM_SETTLE_TICKS;
     }
 
     public void setEating(boolean eating) {
