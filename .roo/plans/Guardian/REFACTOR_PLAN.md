@@ -60,12 +60,18 @@
 синхронизация/еда. Состояние остаётся на сущности, классы получают его параметрами
 за тик. Условная фаза: делать, если после P1 класс всё ещё не читается.
 
-### P3. Разобрать `init` и разорвать цикл (оценка 5 → 8)
+### P3. Разобрать `init` и разорвать цикл (оценка 5 → 8) — **сделано**
 - `GuardDebugCommand`, `GuardianTraceCommand`, `CampDebugCommand` → `command`;
 - `GuardianHangDetector`, `PerfDiagnostics`, `GuardianTrace`, `GuardianSnapshot` → `debug`;
-- `GuardianTuning` разделить на боевой/лагерный/клиентский;
-- в `init` остаются только регистрации (`ModBlocks`, `ModEntities`, `ModEventBusEvents`,
-  `ModCreativeTabs`), тюнинг и флаги переезжают в `entity/config`.
+- `GuardianTuning`, `GuardianFeatureFlags` → `config`; делить `GuardianTuning` на
+  боевой/лагерный/клиентский не стали: это одна таблица констант с общими
+  секциями, дробление дало бы три класса с перекрёстными ссылками;
+- `ModEntityEvents` → `event`;
+- в `init` остались только регистрации (`ModBlocks`, `ModEntities`, `ModEventBusEvents`,
+  `ModCreativeTabs`).
+
+Оставшаяся связь `entity` → `init`: `entity/role/RoleAssignmentService` импортирует
+`init.ModEntities`. Это законное обращение к реестру, цикл по нему не замыкается.
 
 ### P4. Унифицировать взгляд NPC (оценка 6 → 8)
 `entity/ai/NpcLookHelper` проверяет `instanceof BaseSurvivorNpcEntity` и для стража
@@ -77,9 +83,20 @@
 `CampGenerator` и `CampSitePlanner` разрезать по фазам: планирование площадки /
 генерация модулей / размещение структур. Только если лагеря планируется расширять.
 
-### P6. Тесты (оценка 8 → 9)
-Регрессионные GameTest на вынесенные слои: ориентация (влияет на поведение),
-диагностика (проверка «не влияет»). Флейки `head_turns_are_smooth` лечатся в P1/P2.
+### P6. Тесты (оценка 8 → 9) — **флейк `head_turns_are_smooth` вылечен**
+Причина рывка головы установлена трассировкой `setYHeadRot`: ванильный
+`LookControl` доворачивает голову внутри `super.aiStep()`, `RandomLookAroundGoal`
+выбирает курс случайно, `LookAtPlayerGoal` — сразу на игрока; шаги 43–150° за тик.
+Ограничение на выходе `aiStep()` не помогло: голова двигалась ещё и в `tick()`
+(`super.tick()` → `aiStep()`), то есть за пределами перехваченного участка.
+
+Лечение: `BaseSurvivorNpcEntity.tick()` запоминает голову до `super.tick()` и
+ограничивает итог тика шагом `GAZE_STEP = 10°` по yaw и pitch
+(`limitHeadStep`). Работает для всех NPC, не только для фермера, и не зависит
+от того, какой гол её двигал.
+
+Проверка: 5 прогонов `runGameTestServer` подряд — 5 из 5 зелёных (28/28).
+Остальные пункты раздела (регрессионные GameTest на вынесенные слои P1/P2) — открыты.
 
 ## Порядок
 

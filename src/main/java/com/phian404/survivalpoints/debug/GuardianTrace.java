@@ -1,4 +1,4 @@
-package com.phian404.survivalpoints.init;
+package com.phian404.survivalpoints.debug;
 
 import com.mojang.logging.LogUtils;
 import com.phian404.survivalpoints.entity.BaseGuardianEntity;

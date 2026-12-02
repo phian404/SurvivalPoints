@@ -1,4 +1,4 @@
-package com.phian404.survivalpoints.init;
+package com.phian404.survivalpoints.config;
 
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.StringArgumentType;

@@ -1,7 +1,7 @@
 package com.phian404.survivalpoints.entity;
 
 import com.phian404.survivalpoints.entity.ai.NpcGuns;
-import com.phian404.survivalpoints.init.GuardianTrace;
+import com.phian404.survivalpoints.debug.GuardianTrace;
 import com.phian404.survivalpoints.entity.role.SurvivorGender;
 import com.phian404.survivalpoints.entity.role.SurvivorNames;
 import com.phian404.survivalpoints.entity.role.SurvivorProfession;

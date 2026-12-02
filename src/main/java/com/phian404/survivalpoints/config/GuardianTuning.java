@@ -1,4 +1,4 @@
-package com.phian404.survivalpoints.init;
+package com.phian404.survivalpoints.config;
 
 /**
  * Единый центр настройки поведения стража.
