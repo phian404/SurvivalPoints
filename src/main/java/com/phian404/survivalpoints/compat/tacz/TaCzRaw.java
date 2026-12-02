@@ -93,10 +93,10 @@ final class TaCzRaw {
     /**
      * Сопоставление вариантов TaCZ с собственным результатом.
      *
-     * <p>Список вариантов перечислен явно: если мод переименует или уберёт
-     * вариант, сломается компиляция этого места, а не поведение стрельбы.
-     * Неизвестный будущий вариант уходит в {@link ShootOutcome#FAILED} —
-     * так же, как в типизированном коде до появления фасада.
+     * <p>Список вариантов перечислен явно и без {@code default}: если мод
+     * переименует, уберёт или добавит вариант, сломается компиляция этого
+     * места, и решение придётся принять осознанно — поведение стрельбы от
+     * обновления мода молча не изменится.
      */
     private static ShootOutcome toOutcome(ShootResult result) {
         if (result == null) {
@@ -107,9 +107,11 @@ final class TaCzRaw {
             case NO_AMMO -> ShootOutcome.NO_AMMO;
             case NOT_DRAW -> ShootOutcome.NOT_DRAWN;
             case NEED_BOLT -> ShootOutcome.NEEDS_BOLT;
+            // Оружия нет или мод его не узнал: повтор ничего не изменит.
+            case NOT_GUN, ID_NOT_EXIST, UNKNOWN_FAIL -> ShootOutcome.FAILED;
+            // Временные состояния мода: через тик-другой попробуем снова.
             case COOL_DOWN, IS_RELOADING, IS_DRAWING, IS_BOLTING, IS_SPRINTING, IS_MELEE,
                  OVERHEATED, FORGE_EVENT_CANCEL, NETWORK_FAIL -> ShootOutcome.BUSY;
-            default -> ShootOutcome.FAILED;
         };
     }
 

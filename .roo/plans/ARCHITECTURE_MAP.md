@@ -51,18 +51,30 @@
 ## Как проверить инварианты
 
 ```sh
-# 1. camp -> entity.ai (должны остаться только объявленные исключения)
-grep -rn "survivalpoints.entity.ai" src/main/java/com/phian404/survivalpoints/camp/
+# 1. camp -> entity.ai: должны остаться только объявленные исключения
+grep -rn "survivalpoints.entity.ai" src/main/java/com/phian404/survivalpoints/camp/ \
+  | cut -d: -f1 | sort -u
+# ожидается ровно: CampManager.java, CampFarmManager.java (+ CampPopulation, если он зовёт ИИ)
 
-# 2. debug — лист: вывод должен быть пустым
-grep -rn "^import com.phian404" src/main/java/com/phian404/survivalpoints/debug/
+# 2. debug не знает геймплей: допустим только MOD_ID
+grep -rn "^import com.phian404" src/main/java/com/phian404/survivalpoints/debug/ \
+  | grep -v "SurvivalPointsMod"
+# вывод должен быть пустым
 
-# 3. TaCZ вне compat/tacz: импорты только в client/* (рендер), в entity/* — ни одного
+# 3. TaCZ: только compat/tacz (сервер) и client/* (рендер), в entity/* — ни одного
 grep -rn "^import com\.tacz" src/main/java | cut -d: -f1 | sort -u
+# ожидаются TaCzRaw.java плюс client/NativeGunAimPose, NpcGunModels,
+# NpcReloadAnimation, NpcReloadClientEvents, TaCZAimInterpolation, TaCZAimPose
 
 # 4. Коллекции CampRecord: ни одна мутация не идёт через геттер
-grep -rnE "\.(getPosts|getPois|getResidents|getGuardianPosts|getModuleSlots|getRelations)\(\)\s*\.\s*(add|remove|clear|put)" src/main/java
+# (gametest исключён: контрактный тест дергает геттеры намеренно)
+grep -rnE "\.(getPosts|getPois|getResidents|getGuardianPosts|getModuleSlots|getRelations)\(\)\s*\.\s*(add|remove|clear|put)" src/main/java | grep -v "/gametest/"
+# вывод должен быть пустым
 ```
+
+Инварианты TaCZ проверяет ещё и компилятор: `TaCzRaw.toOutcome` перечисляет все
+варианты `ShootResult` без `default`, поэтому новый или переименованный вариант
+мода ломает сборку вместо тихой смены поведения стрельбы.
 
 ## Крупные файлы и их статус
 
