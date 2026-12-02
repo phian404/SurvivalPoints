@@ -34,6 +34,9 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import javax.annotation.Nullable;
 
 /**
@@ -89,7 +92,8 @@ public class GuardPostGameTests {
         float[] seen = {Float.NaN, Float.NaN};
         int[] samples = {0};
         pollUntil(helper, 300, "страж дошёл до поста",
-                () -> pollUntil(helper, 120, "страж осматривается на посту", helper::succeed, () -> {
+                () -> pollUntil(helper, 120, "страж осматривается на посту",
+                        succeedAndDiscard(helper, guard), () -> {
                     requireInCell(guard, postPos, "на посту");
                     GuardPostGoal goal = postGoal(guard);
                     if (goal == null || !goal.isAtPost()) {
@@ -147,7 +151,7 @@ public class GuardPostGameTests {
                 throw new IllegalStateException("рывок: " + maxStep[0] + " блока за тик, "
                         + describe(postGoal(guard), guard));
             }
-            helper.succeed();
+            succeedAndDiscard(helper, guard).run();
         }, () -> {
             double step = Math.hypot(guard.getX() - last[0], guard.getZ() - last[1]);
             if (step > maxStep[0]) {
@@ -242,8 +246,11 @@ public class GuardPostGameTests {
 
         pollUntil(helper, 200, "оружие поднято на цель", () -> {
             zombie.discard();
-            pollUntil(helper, 100, "оружие опущено после потери цели", helper::succeed, () -> {
-                if (guard.isWeaponRaised()) {
+            pollUntil(helper, 100, "оружие опущено после потери цели",
+                    succeedAndDiscard(helper, guard), () -> {
+                // Соседние сценарии идут параллельно в том же мире: если страж уже
+                // взял чужого монстра, поднятое оружие законно и не о флаге.
+                if (guard.isWeaponRaised() && guard.getTarget() == null) {
                     throw new IllegalStateException("оружие осталось поднятым: "
                             + describe(postGoal(guard), guard));
                 }
@@ -295,7 +302,8 @@ public class GuardPostGameTests {
         guard.setCampId(camp.getId());
         guard.setCampPostId(post.getId());
 
-        pollUntil(helper, 300, "страж поднялся на ступень к посту", helper::succeed,
+        pollUntil(helper, 300, "страж поднялся на ступень к посту",
+                succeedAndDiscard(helper, guard),
                 () -> requireInCell(guard, postPos, "на ступени"));
     }
 
@@ -338,7 +346,8 @@ public class GuardPostGameTests {
                         + " тиков, предел " + MAX_TOWER_TICKS + ": пауза");
             }
             // На посту страж стоит, а не гуляет вокруг: держим ещё сотню тиков.
-            pollUntil(helper, 100, "страж не покидает пост на вышке", helper::succeed,
+            pollUntil(helper, 100, "страж не покидает пост на вышке",
+                    succeedAndDiscard(helper, guard),
                     () -> requireInCell(guard, postPos, "на вышке"));
         }, () -> requireInCell(guard, postPos, "на вышке"));
     }
@@ -477,7 +486,8 @@ public class GuardPostGameTests {
             pollUntil(helper, 200, "страж взял цель и сошёл с поста", () -> {
                 zombie.discard();
                 guard.setTarget(null);
-                pollUntil(helper, 400, "страж вернулся на пост после боя", helper::succeed,
+                pollUntil(helper, 400, "страж вернулся на пост после боя",
+                        succeedAndDiscard(helper, guard),
                         () -> requireInCell(guard, postPos, "после боя"));
             }, () -> {
                 if (guard.getTarget() != zombie) {
@@ -673,7 +683,7 @@ public class GuardPostGameTests {
                 guard.setTarget(null);
                 pollUntil(helper, 400, "страж занял пост ночной фазы", () -> {
                     level.setDayTime(1000L);
-                    helper.succeed();
+                    succeedAndDiscard(helper, guard).run();
                 }, () -> {
                     requireInCell(guard, nightPos, "на ночном посту");
                     GuardPostGoal goal = postGoal(guard);
@@ -732,7 +742,7 @@ public class GuardPostGameTests {
         if (!player.getAbilities().instabuild && !player.getMainHandItem().isEmpty()) {
             throw new IllegalStateException("арбалет остался в руке игрока: " + player.getMainHandItem());
         }
-        helper.succeed();
+        succeedAndDiscard(helper, guard).run();
     }
 
     /**
@@ -758,7 +768,7 @@ public class GuardPostGameTests {
         junk.setPickUpDelay(0);
         level.addFreshEntity(junk);
 
-        pollUntil(helper, 60, "страж подобрал стрелы", helper::succeed, () -> {
+        pollUntil(helper, 60, "страж подобрал стрелы", succeedAndDiscard(helper, guard), () -> {
             if (ammo.isAlive()) {
                 throw new IllegalStateException("стрелы лежат на земле");
             }
@@ -802,7 +812,19 @@ public class GuardPostGameTests {
                 + " onPost=" + (goal != null && goal.isAtPost())
                 + " pos=" + guard.blockPosition()
                 + " body=" + (int) guard.yBodyRot
-                + " target=" + guard.getTarget() + "]";
+                + " target=" + guard.getTarget()
+                + " рядом=" + nearbyMobs(guard) + "]";
+    }
+
+    /** Мобы вокруг стража: чужие сущности в сцене объясняют неверную цель. */
+    private static String nearbyMobs(BaseGuardianEntity guard) {
+        List<String> found = new ArrayList<>();
+        for (Mob mob : guard.level().getEntitiesOfClass(Mob.class,
+                guard.getBoundingBox().inflate(16.0D), mob -> mob != guard)) {
+            found.add(EntityType.getKey(mob.getType()).getPath()
+                    + "@" + mob.blockPosition() + (mob.isRemoved() ? "(removed)" : ""));
+        }
+        return found.isEmpty() ? "пусто" : String.join(", ", found);
     }
 
     private static void platform(GameTestHelper helper) {
@@ -821,13 +843,6 @@ public class GuardPostGameTests {
         }
     }
 
-    /**
-     * Убирает с площадки стражей и предметы прошлого сценария.
-     *
-     * <p>Стражей спавним напрямую в мир, поэтому GameTest их не убирает сам, а
-     * геометрия у всех сценариев файла одна и та же. Соседние параллельные
-     * тесты стоят дальше краёв площадки, их это не задевает.
-     */
     /**
      * Завершить сценарий и убрать созданных им мобов.
      *
@@ -903,12 +918,82 @@ public class GuardPostGameTests {
         }, () -> requireInCell(guard, postPos, "на посту"));
     }
 
+    /**
+     * Страж, упёршийся в стену, всё равно ведёт огонь.
+     *
+     * <p>Отходить некуда: за спиной камень, младенец-зомби вплотную. Раньше
+     * ветка «отойди перед прицелом» не спрашивала, признан ли отход безнадёжным,
+     * и страж каждые 40 тиков заново пытался пятиться, весь бой простояв с
+     * опущенным оружием, пока его били. Проверяем: урон по врагу всё равно идёт.
+     */
+    @GameTest(template = "empty3x3x3", timeoutTicks = 700)
+    public static void guard_pinned_against_wall_still_deals_damage(GameTestHelper helper) {
+        platform(helper);
+        ServerLevel level = helper.getLevel();
+
+        BlockPos guardPos = helper.absolutePos(new BlockPos(2, 1, 2));
+        BlockPos center = guardPos;
+        BaseGuardianEntity guard = spawnGuardian(helper, new BlockPos(2, 1, 2));
+
+        CampRecord camp = new CampRecord("gametest_guard_wall", center, 8, null);
+        CampPost post = new CampPost(CampPost.Type.WALL, guardPos, 180.0F);
+        camp.addPost(post);
+        camp.assignGuardian(guard.getIdentityId(), post);
+        CampSavedData.get(level).addCamp(camp);
+        guard.setCampId(camp.getId());
+        guard.setCampPostId(post.getId());
+
+        // Стена за спиной: пятящийся страж упирается в камень и не двигается.
+        for (int x = 1; x <= 3; x++) {
+            level.setBlock(helper.absolutePos(new BlockPos(x, 1, 1)),
+                    Blocks.STONE.defaultBlockState(), 3);
+            level.setBlock(helper.absolutePos(new BlockPos(x, 2, 1)),
+                    Blocks.STONE.defaultBlockState(), 3);
+        }
+
+        Mob baby = (Mob) EntityType.ZOMBIE.create(level);
+        if (baby == null) {
+            throw new IllegalStateException("младенец-зомби не создан");
+        }
+        baby.setBaby(true);
+        BlockPos babyPos = helper.absolutePos(new BlockPos(2, 1, 3));
+        baby.moveTo(babyPos.getX() + 0.5D, babyPos.getY(), babyPos.getZ() + 0.5D);
+        level.addFreshEntity(baby);
+
+        pollUntil(helper, 100, "младенец взял стража целью", () -> {
+            pollUntil(helper, 250, "страж у стены стреляет или бьёт, а не терпит",
+                    succeedAndDiscard(helper, guard, baby), () -> {
+                boolean damaged = baby.isRemoved()
+                        || baby.getHealth() < baby.getMaxHealth()
+                        || guard.getShotsFired() > 0;
+                if (!damaged) {
+                    throw new IllegalStateException("страж у стены не наносит урона: "
+                            + describe(postGoal(guard), guard));
+                }
+            });
+        }, () -> {
+            if (guard.getTarget() != baby && !baby.isRemoved()) {
+                throw new IllegalStateException("страж не взял младенца целью: "
+                        + describe(postGoal(guard), guard));
+            }
+        });
+    }
+
+    /**
+     * Убирает с площадки мобов и предметы прошлого сценария.
+     *
+     * <p>Стражей и зомби спавним напрямую в мир, поэтому GameTest их не убирает
+     * сам, а геометрия у всех сценариев файла одна и та же. Оставшийся в клетке
+     * поста страж физически не пускает следующего.
+     */
     private static void clearScene(GameTestHelper helper) {
         BlockPos from = helper.absolutePos(new BlockPos(-1, -2, -1));
         BlockPos to = helper.absolutePos(new BlockPos(5, 4, 5)).offset(1, 1, 1);
         AABB area = new AABB(from, to);
+        // Строго своя площадка: сценарии файла идут параллельно в общем мире и
+        // стоят вплотную, поэтому стирать «с запасом» нельзя — снесёт соседа.
         for (Entity leftover : helper.getLevel().getEntitiesOfClass(Entity.class, area,
-                entity -> entity instanceof BaseGuardianEntity || entity instanceof ItemEntity)) {
+                entity -> entity instanceof Mob || entity instanceof ItemEntity)) {
             leftover.discard();
         }
     }

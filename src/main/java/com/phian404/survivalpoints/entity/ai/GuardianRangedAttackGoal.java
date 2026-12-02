@@ -177,11 +177,16 @@ public class GuardianRangedAttackGoal extends Goal {
         }
 
         if (standoffEnabled && !this.guardian.isStandoffReached() && visible
-                && distance < GuardianTuning.RETREAT_STOP_DISTANCE) {
+                && distance < GuardianTuning.RETREAT_STOP_DISTANCE
+                && this.target != this.hopelessTarget) {
             // Бой начался ближе безопасной дистанции: сначала отходим на неё,
             // и только потом поднимаем оружие (updateWeaponRaised не даёт
             // прицеливаться во время этого отхода). Иначе страж целился
             // вплотную к криперу и не успевал отойти.
+            //
+            // От цели, признанной безнадёжной, не пятимся и здесь: иначе
+            // упёршийся в стену страж каждые RETREAT_PROGRESS_TICKS заново
+            // начинал отход и весь бой стоял с опущенным оружием, пока его били.
             this.blindTicks = 0;
             this.retreatFromTarget();
             return;
