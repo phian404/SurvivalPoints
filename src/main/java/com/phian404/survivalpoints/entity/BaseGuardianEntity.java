@@ -74,8 +74,6 @@ import java.util.stream.Collectors;
  */
 public class BaseGuardianEntity extends BaseSurvivorEntity {
 
-    public static EntityType<BaseGuardianEntity> TYPE;
-
     private static final EntityDataAccessor<Boolean> DATA_CHARGING =
             SynchedEntityData.defineId(BaseGuardianEntity.class, EntityDataSerializers.BOOLEAN);
 
@@ -946,28 +944,6 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         float error = this.getBodyYawError(target);
         return !Float.isNaN(error)
                 && Math.abs(error) <= GuardianTuning.FIRE_AIM_TOLERANCE_DEG;
-    }
-
-    /**
-     * Наведена ли голова на вертикальный угол до цели.
-     *
-     * <p>Проверяем фактический серверный наклон, а не только команду LookControl:
-     * после обнаружения цели голова должна успеть довернуться до первого выстрела.
-     * Учитываем предел наклона, который использует визуальная модель стража.
-     */
-    public boolean isHeadAlignedWithTarget(LivingEntity target) {
-        if (target == null) {
-            return false;
-        }
-        double dx = target.getX() - this.getX();
-        double dz = target.getZ() - this.getZ();
-        double dy = target.getEyeY() - this.getEyeY();
-        double horizontal = Math.sqrt(dx * dx + dz * dz);
-        float desiredPitch = (float) -Math.toDegrees(Math.atan2(dy, horizontal));
-        desiredPitch = Mth.clamp(desiredPitch,
-                -GuardianTuning.MAX_HEAD_PITCH, GuardianTuning.MAX_HEAD_PITCH);
-        return Math.abs(Mth.wrapDegrees(desiredPitch - this.getXRot()))
-                <= GuardianTuning.FIRE_AIM_TOLERANCE_DEG;
     }
 
     /** Синхронизированный наклон головы (градусы) — его подставляет рендерер. */
@@ -1928,11 +1904,6 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         return this.rallyPoint;
     }
 
-    @Nullable
-    public LivingEntity getRallyTarget() {
-        return this.rallyTarget;
-    }
-
     public void clearRally() {
         this.rallyPoint = null;
         this.rallyTarget = null;
@@ -2171,16 +2142,6 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         this.setDeltaMovement(dirX * this.moveSpeed, delta.y, dirZ * this.moveSpeed);
     }
 
-    /** Гасит горизонтальное движение, оставляя вертикальную скорость. */
-    public void stopHorizontalMovement() {
-        this.moveSpeed = 0.0D;
-        if (this.isInWater()) {
-            return;
-        }
-        Vec3 delta = this.getDeltaMovement();
-        this.setDeltaMovement(0.0D, delta.y, 0.0D);
-    }
-
     /** Текущий сглаженный курс движения (градусы) — для диагностики. */
     public float getMoveYaw() {
         return this.moveYaw;
@@ -2269,52 +2230,6 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
                 + " | op=" + this.guardianMoveControl.getOperationName()
                 + " | strafe=" + this.guardianMoveControl.isOurStepActive());
     }
-
-    /**
-     * Двигает стража по маршруту навигации.
-     *
-     * <p>Направление берётся из {@code MoveControl} — это следующий узел маршрута,
-     * который выставила навигация. Скорость пишется в мировых координатах, поэтому
-     * курс тела (который держим развёрнутым к врагу) не искажает направление.
-     *
-     * <p>Навигация при этом не управляет скоростью: {@code MoveControl} сбрасывает
-     * своё состояние в том же тике, поэтому вклад в движение от навигации равен нулю.
-     *
-     * @param fallbackDir прямое направление на случай, когда пути нет (например, в воде)
-     * @return true, если страж двигается по маршруту
-     */
-    public boolean moveAlongPath(double speed, Vec3 fallbackDir) {
-        if (this.isInWater()) {
-            // Наземная навигация в воде не работает — плывём напрямую.
-            this.moveDirectly(fallbackDir, speed);
-            return true;
-        }
-
-        MoveControl moveControl = this.getMoveControl();
-        double wantedX = moveControl.getWantedX();
-        double wantedZ = moveControl.getWantedZ();
-
-        Vec3 dir = new Vec3(wantedX - this.getX(), 0.0D, wantedZ - this.getZ());
-        if (dir.lengthSqr() < 1.0E-4D) {
-            // Маршрута нет — идти некуда, страж стоит на месте.
-            return false;
-        }
-
-        this.moveDirectly(dir.normalize(), speed);
-        return true;
-    }
-
-
-
-
-
-    /**
-     * Подбирает направление, в котором можно двигаться: если «прямо» перекрыто,
-     * пробует обойти препятствие под углами. Это убирает «зависание» в стене.
-     */
-
-
-
 
     /**
      * Разворачивает тело и голову к цели. Страж всегда смотрит на врага лицом,
@@ -2581,10 +2496,8 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
     public void dumpSnapshot(String reason) { this.diagnostics.dumpSnapshot(this, reason); }
 
     public String getJumpSource() { return this.diagnostics.getJumpSource(); }
-    public void setJumpSource(String source) { this.diagnostics.setJumpSource(source); }
     public int getJumpCount() { return this.diagnostics.getJumpCount(); }
     public void setJumpCount(int count) { this.diagnostics.setJumpCount(count); }
-    public int getLastJumpTick() { return this.diagnostics.getLastJumpTick(); }
     public void setLastJumpTick(int tick) { this.diagnostics.setLastJumpTick(tick); }
     public int getJumpingStreak() { return this.diagnostics.getJumpingStreak(); }
     public void setJumpingStreak(int ticks) { this.diagnostics.setJumpingStreak(ticks); }
@@ -2618,8 +2531,6 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
     public double getHeightAboveBlock() { return this.diagnostics.getHeightAboveBlock(this); }
     public String describePathEnd() { return this.diagnostics.describePathEnd(this); }
     public boolean isPathExhausted() { return this.diagnostics.isPathExhausted(this); }
-    public String describePathStatus() { return this.diagnostics.describePathStatus(this); }
-    public String describePathTypes() { return this.diagnostics.describePathTypes(this); }
     public String describePostHitDisplacement() {
         return this.diagnostics.describePostHitDisplacement(this);
     }
