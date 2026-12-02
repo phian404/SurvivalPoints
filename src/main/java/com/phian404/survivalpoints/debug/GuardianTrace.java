@@ -1,10 +1,10 @@
 package com.phian404.survivalpoints.debug;
 
 import com.mojang.logging.LogUtils;
-import com.phian404.survivalpoints.entity.BaseGuardianEntity;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
 import org.slf4j.Logger;
 
 /**
@@ -64,7 +64,7 @@ public final class GuardianTrace {
      * @param guardian страж, с которым связано событие
      * @param message  текст события
      */
-    public static void event(BaseGuardianEntity guardian, String message) {
+    public static void event(Entity guardian, String message) {
         if (!enabled) {
             return;
         }

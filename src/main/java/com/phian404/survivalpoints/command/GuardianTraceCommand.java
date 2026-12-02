@@ -3,7 +3,7 @@ package com.phian404.survivalpoints.command;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.context.CommandContext;
 import com.phian404.survivalpoints.config.GuardianTuning;
-import com.phian404.survivalpoints.debug.GuardianHangDetector;
+import com.phian404.survivalpoints.entity.GuardianHangDetector;
 import com.phian404.survivalpoints.debug.GuardianTrace;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
