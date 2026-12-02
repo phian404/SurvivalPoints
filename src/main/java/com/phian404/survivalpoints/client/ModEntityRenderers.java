@@ -305,6 +305,38 @@ public class ModEntityRenderers {
     }
 
     // GuardianModel class definition
+    private static void turnArmWithTorso(net.minecraft.client.model.geom.ModelPart part, float turn) {
+        if (turn == 0.0F) {
+            return;
+        }
+        float cos = net.minecraft.util.Mth.cos(turn);
+        float sin = net.minecraft.util.Mth.sin(turn);
+        float x = part.x;
+        float z = part.z;
+        part.x = x * cos + z * sin;
+        part.z = -x * sin + z * cos;
+        float cx = net.minecraft.util.Mth.cos(part.xRot);
+        float sx = net.minecraft.util.Mth.sin(part.xRot);
+        float cy = net.minecraft.util.Mth.cos(part.yRot);
+        float sy = net.minecraft.util.Mth.sin(part.yRot);
+        float cz = net.minecraft.util.Mth.cos(part.zRot);
+        float sz = net.minecraft.util.Mth.sin(part.zRot);
+        float m00 = cz * cy;
+        float m01 = cz * sy * sx - sz * cx;
+        float m02 = cz * sy * cx + sz * sx;
+        float m10 = sz * cy;
+        float m20 = -sy;
+        float m21 = cy * sx;
+        float m22 = cy * cx;
+        float n00 = cos * m00 + sin * m20;
+        float n20 = -sin * m00 + cos * m20;
+        float n21 = -sin * m01 + cos * m21;
+        float n22 = -sin * m02 + cos * m22;
+        part.yRot = (float) Math.asin(net.minecraft.util.Mth.clamp(-n20, -1.0F, 1.0F));
+        part.zRot = (float) Math.atan2(m10, n00);
+        part.xRot = (float) Math.atan2(n21, n22);
+    }
+
     public static class GuardianModel extends SurvivorBodyModel<BaseGuardianEntity> {
 
         public GuardianModel(net.minecraft.client.model.geom.ModelPart root) {
@@ -508,6 +540,13 @@ public class ModEntityRenderers {
                         -GuardianTuning.MAX_TORSO_YAW_OFFSET * net.minecraft.util.Mth.DEG_TO_RAD,
                         GuardianTuning.MAX_TORSO_YAW_OFFSET * net.minecraft.util.Mth.DEG_TO_RAD);
                 this.body.yRot += torsoTurn;
+                // Keep both hands rigidly aligned with the torso turn. Adding
+                // only yRot changes the arm's local Euler rotation and makes
+                // the support hand drift away from the foregrip at large aim
+                // offsets. This is the same matrix-space correction formerly
+                // supplied by PlayerAnimatorBackend.
+                turnArmWithTorso(this.rightArm, torsoTurn);
+                turnArmWithTorso(this.leftArm, torsoTurn);
             }
 
             // В обычной стойке голова может смотреть в сторону, но руки не должны
