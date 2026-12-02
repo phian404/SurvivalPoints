@@ -1,6 +1,7 @@
 package com.phian404.survivalpoints.client;
 
 import com.phian404.survivalpoints.entity.BaseGuardianEntity;
+import com.tacz.guns.api.entity.ReloadState;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
@@ -23,6 +24,9 @@ public final class NpcReloadAnimation {
     private static final int EXIT_TICKS = 7;
     /** Страховка: клиентское состояние TaCZ для NPC может не прийти в «не перезаряжаюсь». */
     private static final int MAX_RELOAD_TICKS = 200;
+    /** Existing procedural timeline: feeding drives the magazine work, finishing drives the return. */
+    private static final float FEEDING_POSE_TICKS = 31.0F;
+    private static final float FINISHING_POSE_TICKS = 8.0F;
 
     private static final Map<Integer, ReloadAnimation> ACTIVE = new HashMap<>();
 
@@ -37,6 +41,50 @@ public final class NpcReloadAnimation {
                 entity.getUUID(), entity.level().getGameTime(), -1L));
     }
 
+    /**
+     * Samples TaCZ's synchronized reload phase and its remaining duration.
+     * The existing hand choreography is kept intact; only its 0..39 timeline
+     * is mapped to the actual feeding and finishing phase durations.
+     */
+    public static void sample(BaseGuardianEntity entity, ReloadState state) {
+        ReloadAnimation animation = ACTIVE.get(entity.getId());
+        if (animation == null || !animation.entityUuid.equals(entity.getUUID())
+                || animation.finishedAt >= 0L || state == null) {
+            return;
+        }
+
+        ReloadState.StateType type = state.getStateType();
+        if (type == null || !type.isReloading()) {
+            return;
+        }
+
+        long remainingMs = state.getCountDown();
+        if (remainingMs <= 0L) {
+            return;
+        }
+
+        long now = entity.level().getGameTime();
+        if (type != animation.lastStateType) {
+            animation.lastStateType = type;
+            animation.phaseStartedAt = now;
+            animation.phaseDurationMs = remainingMs;
+        } else {
+            // Countdown is a remaining duration. Adding observed elapsed time
+            // reconstructs the phase's initial duration despite tick sampling.
+            long phaseElapsedMs = Math.max(0L, now - animation.phaseStartedAt) * 50L;
+            animation.phaseDurationMs = Math.max(animation.phaseDurationMs, remainingMs + phaseElapsedMs);
+        }
+
+        float progress = 1.0F - Mth.clamp(
+                remainingMs / (float) Math.max(1L, animation.phaseDurationMs), 0.0F, 1.0F);
+        float poseTicks = type.isReloadFinishing()
+                ? FEEDING_POSE_TICKS + progress * FINISHING_POSE_TICKS
+                : progress * FEEDING_POSE_TICKS;
+
+        animation.hasTaCZTiming = true;
+        animation.poseTicks = Math.max(animation.poseTicks, poseTicks);
+    }
+
     public static void finish(BaseGuardianEntity entity) {
         ReloadAnimation animation = ACTIVE.get(entity.getId());
         if (animation == null || !animation.entityUuid.equals(entity.getUUID())
@@ -44,6 +92,11 @@ public final class NpcReloadAnimation {
             return;
         }
         animation.finishedAt = entity.level().getGameTime();
+        // A normal TaCZ finishing phase represents the final return of the hand.
+        if (animation.lastStateType != null && animation.lastStateType.isReloadFinishing()) {
+            animation.hasTaCZTiming = true;
+            animation.poseTicks = FEEDING_POSE_TICKS + FINISHING_POSE_TICKS;
+        }
     }
 
     /**
@@ -110,7 +163,8 @@ public final class NpcReloadAnimation {
             }
         }
 
-        return new Pose(enter * fade, elapsed);
+        float poseTicks = animation.hasTaCZTiming ? animation.poseTicks : elapsed;
+        return new Pose(enter * fade, poseTicks);
     }
 
     public record Pose(float weight, float elapsedTicks) {
@@ -121,6 +175,11 @@ public final class NpcReloadAnimation {
         private final UUID entityUuid;
         private final long startedAt;
         private long finishedAt;
+        private ReloadState.StateType lastStateType;
+        private long phaseStartedAt;
+        private long phaseDurationMs;
+        private boolean hasTaCZTiming;
+        private float poseTicks;
 
         private ReloadAnimation(UUID entityUuid, long startedAt, long finishedAt) {
             this.entityUuid = entityUuid;
