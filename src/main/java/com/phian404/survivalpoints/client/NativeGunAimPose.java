@@ -33,12 +33,12 @@ import java.util.Optional;
  * existing native/TaCZ pipeline.
  */
 final class NativeGunAimPose
-        extends SimplePreparableReloadListener<Map<ResourceLocation, ArmPose>> {
+        extends SimplePreparableReloadListener<Map<ResourceLocation, NativeGunArmPose>> {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final NativeGunAimPose INSTANCE = new NativeGunAimPose();
     private static final FileToIdConverter FILES = new FileToIdConverter("player_animator", ".json");
 
-    private volatile Map<ResourceLocation, ArmPose> poses = Map.of();
+    private volatile Map<ResourceLocation, NativeGunArmPose> poses = Map.of();
 
     private NativeGunAimPose() {
     }
@@ -64,7 +64,7 @@ final class NativeGunAimPose
             return false;
         }
 
-        ArmPose pose = INSTANCE.poses.get(animationSet);
+        NativeGunArmPose pose = INSTANCE.poses.get(animationSet);
         if (pose == null) {
             return false;
         }
@@ -75,8 +75,8 @@ final class NativeGunAimPose
     }
 
     @Override
-    protected Map<ResourceLocation, ArmPose> prepare(ResourceManager manager, ProfilerFiller profiler) {
-        Map<ResourceLocation, ArmPose> prepared = new HashMap<>();
+    protected Map<ResourceLocation, NativeGunArmPose> prepare(ResourceManager manager, ProfilerFiller profiler) {
+        Map<ResourceLocation, NativeGunArmPose> prepared = new HashMap<>();
 
         for (Map.Entry<ResourceLocation, Resource> entry : FILES.listMatchingResources(manager).entrySet()) {
             ResourceLocation animationSet = FILES.fileToId(entry.getKey());
@@ -86,7 +86,7 @@ final class NativeGunAimPose
                     continue;
                 }
 
-                ArmPose pose = parseAimPose(parsed.getAsJsonObject());
+                NativeGunArmPose pose = parseAimPose(parsed.getAsJsonObject());
                 if (pose != null) {
                     prepared.put(animationSet, pose);
                 }
@@ -99,12 +99,12 @@ final class NativeGunAimPose
     }
 
     @Override
-    protected void apply(Map<ResourceLocation, ArmPose> prepared,
+    protected void apply(Map<ResourceLocation, NativeGunArmPose> prepared,
                          ResourceManager manager, ProfilerFiller profiler) {
         poses = prepared;
     }
 
-    private static ArmPose parseAimPose(JsonObject root) {
+    private static NativeGunArmPose parseAimPose(JsonObject root) {
         JsonObject animations = object(root, "animations");
         JsonObject aimUpper = object(animations, "aim_upper");
         JsonObject bones = object(aimUpper, "bones");
@@ -112,16 +112,16 @@ final class NativeGunAimPose
             return null;
         }
 
-        PartPose right = parsePart(firstPresent(bones, "right_arm", "rightArm"));
-        PartPose left = parsePart(firstPresent(bones, "left_arm", "leftArm"));
+        NativeGunArmPartPose right = parsePart(firstPresent(bones, "right_arm", "rightArm"));
+        NativeGunArmPartPose left = parsePart(firstPresent(bones, "left_arm", "leftArm"));
         if (right == null && left == null) {
             return null;
         }
-        return new ArmPose(right == null ? PartPose.EMPTY : right,
-                left == null ? PartPose.EMPTY : left);
+        return new NativeGunArmPose(right == null ? NativeGunArmPartPose.EMPTY : right,
+                left == null ? NativeGunArmPartPose.EMPTY : left);
     }
 
-    private static PartPose parsePart(JsonObject bone) {
+    private static NativeGunArmPartPose parsePart(JsonObject bone) {
         if (bone == null) {
             return null;
         }
@@ -143,7 +143,7 @@ final class NativeGunAimPose
         Float xRot = rotation == null ? null : rotation[0] * Mth.DEG_TO_RAD;
         Float yRot = rotation == null ? null : rotation[1] * Mth.DEG_TO_RAD;
         Float zRot = rotation == null ? null : rotation[2] * Mth.DEG_TO_RAD;
-        return new PartPose(x, y, z, xRot, yRot, zRot);
+        return new NativeGunArmPartPose(x, y, z, xRot, yRot, zRot);
     }
 
     private static float[] firstPost(JsonObject channel) {
@@ -204,11 +204,13 @@ final class NativeGunAimPose
         return parent.getAsJsonObject(key);
     }
 
-    record ArmPose(PartPose rightArm, PartPose leftArm) {
-    }
+}
 
-    private record PartPose(Float x, Float y, Float z, Float xRot, Float yRot, Float zRot) {
-        private static final PartPose EMPTY = new PartPose(null, null, null, null, null, null);
+record NativeGunArmPose(NativeGunArmPartPose rightArm, NativeGunArmPartPose leftArm) {
+}
+
+record NativeGunArmPartPose(Float x, Float y, Float z, Float xRot, Float yRot, Float zRot) {
+        private static final NativeGunArmPartPose EMPTY = new NativeGunArmPartPose(null, null, null, null, null, null);
 
         private void apply(ModelPart part) {
             // Bedrock/GeckoLib limb positions are animation offsets from the baked pivot,
