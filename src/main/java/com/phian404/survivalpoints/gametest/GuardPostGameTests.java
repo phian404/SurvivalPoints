@@ -192,7 +192,8 @@ public class GuardPostGameTests {
             zombie.moveTo(zombiePos.getX() + 0.5D, zombiePos.getY(), zombiePos.getZ() + 0.5D);
             level.addFreshEntity(zombie);
 
-            pollUntil(helper, 200, "страж сошёл с поста на врага", helper::succeed, () -> {
+            pollUntil(helper, 200, "страж сошёл с поста на врага",
+                    succeedAndDiscard(helper, zombie), () -> {
                 if (guard.getTarget() != zombie) {
                     throw new IllegalStateException("страж не взял цель: "
                             + describe(postGoal(guard), guard));
@@ -398,7 +399,8 @@ public class GuardPostGameTests {
                 BlockPos closePos = helper.absolutePos(new BlockPos(1, 1, 2));
                 close.moveTo(closePos.getX() + 0.5D, closePos.getY(), closePos.getZ() + 0.5D);
                 level.addFreshEntity(close);
-                pollUntil(helper, 80, "враг вплотную не включает меч на вышке", helper::succeed, () -> {
+                pollUntil(helper, 80, "враг вплотную не включает меч на вышке",
+                        succeedAndDiscard(helper, close, zombie), () -> {
                     if (isRunning(guard, GuardianMeleeAttackGoal.class)) {
                         throw new IllegalStateException("на вышке страж взялся за меч: "
                                 + describe(postGoal(guard), guard));
@@ -534,7 +536,7 @@ public class GuardPostGameTests {
                 guard.setTarget(null);
                 pollUntil(helper, 200, "страж вышел из боя после сброса цели", () ->
                         pollUntil(helper, 400, "страж вернулся на пост после сброса цели",
-                                helper::succeed,
+                                succeedAndDiscard(helper, zombie),
                                 () -> requireInCell(guard, postPos, "после сброса цели")),
                         () -> {
                             if (guard.isCombatGoalActive()) {
@@ -602,7 +604,7 @@ public class GuardPostGameTests {
                 }
                 Vec3 anchor = guard.getStandoffAnchor();
                 pollUntil(helper, 300, "страж покинул слепой рубеж и снова видит цель",
-                        helper::succeed, () -> {
+                        succeedAndDiscard(helper, zombie), () -> {
                             if (guard.getTarget() != zombie) {
                                 throw new IllegalStateException("страж потерял цель: "
                                         + describe(postGoal(guard), guard));
@@ -826,6 +828,24 @@ public class GuardPostGameTests {
      * геометрия у всех сценариев файла одна и та же. Соседние параллельные
      * тесты стоят дальше краёв площадки, их это не задевает.
      */
+    /**
+     * Завершить сценарий и убрать созданных им мобов.
+     *
+     * <p>Мобов спавним напрямую в мир, поэтому GameTest их не убирает сам:
+     * оставленный зомби уходит гулять и следующий сценарий ловит его как цель,
+     * стражи сходят с постов, а проверки падают.
+     */
+    private static Runnable succeedAndDiscard(GameTestHelper helper, Entity... leftovers) {
+        return () -> {
+            for (Entity entity : leftovers) {
+                if (entity != null) {
+                    entity.discard();
+                }
+            }
+            helper.succeed();
+        };
+    }
+
     private static void clearScene(GameTestHelper helper) {
         BlockPos from = helper.absolutePos(new BlockPos(-1, -2, -1));
         BlockPos to = helper.absolutePos(new BlockPos(5, 4, 5)).offset(1, 1, 1);
