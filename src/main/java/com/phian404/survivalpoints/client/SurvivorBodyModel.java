@@ -168,7 +168,7 @@ public class SurvivorBodyModel<T extends BaseSurvivorEntity> extends HumanoidMod
             // боковой профиль выступа при взгляде сбоку и под углом. На стыках
             // соседних сегментов плоскости совпадают; лишний объём не добавляется.
             addSegment(body, SEGMENTS[i], i, segWidth, height, depth,
-                    offsets[i], tilt, true, true);
+                    offsets[i], tilt);
         }
         // Нижние грани отдельными кубами: свой texOffs, не связанный с NORTH.
         // Кап покрывает всю деталь (два сегмента) и сдвинут вместе с ней внутрь.
@@ -193,14 +193,10 @@ public class SurvivorBodyModel<T extends BaseSurvivorEntity> extends HumanoidMod
      * @param index     позиция сегмента слева направо; задаёт сдвиг UV, чтобы
      *                  {@code NORTH} четырёх кубов образовали непрерывную
      *                  полосу передней грани торса
-     * @param openWest  рисовать западную грань; {@code false} — сегмент стыкуется
-     *                  с соседом слева, грань отключена
-     * @param openEast  то же для восточной грани
      */
     private static void addSegment(PartDefinition body, String name, int index,
                                    float width, float height, float depth,
-                                   float offsetX, float tilt,
-                                   boolean openWest, boolean openEast) {
+                                   float offsetX, float tilt) {
         // NORTH — передняя грань. Нижняя грань здесь НЕ рисуется: её слот UP
         // (u+d+w .. u+d+2w) не помещается в переднюю грань торса рядом со
         // NORTH (см. addUnderside). DOWN визуально верхний и попадает в строку
