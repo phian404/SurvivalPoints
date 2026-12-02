@@ -44,6 +44,16 @@ public class GuardianRangedAttackGoal extends Goal {
     /** Сколько тиков подряд на занятом рубеже нет линии огня. */
     private int blindTicks;
 
+    /** Тики текущей попытки отхода и дистанция на её начало. */
+    private int retreatTicks;
+    private double retreatStartDistance;
+
+    /**
+     * Цель, от которой отход признан безнадёжным: она быстрее, дистанция
+     * не растёт. От такой страж не пятится, а встаёт и ведёт огонь.
+     */
+    private LivingEntity hopelessTarget;
+
     public GuardianRangedAttackGoal(BaseGuardianEntity guardian) {
         this.guardian = guardian;
         this.setFlags(EnumSet.of(Goal.Flag.MOVE, Goal.Flag.LOOK));
@@ -82,6 +92,11 @@ public class GuardianRangedAttackGoal extends Goal {
     public void start() {
         this.guardian.resetNavigationTarget();
         this.blindTicks = 0;
+        this.retreatTicks = 0;
+        this.retreatStartDistance = 0.0D;
+        if (this.hopelessTarget != this.target) {
+            this.hopelessTarget = null;
+        }
         // Флаг рабочего рубежа намеренно НЕ сбрасывается здесь: гол перезапускается
         // при каждом переходе MELEE ↔ RANGED, и сброс в этом месте возвращал
         // качели «приблизился — отошёл — приблизился». Рубеж сбрасывается только
@@ -257,6 +272,15 @@ public class GuardianRangedAttackGoal extends Goal {
      * у самой границы: отступил на метр, вернулся к рубежу, снова отошёл.
      */
     private boolean shouldRetreat(double distance) {
+        if (this.target == this.hopelessTarget) {
+            // От такой цели уже не оторваться: пока она не отпустила сама,
+            // отход только тратит бой — стреляем с места.
+            if (distance >= GuardianTuning.RETREAT_STOP_DISTANCE) {
+                this.hopelessTarget = null;
+            } else {
+                return false;
+            }
+        }
         if (this.guardian.isRetreating()) {
             return distance < GuardianTuning.RETREAT_STOP_DISTANCE;
         }
@@ -275,6 +299,24 @@ public class GuardianRangedAttackGoal extends Goal {
      * в невидимую стену, не дойдя до безопасной дистанции.
      */
     private void retreatFromTarget() {
+        double distance = this.guardian.distanceTo(this.target);
+        if (!this.guardian.isRetreating()) {
+            // Новая попытка: запоминаем, откуда начали.
+            this.retreatTicks = 0;
+            this.retreatStartDistance = distance;
+        }
+        if (++this.retreatTicks >= GuardianTuning.RETREAT_PROGRESS_TICKS) {
+            if (distance - this.retreatStartDistance < GuardianTuning.RETREAT_PROGRESS_DISTANCE) {
+                // Цель быстрее: отход не даёт прироста. Встаём и стреляем —
+                // вместо бесконечного пячения спиной без единого выстрела.
+                this.hopelessTarget = this.target;
+                GuardianTrace.event(this.guardian, "отход без прироста дистанции — держу рубеж");
+                this.holdPosition();
+                return;
+            }
+            this.retreatTicks = 0;
+            this.retreatStartDistance = distance;
+        }
         this.guardian.setRetreating(true);
 
         if (this.guardian.horizontalCollision) {
