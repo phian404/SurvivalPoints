@@ -525,9 +525,16 @@ public class ModEntityRenderers {
                 // Prefer the gun pack's original aim_upper arm pivots/rotations,
                 // re-applied by the native renderer without PlayerAnimator classes.
                 // Keep TaCZ's native pose as a fallback for packs without aim_upper.
+                float aimHeadPitch = this.head.xRot;
                 boolean gunPackAimApplied = entity.isWeaponRaised()
                         && NativeGunAimPose.apply(entity, this);
-                if (!gunPackAimApplied) {
+                if (gunPackAimApplied) {
+                    // Match PlayerAnimatorBackend's aim path: apply the gun-pack
+                    // arm/grip pose first, then carry the current head pitch into
+                    // both shoulders so the weapon follows vertical target aim.
+                    this.rightArm.xRot += aimHeadPitch;
+                    this.leftArm.xRot += aimHeadPitch;
+                } else {
                     TaCZAimPose.apply(entity, this, Minecraft.getInstance().getFrameTime());
                 }
 
