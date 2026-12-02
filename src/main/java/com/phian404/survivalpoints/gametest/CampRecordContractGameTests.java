@@ -31,7 +31,9 @@ public class CampRecordContractGameTests {
         camp.setRelation(neighbour, CampRelation.FRIENDLY);
 
         expectReadOnly(() -> camp.getPosts().clear(), "getPosts");
+        expectReadOnly(() -> camp.getPois().clear(), "getPois");
         expectReadOnly(() -> camp.getRelations().clear(), "getRelations");
+        expectReadOnly(() -> camp.getGuardianPosts().clear(), "getGuardianPosts");
         expectReadOnly(() -> camp.getResidents().add(neighbour), "getResidents");
         expectReadOnly(() -> camp.getModuleSlots().clear(), "getModuleSlots");
 

@@ -3,7 +3,7 @@ package com.phian404.survivalpoints.debug;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.context.CommandContext;
 import com.phian404.survivalpoints.SurvivalPointsMod;
-import java.util.function.IntSupplier;
+import java.util.function.ToIntFunction;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
@@ -41,11 +41,12 @@ public class PerfDiagnostics {
     private static boolean autoReport = false;
 
     /**
-     * Источник числа стражей в мире. Задаётся слоем {@code event}, который
-     * владеет кэшем стражей: сам {@code debug} в {@code event} не ходит,
+     * Источник числа стражей: получает измерение, к которому относится отчёт,
+     * и отвечает количеством стражей именно в нём. Задаётся слоем {@code event},
+     * который владеет кэшем стражей: сам {@code debug} в {@code event} не ходит,
      * иначе пакеты начинают ссылаться друг на друга.
      */
-    private static IntSupplier guardianCounter = () -> 0;
+    private static ToIntFunction<ServerLevel> guardianCounter = level -> 0;
 
     // --- Окно измерения (1 секунда) ---
     private static long windowStartNanos = 0L;
@@ -202,8 +203,8 @@ public class PerfDiagnostics {
     }
 
     /** Подключить источник числа стражей (вызывается один раз слоем {@code event}). */
-    public static void setGuardianCounter(IntSupplier supplier) {
-        guardianCounter = supplier == null ? () -> 0 : supplier;
+    public static void setGuardianCounter(ToIntFunction<ServerLevel> counter) {
+        guardianCounter = counter == null ? level -> 0 : counter;
     }
 
     /** Обновить снимок количества сущностей и чанков (вызывается явно). */
@@ -230,7 +231,7 @@ public class PerfDiagnostics {
             return;
         }
 
-        Component report = Component.literal(buildReport(guardian, source, amount));
+        Component report = Component.literal(buildReport(level, guardian, source, amount));
         for (ServerPlayer player : level.getServer().getPlayerList().getPlayers()) {
             if (player.level() == level && player.distanceToSqr(guardian) < 64.0D * 64.0D) {
                 player.sendSystemMessage(report);
@@ -238,7 +239,8 @@ public class PerfDiagnostics {
         }
     }
 
-    private static String buildReport(Entity guardian, DamageSource source, float amount) {
+    private static String buildReport(ServerLevel level, Entity guardian,
+                                       DamageSource source, float amount) {
         long targetSearches = PerfDiagnostics.guardianTargetCanUse + PerfDiagnostics.guardianTargetTick;
         double targetAvgMs = targetSearches > 0
                 ? (PerfDiagnostics.guardianTargetNanos / 1_000_000.0D) / targetSearches
@@ -252,7 +254,7 @@ public class PerfDiagnostics {
                 + " §7мс/с, §f" + PerfDiagnostics.pathRebuilds + "§7 путей/с)"
                 + " §8| §7сущностей §f" + PerfDiagnostics.entityCount
                 + " §8| §7чанков §f" + PerfDiagnostics.chunkCount
-                + " §8| §7стражей §f" + guardianCounter.getAsInt()
+                + " §8| §7стражей §f" + guardianCounter.applyAsInt(level)
                 + " §8| §7поиск цели " + (PerfDiagnostics.guardianTargetDiagnostics ? "§aвкл" : "§7выкл")
                 + " §8| §7поисков §f" + targetSearches + "/с (canUse " + PerfDiagnostics.guardianTargetCanUse
                 + ", tick " + PerfDiagnostics.guardianTargetTick + ")"
@@ -294,7 +296,8 @@ public class PerfDiagnostics {
 
         static int report(CommandContext<CommandSourceStack> ctx) {
             PerfDiagnostics.refreshCounts();
-            ctx.getSource().sendSuccess(() -> Component.literal(buildReport(null, null, 0.0F)), false);
+            ctx.getSource().sendSuccess(() -> Component.literal(
+                    buildReport(ctx.getSource().getLevel(), null, null, 0.0F)), false);
             return 1;
         }
 

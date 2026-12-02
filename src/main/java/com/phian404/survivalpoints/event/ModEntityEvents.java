@@ -25,7 +25,6 @@ import net.minecraftforge.event.entity.living.LivingEvent;
 import net.minecraftforge.event.entity.living.LivingHurtEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
-import net.minecraftforge.server.ServerLifecycleHooks;
 
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
@@ -52,10 +51,7 @@ public class ModEntityEvents {
     static {
         // Число стражей для диагностики поставляет этот класс: debug не должен
         // знать про event, иначе пакеты ссылаются друг на друга.
-        PerfDiagnostics.setGuardianCounter(() -> {
-            var server = ServerLifecycleHooks.getCurrentServer();
-            return server == null ? 0 : getGuardians(server.overworld()).size();
-        });
+        PerfDiagnostics.setGuardianCounter(level -> getGuardians(level).size());
     }
 
     /** Кэш стражей по уровням (ключ — идентичность Level). */
