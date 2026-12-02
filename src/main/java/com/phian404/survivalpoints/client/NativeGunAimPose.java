@@ -1,0 +1,222 @@
+package com.phian404.survivalpoints.client;
+
+import com.mojang.logging.LogUtils;
+import com.phian404.survivalpoints.entity.BaseGuardianEntity;
+import com.tacz.guns.api.TimelessAPI;
+import com.tacz.guns.client.resource.GunDisplayInstance;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import net.minecraft.client.model.geom.ModelPart;
+import net.minecraft.resources.FileToIdConverter;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.packs.resources.Resource;
+import net.minecraft.server.packs.resources.ResourceManager;
+import net.minecraft.server.packs.resources.SimplePreparableReloadListener;
+import net.minecraft.util.Mth;
+import net.minecraft.util.profiling.ProfilerFiller;
+import org.slf4j.Logger;
+
+import java.io.Reader;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Optional;
+
+/**
+ * Native copy of the arm pose authored by each TaCZ gun pack in its
+ * PlayerAnimator aim_upper clip. This reads the public resource format
+ * directly and does not link against PlayerAnimator classes or runtime APIs.
+ *
+ * <p>Only the initial aim pose is used: arm pivots and rotations are copied,
+ * while aim direction, body yaw, shooting and reload remain owned by the
+ * existing native/TaCZ pipeline.
+ */
+final class NativeGunAimPose
+        extends SimplePreparableReloadListener<Map<ResourceLocation, NativeGunAimPose.ArmPose>> {
+    private static final Logger LOGGER = LogUtils.getLogger();
+    private static final NativeGunAimPose INSTANCE = new NativeGunAimPose();
+    private static final FileToIdConverter FILES = new FileToIdConverter("player_animator", ".json");
+
+    private volatile Map<ResourceLocation, ArmPose> poses = Map.of();
+
+    private NativeGunAimPose() {
+    }
+
+    static NativeGunAimPose get() {
+        return INSTANCE;
+    }
+
+    /**
+     * Applies the matching gun-pack's aim_upper arm transforms.
+     *
+     * @return true when this gun pack supplied a usable pose; false lets the
+     *         caller fall back to TaCZ's native third-person arm animation.
+     */
+    static boolean apply(BaseGuardianEntity entity, net.minecraft.client.model.HumanoidModel<?> model) {
+        Optional<GunDisplayInstance> display = TimelessAPI.getGunDisplay(entity.getMainHandItem());
+        if (display.isEmpty()) {
+            return false;
+        }
+
+        ResourceLocation animationSet = display.get().getPlayerAnimator3rd();
+        if (animationSet == null) {
+            return false;
+        }
+
+        ArmPose pose = INSTANCE.poses.get(animationSet);
+        if (pose == null) {
+            return false;
+        }
+
+        pose.rightArm.apply(model.rightArm);
+        pose.leftArm.apply(model.leftArm);
+        return true;
+    }
+
+    @Override
+    protected Map<ResourceLocation, ArmPose> prepare(ResourceManager manager, ProfilerFiller profiler) {
+        Map<ResourceLocation, ArmPose> prepared = new HashMap<>();
+
+        for (Map.Entry<ResourceLocation, Resource> entry : FILES.listMatchingResources(manager).entrySet()) {
+            ResourceLocation animationSet = FILES.fileToId(entry.getKey());
+            try (Reader reader = entry.getValue().openAsReader()) {
+                JsonElement parsed = JsonParser.parseReader(reader);
+                if (!parsed.isJsonObject()) {
+                    continue;
+                }
+
+                ArmPose pose = parseAimPose(parsed.getAsJsonObject());
+                if (pose != null) {
+                    prepared.put(animationSet, pose);
+                }
+            } catch (Exception exception) {
+                LOGGER.warn("Could not read native TaCZ aim pose from {}", entry.getKey(), exception);
+            }
+        }
+
+        return Map.copyOf(prepared);
+    }
+
+    @Override
+    protected void apply(Map<ResourceLocation, ArmPose> prepared,
+                         ResourceManager manager, ProfilerFiller profiler) {
+        poses = prepared;
+    }
+
+    private static ArmPose parseAimPose(JsonObject root) {
+        JsonObject animations = object(root, "animations");
+        JsonObject aimUpper = object(animations, "aim_upper");
+        JsonObject bones = object(aimUpper, "bones");
+        if (bones == null) {
+            return null;
+        }
+
+        PartPose right = parsePart(firstPresent(bones, "right_arm", "rightArm"));
+        PartPose left = parsePart(firstPresent(bones, "left_arm", "leftArm"));
+        if (right == null && left == null) {
+            return null;
+        }
+        return new ArmPose(right == null ? PartPose.EMPTY : right,
+                left == null ? PartPose.EMPTY : left);
+    }
+
+    private static PartPose parsePart(JsonObject bone) {
+        if (bone == null) {
+            return null;
+        }
+
+        float[] position = firstPost(object(bone, "position"));
+        float[] rotation = firstPost(object(bone, "rotation"));
+        if (position == null && rotation == null) {
+            return null;
+        }
+
+        // GeckoLib/Bedrock position vectors are converted by PlayerAnimator as
+        // (x, -y, z) for limbs. Limb coordinates remain in model pixels.
+        Float x = position == null ? null : position[0];
+        Float y = position == null ? null : -position[1];
+        Float z = position == null ? null : position[2];
+
+        // PlayerAnimator's GeckoLib serializer treats rotation vectors as
+        // degrees and converts them to radians before applying ModelPart pose.
+        Float xRot = rotation == null ? null : rotation[0] * Mth.DEG_TO_RAD;
+        Float yRot = rotation == null ? null : rotation[1] * Mth.DEG_TO_RAD;
+        Float zRot = rotation == null ? null : rotation[2] * Mth.DEG_TO_RAD;
+        return new PartPose(x, y, z, xRot, yRot, zRot);
+    }
+
+    private static float[] firstPost(JsonObject channel) {
+        if (channel == null || channel.entrySet().isEmpty()) {
+            return null;
+        }
+
+        JsonElement firstValue = null;
+        double firstTime = Double.POSITIVE_INFINITY;
+        for (Map.Entry<String, JsonElement> entry : channel.entrySet()) {
+            double time;
+            try {
+                time = Double.parseDouble(entry.getKey());
+            } catch (NumberFormatException ignored) {
+                continue;
+            }
+            if (time < firstTime) {
+                firstTime = time;
+                firstValue = entry.getValue();
+            }
+        }
+
+        if (firstValue == null) {
+            return null;
+        }
+
+        JsonElement vector = firstValue;
+        if (firstValue.isJsonObject()) {
+            JsonObject keyframe = firstValue.getAsJsonObject();
+            vector = keyframe.has("post") ? keyframe.get("post")
+                    : keyframe.has("vector") ? keyframe.get("vector")
+                    : keyframe.get("pre");
+        }
+        if (vector == null || !vector.isJsonArray()) {
+            return null;
+        }
+
+        JsonArray values = vector.getAsJsonArray();
+        if (values.size() < 3) {
+            return null;
+        }
+        return new float[]{
+                values.get(0).getAsFloat(),
+                values.get(1).getAsFloat(),
+                values.get(2).getAsFloat()
+        };
+    }
+
+    private static JsonObject firstPresent(JsonObject parent, String first, String second) {
+        JsonObject result = object(parent, first);
+        return result != null ? result : object(parent, second);
+    }
+
+    private static JsonObject object(JsonObject parent, String key) {
+        if (parent == null || !parent.has(key) || !parent.get(key).isJsonObject()) {
+            return null;
+        }
+        return parent.getAsJsonObject(key);
+    }
+
+    private record ArmPose(PartPose rightArm, PartPose leftArm) {
+    }
+
+    private record PartPose(Float x, Float y, Float z, Float xRot, Float yRot, Float zRot) {
+        private static final PartPose EMPTY = new PartPose(null, null, null, null, null, null);
+
+        private void apply(ModelPart part) {
+            if (x != null) part.x = x;
+            if (y != null) part.y = y;
+            if (z != null) part.z = z;
+            if (xRot != null) part.xRot = xRot;
+            if (yRot != null) part.yRot = yRot;
+            if (zRot != null) part.zRot = zRot;
+        }
+    }
+}
