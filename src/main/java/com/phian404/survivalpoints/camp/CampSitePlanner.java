@@ -701,7 +701,7 @@ public final class CampSitePlanner {
      * Проверить, что все чтения создания лагеря покрыты готовыми чанками.
      *
      * <p>Площадка и зона подготовки занимают {@code radius + CAMP_CLEAR_MARGIN}.
-     * Дальше {@link CampGenerator#probeOuterTerrainY} читает рельеф за полосой
+     * Дальше {@link CampTerrainRules#probeOuterTerrainY} читает рельеф за полосой
      * перехода: база — {@code radius + margin + 1}, затем ещё
      * {@code EDGE_PROBE_STEPS - 1} шагов. Поэтому общий радиус равен
      * {@code radius + margin + EDGE_PROBE_STEPS}; для текущих значений это
