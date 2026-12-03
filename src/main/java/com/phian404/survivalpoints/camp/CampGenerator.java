@@ -840,18 +840,18 @@ public class CampGenerator {
         // Опоры внутри квадрата вышки пропускаются: там стоят её собственные
         // угловые столбы, и вторая колонна в той же клетке заменила бы их.
         for (int i : CampPerimeterLayout.outerPostIndices(side)) {
-            if (!isWatchtowerCell(i, 0, side)) {
+            if (!CampPerimeterLayout.isWatchtowerCell(i, 0, side)) {
                 placePostColumn(level, plan, i, 0, floorY, 2);
             }
-            if (!isWatchtowerCell(i, side, side)) {
+            if (!CampPerimeterLayout.isWatchtowerCell(i, side, side)) {
                 placePostColumn(level, plan, i, side, floorY, 2);
             }
         }
         for (int i : CampPerimeterLayout.innerPostIndices(side)) {
-            if (!isWatchtowerCell(0, i, side)) {
+            if (!CampPerimeterLayout.isWatchtowerCell(0, i, side)) {
                 placePostColumn(level, plan, 0, i, floorY, 2);
             }
-            if (!isWatchtowerCell(side, i, side)) {
+            if (!CampPerimeterLayout.isWatchtowerCell(side, i, side)) {
                 placePostColumn(level, plan, side, i, floorY, 2);
             }
         }
@@ -861,7 +861,7 @@ public class CampGenerator {
         // над воротами поверх панелей. Нижние два яруса уже поставлены общим
         // циклом опор.
         for (int x : CampPerimeterLayout.gatePostIndices(side)) {
-            if (!isWatchtowerCell(x, side, side)) {
+            if (!CampPerimeterLayout.isWatchtowerCell(x, side, side)) {
                 placePost(level, plan.localToWorld(x, side, floorY + 2));
                 placePost(level, plan.localToWorld(x, side, floorY + 3));
             }
@@ -973,51 +973,6 @@ public class CampGenerator {
         for (int i = 0; i < height; i++) {
             placePost(level, plan.localToWorld(lx, lz, floorY + i));
         }
-    }
-
-    /** Клетка периметра, занятая опорой. */
-    private static boolean isPostCell(int index) {
-        return CampPerimeterLayout.isPostCell(index);
-    }
-
-    /**
-     * Клетка опоры у края проёма ворот ({@code 8} или {@code 12}).
-     *
-     * <p>Эти опоры выше остальной стены на блок и на ярусе 2 несут место под
-     * верхний столб, поэтому проволока яруса 2 сюда не ставится.
-     */
-    private static boolean isGatePostCell(int index, int side) {
-        return CampPerimeterLayout.isGatePostCell(index, side);
-    }
-
-    /**
-     * Клетки южной стены внутри проёма ворот ({@code 9..11}).
-     *
-     * <p>Готовые панели и проволока ярусов периметра здесь не ставятся: клетки
-     * {@code 9} и {@code 11} получают сплошные панели на всех трёх ярусах,
-     * клетку {@code 10} занимает створка двери. Опоры {@code 8} и {@code 12}
-     * в проём не входят.
-     */
-    private static boolean isGateSpan(int index, int side) {
-        return CampPerimeterLayout.isGateSpan(index, side);
-    }
-
-    /**
-     * Клетка углового квадрата, занятого вышкой.
-     *
-     * <p>Вышка стоит в юго-западном углу и занимает квадрат
-     * {@code 0..WATCHTOWER_FOOTPRINT-1} по X и
-     * {@code side-WATCHTOWER_FOOTPRINT+1..side} по Z. Её собственные стены
-     * продолжают стены лагеря, поэтому периметр эти клетки пропускает —
-     * иначе панели лагеря встали бы внутрь построек вышки.
-     *
-     * @param lx   локальная клетка по X
-     * @param lz   локальная клетка по Z
-     * @param side сторона периметра в клетках
-     * @return {@code true}, если клетку занимает вышка
-     */
-    private static boolean isWatchtowerCell(int lx, int lz, int side) {
-        return CampPerimeterLayout.isWatchtowerCell(lx, lz, side);
     }
 
     /**
