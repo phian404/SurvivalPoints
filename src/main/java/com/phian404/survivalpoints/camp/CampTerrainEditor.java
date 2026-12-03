@@ -172,8 +172,8 @@ final class CampTerrainEditor {
      */
     private static int approachSurfaceY(ServerLevel level, int x, int z, int previousY,
                                         int courtyardY) {
-        int groundY = CampSitePlanner.findGroundY(level, x, z);
-        if (groundY == CampSitePlanner.FLUID_FOUND || groundY == CampSitePlanner.NO_GROUND) {
+        int groundY = CampTerrainProbe.findGroundY(level, x, z);
+        if (groundY == CampTerrainProbe.FLUID_FOUND || groundY == CampTerrainProbe.NO_GROUND) {
             // Жидкость или пустота: рельеф не трогается, опорой для следующей
             // клетки остаётся предыдущий уровень.
             return previousY;
@@ -304,9 +304,9 @@ final class CampTerrainEditor {
                 // описывает местность на удалении и локальный выступ из дёрна
                 // не видит: при низких пробах колонка считалась «нормальной»
                 // и не обрабатывалась вовсе.
-                int localGroundY = CampSitePlanner.findGroundY(level, x, z);
-                boolean localKnown = localGroundY != CampSitePlanner.FLUID_FOUND
-                        && localGroundY != CampSitePlanner.NO_GROUND;
+                int localGroundY = CampTerrainProbe.findGroundY(level, x, z);
+                boolean localKnown = localGroundY != CampTerrainProbe.FLUID_FOUND
+                        && localGroundY != CampTerrainProbe.NO_GROUND;
                 // Для решения о срезе берётся более высокая из двух оценок:
                 // локальный выступ срезается независимо от того, что проба
                 // показала низкую местность.
@@ -345,8 +345,8 @@ final class CampTerrainEditor {
      * @return фактический уровень поверхности после среза
      */
     private static int cutEdgeColumn(ServerLevel level, int x, int z, int targetY) {
-        int groundY = CampSitePlanner.findGroundY(level, x, z);
-        if (groundY == CampSitePlanner.FLUID_FOUND || groundY == CampSitePlanner.NO_GROUND) {
+        int groundY = CampTerrainProbe.findGroundY(level, x, z);
+        if (groundY == CampTerrainProbe.FLUID_FOUND || groundY == CampTerrainProbe.NO_GROUND) {
             return groundY;
         }
         if (groundY <= targetY) {
