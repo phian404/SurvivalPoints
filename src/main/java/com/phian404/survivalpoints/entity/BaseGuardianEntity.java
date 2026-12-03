@@ -956,6 +956,11 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         return this.entityData.get(DATA_HEAD_YAW);
     }
 
+    /** Фактический курс корпуса после сглаживания (градусы). */
+    public float getFacingBodyYaw() {
+        return this.bodyYaw;
+    }
+
     private void applyFacing() {
         // Используем тот же флаг, который уже вычислен в updateStateCache():
         // рендер и серверное наведение не должны расходиться в один тик.
