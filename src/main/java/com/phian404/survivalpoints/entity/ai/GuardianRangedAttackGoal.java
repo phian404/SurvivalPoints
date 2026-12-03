@@ -301,8 +301,9 @@ public class GuardianRangedAttackGoal extends Goal {
      * шаг в ту сторону, где линия свободна, и дальше не двигается: повторный
      * шаг возможен только после паузы
      * {@link GuardianTuning#ALLY_LANE_RETRY_TICKS}. Выбор стороны — чистое
-     * правило {@link GuardianLaneRules#chooseSide}; когда свободны обе стороны
-     * или ни одной, шаг не делается.
+     * правило {@link GuardianLaneRules#chooseSide}: при свободных обеих
+     * сторонах шаг всё равно делается (в сторону дальше от союзника), и
+     * пропускается только когда перекрыты обе.
      *
      * @return {@code true} — этот тик занят шагом вбок
      */
@@ -335,7 +336,7 @@ public class GuardianRangedAttackGoal extends Goal {
         GuardianLaneRules.Side side = this.guardian.chooseLaneSide(this.target);
         this.laneBlockedTicks = 0;
         if (side == GuardianLaneRules.Side.NONE) {
-            // С обеих сторон перекрыто (или свободно) — короткий шаг не поможет.
+            // Перекрыты обе стороны — короткий шаг не поможет.
             this.laneRetryTicks = GuardianTuning.ALLY_LANE_RETRY_TICKS;
             return false;
         }
