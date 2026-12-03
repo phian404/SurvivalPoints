@@ -1,4 +1,4 @@
-package com.phian404.survivalpoints.client;
+package com.phian404.survivalpoints.client.gun;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;

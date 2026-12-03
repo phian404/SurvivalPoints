@@ -1,7 +1,7 @@
 package com.phian404.survivalpoints.client.render;
 
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.phian404.survivalpoints.client.CustomWeaponLayer;
+import com.phian404.survivalpoints.client.gun.CustomWeaponLayer;
 import com.phian404.survivalpoints.client.model.SurvivorBodyModel;
 import com.phian404.survivalpoints.client.model.GuardianModel;
 import com.phian404.survivalpoints.config.GuardianTuning;
