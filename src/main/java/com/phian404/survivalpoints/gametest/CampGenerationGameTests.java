@@ -1,0 +1,178 @@
+package com.phian404.survivalpoints.gametest;
+
+import com.phian404.survivalpoints.camp.CampGenerator;
+import com.phian404.survivalpoints.camp.CampPoi;
+import com.phian404.survivalpoints.camp.CampPost;
+import com.phian404.survivalpoints.camp.CampRecord;
+import com.phian404.survivalpoints.camp.CampSitePlanner;
+import com.phian404.survivalpoints.camp.CampStructurePlacer;
+import com.phian404.survivalpoints.camp.blockentity.CampRadioBlockEntity;
+import net.minecraft.core.BlockPos;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraftforge.gametest.GameTestHolder;
+import net.minecraftforge.gametest.PrefixGameTestTemplate;
+
+/**
+ * Сквозная генерация лагеря: планировщик, подготовка площадки, застройка,
+ * посты.
+ *
+ * <p>До этого сценария были покрыты только вынесенные куски (деревья, правила
+ * рельефа, контракты записи). Здесь проверяется связка целиком: ровная
+ * площадка принимается планировщиком, двор получает пол и воздух над ним,
+ * ворота закрыты створками, ферма ставит пашню, радио помнит лагерь, а посты
+ * строятся из POI. Именно эта связка страхует дальнейшее разрезание
+ * {@link CampGenerator}.
+ */
+@GameTestHolder("survivalpoints")
+@PrefixGameTestTemplate(false)
+public class CampGenerationGameTests {
+
+    private static final int RADIUS = 9;
+    private static final int PLATFORM_Y = 160;
+    private static final int PLATFORM_HALF = 17;
+
+    @GameTest(template = "empty3x3x3", timeoutTicks = 600, batch = "campGeneration")
+    public static void camp_is_generated_with_floor_gate_modules_and_posts(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos origin = helper.absolutePos(new BlockPos(0, 0, 0));
+        int centerX = origin.getX() + 16;
+        int centerZ = origin.getZ() + 16;
+        buildFlatPlatform(level, centerX, centerZ);
+
+        BlockPos request = new BlockPos(centerX, PLATFORM_Y + 1, centerZ);
+        CampSitePlanner.Outcome outcome = CampSitePlanner.plan(level, request, RADIUS);
+        if (!outcome.isSuccess()) {
+            helper.fail("планировщик отказал: " + outcome.status() + " — " + outcome.getRefusal());
+            return;
+        }
+        CampSitePlanner.Plan plan = outcome.getPlan();
+        CampRecord record = new CampRecord("gametest_generation", plan.getRadioPos(), RADIUS, null);
+
+        CampGenerator.prepareTerrain(level, plan);
+        CampGenerator.generate(level, plan, record);
+        CampGenerator.createPostsFromPois(record, plan);
+
+        expectCourtyardFloor(helper, level, plan);
+        expectGateIsClosed(helper, level, plan);
+        expectRadioKnowsCamp(helper, level, plan, record);
+        expectFarmPlotsPlaced(helper, record);
+        expectGatePostExists(helper, record, plan);
+        helper.succeed();
+    }
+
+    /**
+     * Плоская площадка под лагерь: трава на {@link #PLATFORM_Y}, земля под
+     * ней и воздух сверху.
+     *
+     * <p>Планировщик отказывает на неровном рельефе, поэтому сценарий сам
+     * готовит участок — иначе тест зависел бы от генерации мира.
+     */
+    private static void buildFlatPlatform(ServerLevel level, int centerX, int centerZ) {
+        int minX = centerX - PLATFORM_HALF;
+        int maxX = centerX + PLATFORM_HALF;
+        int minZ = centerZ - PLATFORM_HALF;
+        int maxZ = centerZ + PLATFORM_HALF;
+        for (int chunkX = minX >> 4; chunkX <= maxX >> 4; chunkX++) {
+            for (int chunkZ = minZ >> 4; chunkZ <= maxZ >> 4; chunkZ++) {
+                level.getChunk(chunkX, chunkZ);
+            }
+        }
+        for (int x = minX; x <= maxX; x++) {
+            for (int z = minZ; z <= maxZ; z++) {
+                level.setBlock(new BlockPos(x, PLATFORM_Y, z),
+                        Blocks.GRASS_BLOCK.defaultBlockState(), 2);
+                level.setBlock(new BlockPos(x, PLATFORM_Y - 1, z),
+                        Blocks.DIRT.defaultBlockState(), 2);
+                for (int y = PLATFORM_Y + 1; y <= PLATFORM_Y + 8; y++) {
+                    level.setBlock(new BlockPos(x, y, z), Blocks.AIR.defaultBlockState(), 2);
+                }
+            }
+        }
+    }
+
+    /**
+     * Двор проходим: под ногами твёрдый пол, над полом два свободных блока.
+     */
+    private static void expectCourtyardFloor(GameTestHelper helper, ServerLevel level,
+                                             CampSitePlanner.Plan plan) {
+        int floorY = plan.getFloorY();
+        int side = plan.getSide();
+        int[][] samples = {{side / 2, side / 2}, {5, side / 2}, {side / 2, 5}, {side - 5, side / 2}};
+        for (int[] sample : samples) {
+            BlockPos surface = plan.localToWorld(sample[0], sample[1], floorY - 1);
+            BlockState floor = level.getBlockState(surface);
+            if (!floor.blocksMotion()) {
+                helper.fail("под двором нет пола: " + surface + " — " + floor);
+                return;
+            }
+            for (int dy = 0; dy <= 1; dy++) {
+                BlockState above = level.getBlockState(surface.above(1 + dy));
+                if (!above.isAir()) {
+                    helper.fail("над двором не воздух: " + surface.above(1 + dy) + " — " + above);
+                    return;
+                }
+            }
+        }
+    }
+
+    /**
+     * Ворота закрыты створками: проём не остаётся дырой в стене.
+     */
+    private static void expectGateIsClosed(GameTestHelper helper, ServerLevel level,
+                                           CampSitePlanner.Plan plan) {
+        BlockState gate = level.getBlockState(plan.getGatePos());
+        if (!(gate.getBlock() instanceof DoorBlock)) {
+            helper.fail("в проёме ворот не створка: " + plan.getGatePos() + " — " + gate);
+        }
+    }
+
+    /**
+     * Радио-якорь знает свой лагерь, иначе жители не найдут посты и склад.
+     */
+    private static void expectRadioKnowsCamp(GameTestHelper helper, ServerLevel level,
+                                             CampSitePlanner.Plan plan, CampRecord record) {
+        if (!(level.getBlockEntity(plan.getRadioPos()) instanceof CampRadioBlockEntity radio)) {
+            helper.fail("нет блока-якоря в " + plan.getRadioPos());
+            return;
+        }
+        if (!record.getId().equals(radio.getCampId())) {
+            helper.fail("якорь ссылается на " + radio.getCampId() + " вместо " + record.getId());
+        }
+    }
+
+    /**
+     * Ферма поставлена: пашня размечена как POI, иначе фермерам нечего делать.
+     */
+    private static void expectFarmPlotsPlaced(GameTestHelper helper, CampRecord record) {
+        int plots = 0;
+        for (CampPoi poi : record.getPois()) {
+            if (CampStructurePlacer.FARM_PLOT_TYPE.equals(poi.getType())) {
+                plots++;
+            }
+        }
+        if (plots == 0) {
+            helper.fail("ферма не размечена: ни одной клетки пашни в POI");
+        }
+    }
+
+    /**
+     * Пост у ворот создан из плана, а не из шаблона: он нужен всегда.
+     */
+    private static void expectGatePostExists(GameTestHelper helper, CampRecord record,
+                                             CampSitePlanner.Plan plan) {
+        for (CampPost post : record.getPosts()) {
+            if (post.getType() == CampPost.Type.GATE) {
+                if (!post.getPos().equals(plan.getGatePos().relative(plan.getGateFacing().getOpposite()))) {
+                    helper.fail("пост у ворот стоит не там: " + post.getPos());
+                }
+                return;
+            }
+        }
+        helper.fail("пост у ворот не создан");
+    }
+}
