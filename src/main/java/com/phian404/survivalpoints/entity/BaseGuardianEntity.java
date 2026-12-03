@@ -1692,68 +1692,22 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         Arrow arrow = new Arrow(this.level(), this);
 
         Vec3 eyePos = this.getEyePosition();
-
-        // Стрела появляется не из головы, а чуть впереди — из руки с арбалетом.
-        // Смещение считаем по направлению на цель, а не по курсу тела: разворот
-        // тела происходит в конце тика, и по курсу стрела на тик вылетала бы «из спины».
-        Vec3 toTarget = new Vec3(target.getX() - eyePos.x, 0.0D, target.getZ() - eyePos.z);
-        if (toTarget.lengthSqr() < 1.0E-6D) {
-            Vec3 look = this.getLookAngle();
-            toTarget = new Vec3(look.x, 0.0D, look.z);
-            if (toTarget.lengthSqr() < 1.0E-6D) {
-                toTarget = new Vec3(0.0D, 0.0D, 1.0D);
-            }
-        }
-        toTarget = toTarget.normalize();
-
-        // Базовая точка вылета — у арбалета, на уровне глаз.
-        Vec3 spawnBase = eyePos.add(toTarget.scale(GuardianTuning.ARROW_SPAWN_OFFSET));
-
-        // ---------- Упреждение (lead) ----------
-        // Цель движется, пока стрела летит. Без упреждения стрела целится в
-        // статичную точку: на 10+ блоках зомби смещается примерно на блок, и
-        // около половины выстрелов уходит в молоко, продолжая полёт и попадая
-        // в союзника на противоположной стороне. Отбрасывание цели первой
-        // стрелой (LivingEntity.knockback, 0.4 блока) усиливает этот разброс.
-        //
-        // Целимся туда, где цель окажется к моменту попадания:
-        // позиция цели + её скорость * время полёта.
+        Vec3 look = this.getLookAngle();
         Vec3 targetDelta = target.getDeltaMovement();
 
-        double flightTicks = spawnBase.distanceTo(target.position()) / GuardianTuning.ARROW_SPEED;
-        double leadScale = flightTicks * GuardianTuning.ARROW_LEAD_FACTOR;
-        Vec3 aimPoint = new Vec3(
-                target.getX() + targetDelta.x * leadScale,
-                target.getEyeY() + targetDelta.y * leadScale,
-                target.getZ() + targetDelta.z * leadScale);
-
-        // Второй проход: время полёта уточняем уже по предсказанной точке.
-        flightTicks = spawnBase.distanceTo(aimPoint) / GuardianTuning.ARROW_SPEED;
-        leadScale = flightTicks * GuardianTuning.ARROW_LEAD_FACTOR;
-        aimPoint = new Vec3(
-                target.getX() + targetDelta.x * leadScale,
-                target.getEyeY() + targetDelta.y * leadScale,
-                target.getZ() + targetDelta.z * leadScale);
-
-        // Компенсация гравитации: за время полёта стрела уходит вниз на 0.5*g*t².
-        // Без этого на 10+ блоках стрела падает в землю, не долетая до цели.
-        double drop = 0.5D * GuardianTuning.ARROW_GRAVITY * flightTicks * flightTicks;
-
-        Vec3 aim = new Vec3(aimPoint.x, aimPoint.y + drop, aimPoint.z)
-                .subtract(spawnBase).normalize();
-
-        // Смещение точки появления: вперёд по направлению выстрела и немного
-        // вниз — чтобы стрела не возникала внутри модели стража и сразу
-        // двигалась свободно. Направление и скорость при этом не меняются:
-        // траектория остаётся прежней, меняется только точка старта.
-        Vec3 aimFlat = new Vec3(aim.x, 0.0D, aim.z);
-        if (aimFlat.lengthSqr() > 1.0E-6D) {
-            aimFlat = aimFlat.normalize();
-        } else {
-            aimFlat = toTarget;
-        }
-        Vec3 spawn = spawnBase.add(aimFlat.scale(GuardianTuning.ARROW_SPAWN_FORWARD));
-        spawn = new Vec3(spawn.x, spawn.y - GuardianTuning.ARROW_SPAWN_DOWN, spawn.z);
+        // Стрела появляется не из головы, а чуть впереди — из руки с арбалетом,
+        // упреждение и сброс от гравитации считает чистое правило.
+        GuardianShotRules.Solution shot = GuardianShotRules.solve(
+                new GuardianShotRules.Vector(eyePos.x, eyePos.y, eyePos.z),
+                new GuardianShotRules.Vector(target.getX(), target.getY(), target.getZ()),
+                target.getEyeY(),
+                new GuardianShotRules.Vector(targetDelta.x, targetDelta.y, targetDelta.z),
+                new GuardianShotRules.Vector(look.x, 0.0D, look.z),
+                GuardianTuning.ARROW_SPEED, GuardianTuning.ARROW_LEAD_FACTOR,
+                GuardianTuning.ARROW_GRAVITY, GuardianTuning.ARROW_SPAWN_OFFSET,
+                GuardianTuning.ARROW_SPAWN_FORWARD, GuardianTuning.ARROW_SPAWN_DOWN);
+        Vec3 aim = new Vec3(shot.aim().x(), shot.aim().y(), shot.aim().z());
+        Vec3 spawn = new Vec3(shot.spawn().x(), shot.spawn().y(), shot.spawn().z());
 
         arrow.setPos(spawn.x, spawn.y, spawn.z);
         arrow.setDeltaMovement(aim.scale(GuardianTuning.ARROW_SPEED));
