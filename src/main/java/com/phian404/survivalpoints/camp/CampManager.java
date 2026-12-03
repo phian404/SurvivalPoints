@@ -103,7 +103,7 @@ public final class CampManager {
     @Nullable
     public static CampRecord createCamp(ServerLevel level, BlockPos requestPos, @Nullable UUID owner,
                                          String name, int radius) {
-        String missingModule = CampSitePlanner.checkModules(level);
+        String missingModule = CampSiteChecks.checkModules(level);
         if (missingModule != null) {
             return null;
         }
@@ -113,7 +113,7 @@ public final class CampManager {
         }
         CampSitePlanner.Plan plan = outcome.getPlan();
 
-        String blocked = CampSitePlanner.checkPreparationZone(level, plan);
+        String blocked = CampSiteChecks.checkPreparationZone(level, plan);
         if (blocked != null) {
             return null;
         }
@@ -154,13 +154,13 @@ public final class CampManager {
     public static CampRecord createCamp(ServerLevel level, CampSiteRequest request,
                                         @Nullable UUID owner, String name,
                                         CampSitePlanner.Plan plan) {
-        String missingModule = CampSitePlanner.checkModules(level);
+        String missingModule = CampSiteChecks.checkModules(level);
         if (missingModule != null) {
             return null;
         }
 
         boolean manualRadio = request.source() == CampSiteRequest.Source.MANUAL_RADIO;
-        String blocked = CampSitePlanner.checkPreparationZone(level, plan, manualRadio);
+        String blocked = CampSiteChecks.checkPreparationZone(level, plan, manualRadio);
         if (blocked != null) {
             return null;
         }
