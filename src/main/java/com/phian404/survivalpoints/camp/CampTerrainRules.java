@@ -80,7 +80,7 @@ final class CampTerrainRules {
      * @return расчётный уровень поверхности перехода
      */
     static int blendedSurfaceY(int courtyardY, int naturalY, double t) {
-        return (int) Math.round(courtyardY + (naturalY - courtyardY) * t);
+        return CampEdgeProfile.blendedSurfaceY(courtyardY, naturalY, t);
     }
 
     /**

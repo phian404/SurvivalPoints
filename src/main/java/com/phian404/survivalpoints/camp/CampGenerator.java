@@ -23,7 +23,6 @@ import java.util.Set;
 
 import javax.annotation.Nullable;
 
-import static com.phian404.survivalpoints.camp.CampTerrainRules.blendedSurfaceY;
 import static com.phian404.survivalpoints.camp.CampTerrainRules.fillEdgeColumn;
 import static com.phian404.survivalpoints.camp.CampTerrainRules.isNaturalTerrain;
 import static com.phian404.survivalpoints.camp.CampTerrainRules.isReplaceableSoft;
@@ -434,8 +433,7 @@ public class CampGenerator {
         // Предел, до которого внешняя поверхность вправе подниматься у стены:
         // в этом случае видимый выступ стены над землёй равен
         // WALL_OUTER_MIN_EXPOSURE, и периметр нельзя перепрыгнуть снаружи.
-        int maxOuterY = floorY + 1 - WALL_OUTER_MIN_EXPOSURE;
-        double t = (double) step / margin;
+        int maxOuterY = CampEdgeProfile.maxOuterY(floorY, WALL_OUTER_MIN_EXPOSURE);
 
         for (int x = minX; x <= maxX; x++) {
             for (int z = minZ; z <= maxZ; z++) {
@@ -469,25 +467,16 @@ public class CampGenerator {
                     // к периметру на высоту, с которой игрок запрыгивает
                     // внутрь. Снимается только естественный грунт и только
                     // в полосе перехода — за ней рельеф не меняется.
-                    int targetY = blendedSurfaceY(courtyardY, outerY, t);
-                    // Не более блока на кольцо: срез не образует стенку у
-                    // самого периметра, а уходит вверх ступенями по полосе.
-                    targetY = Math.min(targetY, courtyardY + step - 1);
+                    int targetY = CampEdgeProfile.cutTargetY(courtyardY, outerY, step, margin);
                     cutEdgeColumn(level, x, z, targetY);
                     continue;
                 }
                 // Перепад в один блок игрок переступает сам: переход только
                 // добавил бы уступ там, где местность была ровной.
-                if (courtyardY - naturalY <= EDGE_MIN_TRANSITION_DROP) {
+                if (CampEdgeProfile.skipsTransition(courtyardY, naturalY, EDGE_MIN_TRANSITION_DROP)) {
                     continue;
                 }
-                int targetY = blendedSurfaceY(courtyardY, naturalY, t);
-
-                // Потолок в один блок на кольцо: даже при крутом рельефе
-                // переход остаётся пологим, а не превращается в стену.
-                double previousT = Math.max(0.0D, t - 1.0D / margin);
-                int previousY = blendedSurfaceY(courtyardY, naturalY, previousT);
-                targetY = Math.min(targetY, previousY + 1);
+                int targetY = CampEdgeProfile.fillTargetY(courtyardY, naturalY, step, margin);
                 fillEdgeColumn(level, x, z, targetY);
             }
         }
