@@ -13,6 +13,7 @@
   "block.survivalpoints.rusted_wire_1": "Секция колючей проволоки (ржавая, сильная)",
   "block.survivalpoints.camp_radio": "Радио вышка лагеря",
   "block.survivalpoints.camp_gate": "Ворота лагеря",
+  "block.survivalpoints.mesh_gate": "Калитка из сетки",
   "item.survivalpoints.base_guardian_spawn_egg": "Яйцо призыва стража",
   "item.survivalpoints.base_survivor_spawn_egg": "Яйцо призыва выжившего",
   "item.survivalpoints.npc_debug_wand": "Палочка диагностики NPC",

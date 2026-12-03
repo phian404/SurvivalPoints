@@ -1,0 +1,7 @@
+{
+  "parent": "minecraft:block/iron_door_bottom_left",
+  "textures": {
+    "bottom": "survivalpoints:block/mesh",
+    "top": "survivalpoints:block/mesh"
+  }
+}
