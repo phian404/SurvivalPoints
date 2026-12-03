@@ -1,9 +1,9 @@
 package com.phian404.survivalpoints.entity.ai;
 
 import com.phian404.survivalpoints.camp.CampTuning;
-import com.phian404.survivalpoints.camp.CampModuleSlot;
-import com.phian404.survivalpoints.camp.CampPost;
-import com.phian404.survivalpoints.camp.CampRecord;
+import com.phian404.survivalpoints.camp.model.CampModuleSlot;
+import com.phian404.survivalpoints.camp.model.CampPost;
+import com.phian404.survivalpoints.camp.model.CampRecord;
 import com.phian404.survivalpoints.entity.BaseSurvivorEntity;
 import com.phian404.survivalpoints.entity.role.SurvivorProfession;
 import net.minecraft.core.BlockPos;

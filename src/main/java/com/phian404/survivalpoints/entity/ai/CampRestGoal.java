@@ -1,8 +1,8 @@
 package com.phian404.survivalpoints.entity.ai;
 
 import com.phian404.survivalpoints.camp.CampManager;
-import com.phian404.survivalpoints.camp.CampRecord;
-import com.phian404.survivalpoints.camp.CampSchedule;
+import com.phian404.survivalpoints.camp.model.CampRecord;
+import com.phian404.survivalpoints.camp.model.CampSchedule;
 import com.phian404.survivalpoints.entity.BaseSurvivorEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;

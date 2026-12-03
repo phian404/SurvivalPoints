@@ -1,9 +1,10 @@
 package com.phian404.survivalpoints.gametest;
 
-import com.phian404.survivalpoints.camp.CampPost;
-import com.phian404.survivalpoints.camp.CampRecord;
-import com.phian404.survivalpoints.camp.CampSavedData;
-import com.phian404.survivalpoints.camp.CampSchedule;
+import com.phian404.survivalpoints.camp.CampManager;
+import com.phian404.survivalpoints.camp.model.CampPost;
+import com.phian404.survivalpoints.camp.model.CampRecord;
+import com.phian404.survivalpoints.camp.model.CampSavedData;
+import com.phian404.survivalpoints.camp.model.CampSchedule;
 import com.phian404.survivalpoints.entity.BaseGuardianEntity;
 import com.phian404.survivalpoints.entity.ai.GuardPostGoal;
 import com.phian404.survivalpoints.entity.ai.GuardianMeleeAttackGoal;
