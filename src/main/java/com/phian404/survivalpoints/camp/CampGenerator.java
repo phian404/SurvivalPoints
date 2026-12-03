@@ -1181,13 +1181,11 @@ public class CampGenerator {
         }
         StructurePlaceSettings settings = new StructurePlaceSettings().setRotation(rotation);
         var probe = templateOpt.get().getBoundingBox(settings, BlockPos.ZERO);
-        int minX = base.getX() - (probe.maxX() - probe.minX()) / 2;
-        int maxX = base.getX() + (probe.maxX() - probe.minX() + 1) / 2;
-        int minZ = base.getZ() - (probe.maxZ() - probe.minZ()) / 2;
-        int maxZ = base.getZ() + (probe.maxZ() - probe.minZ() + 1) / 2;
+        CampModuleFootprint.Bounds bounds = CampModuleFootprint.centered(base.getX(), base.getZ(),
+                probe.maxX() - probe.minX(), probe.maxZ() - probe.minZ());
 
-        for (int x = minX; x <= maxX; x++) {
-            for (int z = minZ; z <= maxZ; z++) {
+        for (int x = bounds.minX(); x <= bounds.maxX(); x++) {
+            for (int z = bounds.minZ(); z <= bounds.maxZ(); z++) {
                 BlockPos ground = new BlockPos(x, base.getY(), z);
                 BlockState state = level.getBlockState(ground);
                 if (!state.isAir() && !state.canBeReplaced()) {
