@@ -1964,15 +1964,10 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
 
     /** Запрошенная скорость шага с поправкой на стойку оружия. */
     private double combatMoveSpeed(double blocksPerTick) {
-        if (!this.isAimMoveSlowed()) {
-            return blocksPerTick;
-        }
         // Отход — отдельный коэффициент: с общим 0.30 страж пятился на 0.075
         // блока за тик и не отрывался ни от кого, кто идёт быстрее 0.075.
-        double factor = this.isRetreating()
-                ? GuardianTuning.RETREAT_MOVE_FACTOR
-                : GuardianTuning.AIM_MOVE_FACTOR;
-        return blocksPerTick * factor;
+        return GuardianMoveRules.combatSpeed(blocksPerTick,
+                this.isAimMoveSlowed(), this.isRetreating());
     }
 
     /**
@@ -1987,8 +1982,8 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         this.guardianMoveControl.clearStrafe();
         this.guardianMoveControl.setKeepYaw(false);
         this.bodyFacesTarget = false;
-        double modifier = this.combatMoveSpeed(blocksPerTick)
-                / Math.max(0.01D, this.getAttributeValue(Attributes.MOVEMENT_SPEED));
+        double modifier = GuardianMoveRules.navModifier(this.combatMoveSpeed(blocksPerTick),
+                this.getAttributeValue(Attributes.MOVEMENT_SPEED));
         this.navigateTo(x, y, z, modifier);
     }
 
@@ -2048,19 +2043,15 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         // --- Плавный доворот направления ---
         // Курс в градусах: направление (x, z) разворачивается в yaw по той же
         // формуле, что и у ванильного getLookAngle(): yaw = atan2(-x, z).
-        float targetYaw = (float) Math.toDegrees(Math.atan2(-target.x, target.z));
+        float targetYaw = GuardianMoveRules.yawForDirection(target.x, target.z);
         if (!this.moveYawValid) {
             this.moveYaw = targetYaw;
             this.moveYawValid = true;
         } else {
-            float diff = Mth.wrapDegrees(targetYaw - this.moveYaw);
-            float step = Mth.clamp(diff,
-                    -GuardianTuning.MOVE_TURN_SPEED_DEG, GuardianTuning.MOVE_TURN_SPEED_DEG);
-            this.moveYaw = Mth.wrapDegrees(this.moveYaw + step);
+            this.moveYaw = GuardianMoveRules.turnClamped(this.moveYaw, targetYaw);
         }
-        double rad = Math.toRadians(this.moveYaw);
-        double dirX = -Math.sin(rad);
-        double dirZ = Math.cos(rad);
+        double dirX = GuardianMoveRules.directionX(this.moveYaw);
+        double dirZ = GuardianMoveRules.directionZ(this.moveYaw);
 
         // --- Разгон и торможение ---
         // Если страж только что стоял, первый тик даёт полную скорость: живой
@@ -2070,14 +2061,7 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         // В стойке прицела/перезарядки цель скорости ниже, поэтому разгон и
         // торможение остаются такими же плавными, а не превращаются в рывок.
         double targetSpeed = this.combatMoveSpeed(speed);
-        double accel = this.moveSpeed <= 1.0E-4D ? targetSpeed : GuardianTuning.MOVE_ACCELERATION;
-        double speedDiff = targetSpeed - this.moveSpeed;
-        if (speedDiff > accel) {
-            speedDiff = accel;
-        } else if (speedDiff < -accel) {
-            speedDiff = -accel;
-        }
-        this.moveSpeed = Math.max(0.0D, this.moveSpeed + speedDiff);
+        this.moveSpeed = GuardianMoveRules.approachSpeed(this.moveSpeed, targetSpeed);
 
         Vec3 delta = this.getDeltaMovement();
 
