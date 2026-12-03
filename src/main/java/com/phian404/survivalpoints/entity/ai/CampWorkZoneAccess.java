@@ -1,6 +1,6 @@
 package com.phian404.survivalpoints.entity.ai;
 
-import com.phian404.survivalpoints.camp.CampGenerator;
+import com.phian404.survivalpoints.camp.CampTuning;
 import com.phian404.survivalpoints.camp.CampModuleSlot;
 import com.phian404.survivalpoints.camp.CampPost;
 import com.phian404.survivalpoints.camp.CampRecord;
@@ -26,40 +26,40 @@ public final class CampWorkZoneAccess {
 
     /** Можно ли выбрать позицию как новую цель перемещения. */
     public static boolean isPositionAllowed(BaseSurvivorEntity npc, CampRecord camp, BlockPos pos) {
-        CampModuleSlot farm = camp.getModuleSlot(CampGenerator.FARM_SLOT);
+        CampModuleSlot farm = camp.getModuleSlot(CampTuning.FARM_SLOT);
         if (farm != null && farm.getBounds().contains(pos)) {
             return false;
         }
 
-        CampModuleSlot tower = camp.getModuleSlot(CampGenerator.WATCHTOWER_SLOT);
+        CampModuleSlot tower = camp.getModuleSlot(CampTuning.WATCHTOWER_SLOT);
         return tower == null || hasTowerAccess(npc, camp, tower) || !tower.getBounds().contains(pos);
     }
 
     /** Находится ли NPC внутри габаритов фермерского модуля. */
     public static boolean isInsideFarmZone(BaseSurvivorEntity npc, CampRecord camp) {
-        CampModuleSlot farm = camp.getModuleSlot(CampGenerator.FARM_SLOT);
+        CampModuleSlot farm = camp.getModuleSlot(CampTuning.FARM_SLOT);
         return farm != null && farm.getBounds().contains(npc.blockPosition());
     }
 
     /** Проверяет путь свободной прогулки: ферма закрыта даже для фермера. */
     public static boolean isWanderPathAllowed(BaseSurvivorEntity npc, CampRecord camp, Path path) {
-        CampModuleSlot farm = camp.getModuleSlot(CampGenerator.FARM_SLOT);
+        CampModuleSlot farm = camp.getModuleSlot(CampTuning.FARM_SLOT);
         if (!pathAllowedForSlot(npc, farm, false, path, true)) {
             return false;
         }
 
-        CampModuleSlot tower = camp.getModuleSlot(CampGenerator.WATCHTOWER_SLOT);
+        CampModuleSlot tower = camp.getModuleSlot(CampTuning.WATCHTOWER_SLOT);
         return pathAllowedForSlot(npc, tower, hasTowerAccess(npc, camp, tower), path, true);
     }
 
     /** Проверяет рабочий путь фермера: ферма разрешена, вышка остаётся закрытой. */
     public static boolean isWorkPathAllowed(BaseSurvivorEntity npc, CampRecord camp, Path path) {
-        CampModuleSlot farm = camp.getModuleSlot(CampGenerator.FARM_SLOT);
+        CampModuleSlot farm = camp.getModuleSlot(CampTuning.FARM_SLOT);
         if (!pathAllowedForSlot(npc, farm, hasFarmAccess(npc, farm), path, false)) {
             return false;
         }
 
-        CampModuleSlot tower = camp.getModuleSlot(CampGenerator.WATCHTOWER_SLOT);
+        CampModuleSlot tower = camp.getModuleSlot(CampTuning.WATCHTOWER_SLOT);
         return pathAllowedForSlot(npc, tower, hasTowerAccess(npc, camp, tower), path, false);
     }
 

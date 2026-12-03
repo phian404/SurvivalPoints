@@ -1,6 +1,6 @@
 package com.phian404.survivalpoints.entity.ai;
 
-import com.phian404.survivalpoints.camp.CampGenerator;
+import com.phian404.survivalpoints.camp.CampTuning;
 import com.phian404.survivalpoints.camp.CampFarmManager;
 import com.phian404.survivalpoints.camp.CampManager;
 import com.phian404.survivalpoints.camp.CampModuleSlot;
@@ -262,7 +262,7 @@ public class CampWanderGoal extends Goal {
      */
     @Nullable
     private BlockPos pickFarmExitTarget(CampRecord camp) {
-        CampModuleSlot farm = camp.getModuleSlot(CampGenerator.FARM_SLOT);
+        CampModuleSlot farm = camp.getModuleSlot(CampTuning.FARM_SLOT);
         if (farm == null) {
             return pickTarget(camp);
         }

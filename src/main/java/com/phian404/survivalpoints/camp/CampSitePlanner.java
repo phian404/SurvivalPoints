@@ -716,7 +716,7 @@ public final class CampSitePlanner {
      */
     private static boolean isAreaReady(ServerLevel level, BlockPos center, int radius,
                                        boolean strict) {
-        int extent = radius + CampTuning.CAMP_CLEAR_MARGIN + CampGenerator.EDGE_PROBE_STEPS;
+        int extent = radius + CampTuning.CAMP_CLEAR_MARGIN + CampTuning.EDGE_PROBE_STEPS;
         int minX = (center.getX() - extent) >> 4;
         int maxX = (center.getX() + extent) >> 4;
         int minZ = (center.getZ() - extent) >> 4;
@@ -1284,8 +1284,8 @@ public final class CampSitePlanner {
      */
     @Nullable
     public static String checkModules(ServerLevel level) {
-        String[] modules = {CampGenerator.WATCHTOWER_MODULE,
-                CampGenerator.FARM_MODULE_LVL1, CampGenerator.FARM_MODULE_LVL2};
+        String[] modules = {CampTuning.WATCHTOWER_MODULE,
+                CampTuning.FARM_MODULE_LVL1, CampTuning.FARM_MODULE_LVL2};
         for (String moduleId : modules) {
             String missing = checkTemplate(level, moduleId);
             if (missing != null) {
