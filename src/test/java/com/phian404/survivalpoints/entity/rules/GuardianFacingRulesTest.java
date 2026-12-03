@@ -93,4 +93,45 @@ class GuardianFacingRulesTest {
         float steep = GuardianFacingRules.pitchTowards(10.0D, 0.1D, GuardianTuning.MAX_HEAD_PITCH);
         assertEquals(-GuardianTuning.MAX_HEAD_PITCH, steep, EPS);
     }
+
+    @Test
+    void head_leads_only_while_standing_facing_the_target() {
+        assertTrue(GuardianFacingRules.headFirstTurn(true, false, false, 0.0D),
+                "стоит на месте лицом к цели — голову ведём первой");
+        assertTrue(GuardianFacingRules.headFirstTurn(true, false, false,
+                        GuardianTuning.FACE_HEAD_FIRST_MAX_SPEED_SQR),
+                "на самом пороге скорости страж ещё считается стоящим");
+        assertFalse(GuardianFacingRules.headFirstTurn(true, false, false,
+                        GuardianTuning.FACE_HEAD_FIRST_MAX_SPEED_SQR * 2.0D),
+                "уже едет — корпус и голова поворачиваются одновременно");
+        assertFalse(GuardianFacingRules.headFirstTurn(true, true, false, 0.0D),
+                "активный шаг control-а при нулевой скорости — это strafe");
+        assertFalse(GuardianFacingRules.headFirstTurn(true, false, true, 0.0D),
+                "отступление поворачивает корпус вместе с головой");
+        assertFalse(GuardianFacingRules.headFirstTurn(false, false, false, 0.0D),
+                "пока корпус не смотрит на цель, догонять нечего");
+    }
+
+    @Test
+    void body_starts_turning_when_the_head_reached_the_threshold() {
+        float threshold = GuardianTuning.BODY_TURN_START_DEG;
+        assertTrue(GuardianFacingRules.headReachedTurnStart(
+                        threshold - GuardianTuning.FACE_SNAP_ANGLE, 80.0F),
+                "голова дошла до порога — корпус стартует");
+        assertFalse(GuardianFacingRules.headReachedTurnStart(20.0F, 80.0F),
+                "голова ещё близко к корпусу — рано");
+        assertFalse(GuardianFacingRules.headReachedTurnStart(-50.0F, 80.0F),
+                "знаки разные — корпус развернулся бы вслепую");
+        assertFalse(GuardianFacingRules.headReachedTurnStart(50.0F, 20.0F),
+                "цель ближе порога — корпус не нужен");
+    }
+
+    @Test
+    void symmetric_deviation_mirrors_the_decision() {
+        float threshold = GuardianTuning.BODY_TURN_START_DEG;
+        assertEquals(
+                GuardianFacingRules.headReachedTurnStart(threshold, 80.0F),
+                GuardianFacingRules.headReachedTurnStart(-threshold, -80.0F),
+                "стороны равноправны");
+    }
 }

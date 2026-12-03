@@ -2183,10 +2183,9 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         // Последовательный поворот включаем только когда страж стоит на месте.
         // Активный strafe (в том числе отступление лицом к врагу), режим паники
         // и движение по маршруту сохраняют прежнюю схему одновременного поворота.
-        boolean headFirstTurn = this.bodyFacesTarget
-                && !this.guardianMoveControl.isOurStepActive()
-                && !this.isRetreating()
-                && this.getDeltaMovement().horizontalDistanceSqr() <= 0.0025D;
+        boolean headFirstTurn = GuardianFacingRules.headFirstTurn(this.bodyFacesTarget,
+                this.guardianMoveControl.isOurStepActive(), this.isRetreating(),
+                this.getDeltaMovement().horizontalDistanceSqr());
         if (headFirstTurn) {
             if (this.headLedTurnTarget == null || !this.headLedTurnTarget.equals(target.getUUID())) {
                 this.headLedTurnTarget = target.getUUID();
@@ -2207,11 +2206,8 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
                     GuardianTuning.MAX_HEAD_YAW_OFFSET);
             this.headYaw = Mth.wrapDegrees(this.bodyYaw + headOffset);
 
-            boolean headReachedTurnStart = Math.abs(targetOffset) > GuardianTuning.BODY_TURN_START_DEG
-                    && Math.signum(headOffset) == Math.signum(targetOffset)
-                    && Math.abs(headOffset) >= GuardianTuning.BODY_TURN_START_DEG
-                    - GuardianTuning.FACE_SNAP_ANGLE;
-            if (!this.headLedBodyTurnActive && headReachedTurnStart) {
+            if (GuardianFacingRules.headReachedTurnStart(headOffset, targetOffset)
+                    && !this.headLedBodyTurnActive) {
                 this.headLedBodyTurnActive = true;
             }
 
