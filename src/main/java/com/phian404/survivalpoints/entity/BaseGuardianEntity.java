@@ -1365,52 +1365,58 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         if (window.inWindow()) {
             if (gun) {
                 boolean hasAmmo = NpcGuns.hasAmmoToAim(this);
-                if (!hasAmmo) {
-                    // Ни в магазине, ни в патроннике, ни в инвентаре нет патронов:
-                    // поднимать ствол и целиться нечем, поэтому стойка не занимается.
-                    raised = false;
-                    lowerReason = "no_ammo";
-                    this.gunDrawWait = 0;
-                    this.gunDrawAnimTicks = 0;
-                    this.combatPoseGraceTicks = 0;
-                }
-                // Оружие показываем раньше прицела: draw() в TACZ снимает aim
-                // и роняет руки, поэтому на первый выстрел его оставлять нельзя.
-                if (raised && !NpcGuns.isDrawn(this) && this.gunDrawWait < 40) {
-                    this.gunDrawWait++;
-                    raised = false;
-                    lowerReason = "draw";
-                    if (this.gunDrawCooldown <= 0) {
-                        NpcGuns.prepareDraw(this);
-                        this.gunDrawCooldown = 5;
+                // Стадию выбирает чистое правило, а счётчики и команды TaCZ
+                // остаются здесь: сущность — единственный владелец gunDrawWait,
+                // gunDrawAnimTicks и задержек перезарядки.
+                GuardianAimRules.StageDecision decision = GuardianAimRules.stage(hasAmmo,
+                        NpcGuns.isDrawn(this), NpcGuns.isDrawing(this), reloadActive, raised,
+                        this.gunDrawWait, this.gunDrawAnimTicks);
+                switch (decision.stage()) {
+                    case NO_AMMO -> {
+                        // Ни в магазине, ни в патроннике, ни в инвентаре нет патронов:
+                        // поднимать ствол и целиться нечем, поэтому стойка не занимается.
+                        this.gunDrawWait = 0;
+                        this.gunDrawAnimTicks = 0;
+                        this.combatPoseGraceTicks = 0;
                     }
-                } else {
-                    this.gunDrawWait = 0;
+                    case DRAW -> {
+                        // Оружие показываем раньше прицела: draw() в TACZ снимает aim
+                        // и роняет руки, поэтому на первый выстрел его оставлять нельзя.
+                        this.gunDrawWait++;
+                        this.gunDrawAnimTicks = 0;
+                        if (this.gunDrawCooldown <= 0) {
+                            NpcGuns.prepareDraw(this);
+                            this.gunDrawCooldown = 5;
+                        }
+                    }
+                    case DRAW_RUNNING -> {
+                        // Пока TACZ проигрывает анимацию показа оружия, ствол уходит
+                        // вниз и возвращается: если поднять прицел в этот момент,
+                        // страж «поднимает и роняет» руки перед первым выстрелом.
+                        // Ждём окончания показа, но не дольше 20 тиков — зависший
+                        // счётчик TACZ не должен навсегда запретить прицел.
+                        this.gunDrawAnimTicks++;
+                        this.gunDrawWait = 0;
+                    }
+                    case STEADY -> {
+                        this.gunDrawWait = 0;
+                        this.gunDrawAnimTicks = 0;
+                    }
                 }
-                // Пока TACZ проигрывает анимацию показа оружия, ствол уходит
-                // вниз и возвращается: если поднять прицел в этот момент,
-                // страж «поднимает и роняет» руки перед первым выстрелом.
-                // Ждём окончания показа, но не дольше 20 тиков — зависший
-                // счётчик TACZ не должен навсегда запретить прицел.
-                if (raised && NpcGuns.isDrawing(this) && this.gunDrawAnimTicks < 20) {
-                    this.gunDrawAnimTicks++;
-                    raised = false;
-                    lowerReason = "draw_running";
-                } else {
-                    this.gunDrawAnimTicks = 0;
+                raised = decision.raised();
+                if (decision.trace() != null) {
+                    lowerReason = decision.trace().wire();
                 }
                 // Перезарядка не снимает стойку: игрок с зажатой ПКМ тоже
                 // продолжает целиться, пока меняет магазин. Флаг отвечает
                 // только за позу, а выстрел запрещён отдельно — через gunAimTicks.
                 // Если магазин и патронник пусты, сначала перезаряжаемся,
                 // но только когда в инвентаре есть подходящие патроны.
-                if (hasAmmo && reloadActive) {
-                    lowerReason = "reload_active";
-                } else if (raised) {
+                if (!reloadActive && raised) {
                     needsReload = NpcGuns.needsReloadBeforeAiming(this);
                     needsReloadChecked = true;
                     if (needsReload) {
-                        lowerReason = "needs_reload";
+                        lowerReason = GuardianAimRules.Reason.NEEDS_RELOAD.wire();
                         if (this.gunReloadCooldown <= 0) {
                             if (NpcGuns.prepareForReload(this)) {
                                 NpcGuns.reload(this);
