@@ -58,7 +58,8 @@ public class CampGenerator {
      * снаружи. Дорожка должна упереться в землю перед входом, а не в пол
      * постройки.
      */
-    private static final int FARM_ENTRANCE_OFFSET = 5;
+    /** Сдвиг входа фермы от центра габарита — из {@link CampPathLayout}. */
+    private static final int FARM_ENTRANCE_OFFSET = CampPathLayout.FARM_ENTRANCE_OFFSET;
 
     /** Шаг опор периметра в локальных клетках — из {@link CampPerimeterLayout}. */
     private static final int POST_STEP = CampPerimeterLayout.POST_STEP;
@@ -727,15 +728,14 @@ public class CampGenerator {
 
         // 1. От ворот внутрь двора. Ширина 2 блока — как у тропинок в
         //    шаблонах модулей: колонка створки и клетка рядом с ней.
-        for (int lz = side - 1; lz >= radioLocalZ; lz--) {
-            setPath(level, record, plan, gateLocalX, lz, floorY);
-            setPath(level, record, plan, gateLocalX - 1, lz, floorY);
+        for (CampPathLayout.Cell cell : CampPathLayout.gateToRadio(gateLocalX, side, radioLocalZ)) {
+            setPath(level, record, plan, cell.x(), cell.z(), floorY);
         }
 
         // 2. Поворот к оси фермы: две строки на уровне радио.
-        for (int lx = radioLocalX; lx <= farmLocalX; lx++) {
-            setPath(level, record, plan, lx, radioLocalZ, floorY);
-            setPath(level, record, plan, lx, radioLocalZ + 1, floorY);
+        for (CampPathLayout.Cell cell : CampPathLayout.radioToFarm(radioLocalX, farmLocalX,
+                radioLocalZ)) {
+            setPath(level, record, plan, cell.x(), cell.z(), floorY);
         }
 
         // 3. Поворот к входу фермы. Габарит 9×9 с центром в
@@ -743,10 +743,9 @@ public class CampGenerator {
         //    постройки, поэтому дорожка заканчивается на пять клеток дальше
         //    центра. Строки радио уже проложены шагом 2, здесь идёт только
         //    оставшийся отрезок.
-        int farmEntranceLocalZ = farmLocalZ + FARM_ENTRANCE_OFFSET;
-        for (int lz = radioLocalZ - 1; lz >= farmEntranceLocalZ; lz--) {
-            setPath(level, record, plan, farmLocalX - 1, lz, floorY);
-            setPath(level, record, plan, farmLocalX, lz, floorY);
+        for (CampPathLayout.Cell cell : CampPathLayout.radioToFarmEntrance(farmLocalX,
+                radioLocalZ, farmLocalZ)) {
+            setPath(level, record, plan, cell.x(), cell.z(), floorY);
         }
     }
 
