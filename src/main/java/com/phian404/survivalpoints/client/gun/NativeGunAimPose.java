@@ -1,4 +1,4 @@
-package com.phian404.survivalpoints.client;
+package com.phian404.survivalpoints.client.gun;
 
 import com.mojang.logging.LogUtils;
 import com.phian404.survivalpoints.entity.BaseGuardianEntity;

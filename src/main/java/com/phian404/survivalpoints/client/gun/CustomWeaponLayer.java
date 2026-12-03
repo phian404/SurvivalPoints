@@ -1,4 +1,4 @@
-package com.phian404.survivalpoints.client;
+package com.phian404.survivalpoints.client.gun;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import org.joml.Quaternionf;

@@ -1,5 +1,7 @@
 package com.phian404.survivalpoints.client;
 
+import com.phian404.survivalpoints.client.gun.NativeGunAimPose;
+import com.phian404.survivalpoints.client.gun.NpcReloadClientEvents;
 import com.phian404.survivalpoints.client.render.GuardianRenderer;
 import com.phian404.survivalpoints.client.render.SurvivorNpcRenderer;
 import com.phian404.survivalpoints.init.ModBlocks;

@@ -1,4 +1,4 @@
-package com.phian404.survivalpoints.client;
+package com.phian404.survivalpoints.client.gun;
 
 import com.phian404.survivalpoints.entity.BaseGuardianEntity;
 import com.tacz.guns.api.TimelessAPI;
