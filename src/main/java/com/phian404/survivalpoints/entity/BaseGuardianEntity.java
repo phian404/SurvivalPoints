@@ -2,6 +2,7 @@ package com.phian404.survivalpoints.entity;
 
 import com.phian404.survivalpoints.entity.rules.GuardianAimRules;
 import com.phian404.survivalpoints.entity.rules.GuardianFacingRules;
+import com.phian404.survivalpoints.entity.rules.GuardianLaneRules;
 import com.phian404.survivalpoints.entity.rules.GuardianMoveRules;
 import com.phian404.survivalpoints.entity.rules.GuardianShotRules;
 import com.phian404.survivalpoints.entity.role.SurvivorRole;
@@ -44,10 +45,11 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.ServerLevelAccessor;
-import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
@@ -893,6 +895,63 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
                 this.gunFacingGraceTicks);
     }
 
+    /**
+     * Перекрывает ли союзник линию огня до цели.
+     *
+     * <p>Ванильный обзор видит только блоки, поэтому союзник на линии его не
+     * смущает. Здесь линия считается отдельно и только по живым союзникам в
+     * радиусе боя — этот же ответ используют и стрельба, и выбор шага вбок.
+     *
+     * @param target цель
+     * @return {@code true} — выстрел ушёл бы в союзника
+     */
+    public boolean isShotLaneBlockedByAlly(LivingEntity target) {
+        return GuardianLaneRules.blocked(shotEye(), shotAim(target), laneBlockers(target));
+    }
+
+    /**
+     * Куда шагнуть вбок, чтобы освободить линию огня.
+     *
+     * @param target цель
+     * @return сторона шага или {@link GuardianLaneRules.Side#NONE}
+     */
+    public GuardianLaneRules.Side chooseLaneSide(LivingEntity target) {
+        double step = GuardianTuning.ALLY_LANE_STEP_BLOCKS;
+        GuardianLaneRules.Point right = GuardianLaneRules.sideways(
+                this.getX(), this.getZ(), target.getX(), target.getZ(), step);
+        GuardianLaneRules.Point left = GuardianLaneRules.sideways(
+                this.getX(), this.getZ(), target.getX(), target.getZ(), -step);
+        double eyeY = this.getEyeY();
+        return GuardianLaneRules.chooseSide(shotAim(target),
+                new GuardianLaneRules.Point(left.x(), eyeY, left.z()),
+                new GuardianLaneRules.Point(right.x(), eyeY, right.z()),
+                laneBlockers(target));
+    }
+
+    private GuardianLaneRules.Point shotEye() {
+        return new GuardianLaneRules.Point(this.getX(), this.getEyeY(), this.getZ());
+    }
+
+    private static GuardianLaneRules.Point shotAim(LivingEntity target) {
+        return new GuardianLaneRules.Point(target.getX(), target.getY(0.85D), target.getZ());
+    }
+
+    private List<GuardianLaneRules.Box> laneBlockers(LivingEntity target) {
+        double radius = Math.min(this.distanceTo(target),
+                GuardianTuning.ALLY_LANE_SEARCH_RADIUS);
+        List<GuardianLaneRules.Box> boxes = new ArrayList<>();
+        for (BaseGuardianEntity ally : this.level().getEntitiesOfClass(
+                BaseGuardianEntity.class, this.getBoundingBox().inflate(radius))) {
+            if (ally == this || !ally.isAlive()) {
+                continue;
+            }
+            AABB box = ally.getBoundingBox();
+            boxes.add(new GuardianLaneRules.Box(box.minX, box.minY, box.minZ,
+                    box.maxX, box.maxY, box.maxZ));
+        }
+        return boxes;
+    }
+
     /** Имена активных голов — для диагностической команды /sp_guard. */
     public String getActiveGoalNames() {
         return this.goalSelector.getRunningGoals()
@@ -1564,6 +1623,16 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
             return;
         }
 
+        // Союзник на линии огня: в него стрелять нельзя. Поза оружия, заряд и
+        // прицел не сбрасываются — как только союзник уйдёт, выстрел пройдёт
+        // сразу, полным залпом, а не после повторного прицеливания.
+        if (this.isShotLaneBlockedByAlly(target)) {
+            if (this.tickCount % 20 == 0) {
+                GuardianTrace.event(this, "gun: союзник на линии огня — не стреляю");
+            }
+            return;
+        }
+
         NpcGuns.FireOutcome outcome = NpcGuns.fire(this, target);
         if (this.tickCount % 20 == 0) {
             GuardianTrace.event(this, "gun: result=" + NpcGuns.lastResult(this)
@@ -1631,6 +1700,12 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         if (distance > GuardianTuning.FIRE_MAX_DISTANCE || distance < GuardianTuning.FIRE_MIN_DISTANCE) {
             // Слишком далеко (не долетает) или слишком близко (бессмысленно) — не стреляем.
             this.decrementChargeTime();
+            this.shotDelay = 0;
+            return;
+        }
+
+        // Союзник на линии огня: заряд сохраняется, стреляем сразу как уйдёт.
+        if (this.isShotLaneBlockedByAlly(target)) {
             this.shotDelay = 0;
             return;
         }
