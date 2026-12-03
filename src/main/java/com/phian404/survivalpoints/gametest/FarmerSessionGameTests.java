@@ -149,12 +149,23 @@ public class FarmerSessionGameTests {
 
         float[] prevPitch = {farmer.getXRot()};
         float[] prevYaw = {farmer.getYHeadRot()};
+        boolean[] primed = new boolean[1];
         String[] jump = new String[1];
         int[] tick = {0};
         helper.onEachTick(() -> {
             tick[0]++;
             float pitch = farmer.getXRot();
             float yaw = farmer.getYHeadRot();
+            if (!primed[0]) {
+                // Первый колбэк может накрыть больше одного тика: между спавном
+                // NPC и первым вызовом сервер уже прокрутил часть тика. Базу
+                // берём со второго колбэка, иначе два шага по 10° выглядят
+                // как один рывок на 20°.
+                primed[0] = true;
+                prevPitch[0] = pitch;
+                prevYaw[0] = yaw;
+                return;
+            }
             float dp = Math.abs(Mth.wrapDegrees(pitch - prevPitch[0]));
             float dy = Math.abs(Mth.wrapDegrees(yaw - prevYaw[0]));
             FarmerStandWorkGoal goal = farmer.getWorkGoal();
@@ -171,6 +182,10 @@ public class FarmerSessionGameTests {
             }
         });
         pollEveryTick(helper, 650, "кольцо собрано без рывков головы", helper::succeed, () -> {
+            if (farmer.blockPosition().getY() != center.getY()) {
+                throw new IllegalStateException("фермер сошёл с площадки: "
+                        + farmer.blockPosition() + ", грядки на уровне " + center.getY());
+            }
             if (jump[0] != null) {
                 FarmerStandWorkGoal goal = farmer.getWorkGoal();
                 throw new IllegalStateException(jump[0] + " "
@@ -646,8 +661,11 @@ public class FarmerSessionGameTests {
     /** Каменный пол тестовой площадки: станции нужна опора под ногами. */
     private static void platform(GameTestHelper helper) {
         startOfDay(helper);
-        for (int x = 0; x <= 4; x++) {
-            for (int z = 0; z <= 4; z++) {
+        // Запас в один блок со всех сторон: угол площадки — рабочая клетка
+        // фермера у крайней грядки, и с прежних границ 0..4 он сходил вниз.
+        // Сцена проверяет плавность головы, а не умение держаться на краю.
+        for (int x = -1; x <= 5; x++) {
+            for (int z = -1; z <= 5; z++) {
                 helper.getLevel().setBlock(helper.absolutePos(new BlockPos(x, 0, z)),
                         Blocks.STONE.defaultBlockState(), 3);
             }
