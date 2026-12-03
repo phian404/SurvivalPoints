@@ -4,6 +4,7 @@ import com.phian404.survivalpoints.entity.BaseGuardianEntity;
 import com.phian404.survivalpoints.config.GuardianFeatureFlags;
 import com.phian404.survivalpoints.config.GuardianTuning;
 import com.phian404.survivalpoints.debug.GuardianTrace;
+import com.phian404.survivalpoints.entity.rules.GuardianLaneRules;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.goal.Goal;
@@ -54,6 +55,16 @@ public class GuardianRangedAttackGoal extends Goal {
      */
     private LivingEntity hopelessTarget;
 
+    /** Сколько тиков союзник стоит на линии огня. */
+    private int laneBlockedTicks;
+
+    /** Пауза перед следующей попыткой сдвига, если линия так и не освободилась. */
+    private int laneRetryTicks;
+
+    /** Остаток текущего шага вбок и его сторона. */
+    private int laneStepTicks;
+    private GuardianLaneRules.Side laneStepSide = GuardianLaneRules.Side.NONE;
+
     public GuardianRangedAttackGoal(BaseGuardianEntity guardian) {
         this.guardian = guardian;
         this.setFlags(EnumSet.of(Goal.Flag.MOVE, Goal.Flag.LOOK));
@@ -94,6 +105,10 @@ public class GuardianRangedAttackGoal extends Goal {
         this.blindTicks = 0;
         this.retreatTicks = 0;
         this.retreatStartDistance = 0.0D;
+        this.laneBlockedTicks = 0;
+        this.laneRetryTicks = 0;
+        this.laneStepTicks = 0;
+        this.laneStepSide = GuardianLaneRules.Side.NONE;
         if (this.hopelessTarget != this.target) {
             this.hopelessTarget = null;
         }
@@ -111,6 +126,9 @@ public class GuardianRangedAttackGoal extends Goal {
         }
         this.guardian.getNavigation().stop();
         this.guardian.standStill();
+        this.laneBlockedTicks = 0;
+        this.laneStepTicks = 0;
+        this.laneStepSide = GuardianLaneRules.Side.NONE;
     }
 
     /**
@@ -224,6 +242,9 @@ public class GuardianRangedAttackGoal extends Goal {
                 // Рубеж сдан — проваливаемся к сближению ниже.
             } else {
                 this.blindTicks = 0;
+                if (this.stepAsideForAlly()) {
+                    return;
+                }
                 this.holdPosition();
                 return;
             }
@@ -255,6 +276,9 @@ public class GuardianRangedAttackGoal extends Goal {
             this.guardian.setStandoffReached(this.guardian.position());
             GuardianTrace.event(this.guardian, "занял рубеж");
         }
+        if (this.stepAsideForAlly()) {
+            return;
+        }
         this.holdPosition();
     }
 
@@ -267,6 +291,62 @@ public class GuardianRangedAttackGoal extends Goal {
     private void holdPosition() {
         this.guardian.setRetreating(false);
         this.guardian.standStill();
+    }
+
+    /**
+     * Короткий шаг вбок, если союзник стоит на линии огня.
+     *
+     * <p>Пока союзник не мешает, счётчик молчит. Как только линия перекрыта
+     * дольше {@link GuardianTuning#ALLY_LANE_DELAY_TICKS}, страж делает один
+     * шаг в ту сторону, где линия свободна, и дальше не двигается: повторный
+     * шаг возможен только после паузы
+     * {@link GuardianTuning#ALLY_LANE_RETRY_TICKS}. Выбор стороны — чистое
+     * правило {@link GuardianLaneRules#chooseSide}; когда свободны обе стороны
+     * или ни одной, шаг не делается.
+     *
+     * @return {@code true} — этот тик занят шагом вбок
+     */
+    private boolean stepAsideForAlly() {
+        if (this.laneRetryTicks > 0) {
+            this.laneRetryTicks--;
+        }
+        if (this.laneStepTicks > 0) {
+            this.laneStepTicks--;
+            this.guardian.strafeWithSpeed(0.0F,
+                    this.laneStepSide == GuardianLaneRules.Side.RIGHT ? 1.0F : -1.0F,
+                    GuardianTuning.ALLY_LANE_STEP_SPEED);
+            if (this.laneStepTicks == 0) {
+                this.laneRetryTicks = GuardianTuning.ALLY_LANE_RETRY_TICKS;
+            }
+            return true;
+        }
+
+        if (!this.guardian.isShotLaneBlockedByAlly(this.target)) {
+            this.laneBlockedTicks = 0;
+            return false;
+        }
+
+        this.laneBlockedTicks++;
+        if (this.laneBlockedTicks < GuardianTuning.ALLY_LANE_DELAY_TICKS
+                || this.laneRetryTicks > 0) {
+            return false;
+        }
+
+        GuardianLaneRules.Side side = this.guardian.chooseLaneSide(this.target);
+        this.laneBlockedTicks = 0;
+        if (side == GuardianLaneRules.Side.NONE) {
+            // С обеих сторон перекрыто (или свободно) — короткий шаг не поможет.
+            this.laneRetryTicks = GuardianTuning.ALLY_LANE_RETRY_TICKS;
+            return false;
+        }
+        this.laneStepSide = side;
+        this.laneStepTicks = GuardianTuning.ALLY_LANE_STEP_TICKS;
+        GuardianTrace.event(this.guardian,
+                "союзник на линии огня — шагаю " + side.name().toLowerCase());
+        this.guardian.strafeWithSpeed(0.0F,
+                side == GuardianLaneRules.Side.RIGHT ? 1.0F : -1.0F,
+                GuardianTuning.ALLY_LANE_STEP_SPEED);
+        return true;
     }
 
     /**

@@ -438,6 +438,35 @@ public final class GuardianTuning {
     /** Радиус, в котором союзник откликается на призыв. */
     public static final double RALLY_RADIUS = 24.0D;
 
+    /** Радиус поиска союзников, которые могут перекрыть линию огня. */
+    public static final double ALLY_LANE_SEARCH_RADIUS = 12.0D;
+
+    /**
+     * Сколько тиков союзник может стоять на линии огня, прежде чем страж
+     * сделает шаг в сторону.
+     *
+     * <p>Порог гасит мимолётные пересечения: союзник, пробежавший перед
+     * стволом на секунду, не должен дёргать стрелка с места.
+     */
+    public static final int ALLY_LANE_DELAY_TICKS = 10;
+
+    /** На сколько блоков вбок шагает страж, освобождая линию огня. */
+    public static final double ALLY_LANE_STEP_BLOCKS = 1.6D;
+
+    /** Сколько тиков длится короткий боковой шаг. */
+    public static final int ALLY_LANE_STEP_TICKS = 8;
+
+    /** Скорость бокового шага, блоков за тик. */
+    public static final double ALLY_LANE_STEP_SPEED = 0.18D;
+
+    /**
+     * Пауза перед повторной попыткой сдвига, если линия всё ещё перекрыта.
+     *
+     * <p>Без неё страж с обеих сторон перекрытой линии шагал бы туда-сюда
+     * каждые ALLY_LANE_DELAY_TICKS тиков.
+     */
+    public static final int ALLY_LANE_RETRY_TICKS = 60;
+
     /** На какую дистанцию от врага страж отходит в панике, после чего ведёт огонь с места. */
     public static final double PANIC_RETREAT_DISTANCE = 10.0D;
 
