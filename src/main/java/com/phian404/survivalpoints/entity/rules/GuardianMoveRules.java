@@ -116,6 +116,29 @@ public final class GuardianMoveRules {
     }
 
     /**
+     * Вход движения (вбок, вперёд) для направления в мире при данном курсе.
+     *
+     * <p>Обратная к ванильному {@code moveRelative}: мир получается из входа как
+     * {@code (x·cos − z·sin, z·cos + x·sin)}. Нужна, чтобы задать шаг в мировых
+     * осях: курс тела в бою непрерывно доворачивается, и «шаг относительно курса»
+     * закручивается дугой.
+     *
+     * @param worldX компонента направления по X
+     * @param worldZ компонента направления по Z
+     * @param yawDeg курс тела в градусах
+     * @return {@code [вбок, вперёд]}
+     */
+    public static double[] inputForWorld(double worldX, double worldZ, float yawDeg) {
+        double yaw = Math.toRadians(yawDeg);
+        double sin = Math.sin(yaw);
+        double cos = Math.cos(yaw);
+        return new double[]{
+                worldX * cos + worldZ * sin,
+                worldZ * cos - worldX * sin
+        };
+    }
+
+    /**
      * Модификатор скорости для ванильной навигации.
      *
      * <p>Она ждёт множитель от базовой скорости атрибута, а не блоки за тик.

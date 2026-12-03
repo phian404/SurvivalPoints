@@ -313,12 +313,17 @@ public class GuardianRangedAttackGoal extends Goal {
         }
         if (this.laneStepTicks > 0) {
             this.laneStepTicks--;
-            this.guardian.strafeWithSpeed(0.0F,
-                    this.laneStepSide == GuardianLaneRules.Side.RIGHT ? 1.0F : -1.0F,
-                    GuardianTuning.ALLY_LANE_STEP_SPEED);
-            if (this.laneStepTicks == 0) {
+            // Линия уже свободна — шаг закончен. Раньше страж докручивал все
+            // отпущенные тики и проезжал мимо нужной точки.
+            if (this.laneStepTicks == 0
+                    || !this.guardian.isShotLaneBlockedByAlly(this.target)) {
+                this.laneStepTicks = 0;
                 this.laneRetryTicks = GuardianTuning.ALLY_LANE_RETRY_TICKS;
+                GuardianTrace.event(this.guardian, "линия огня свободна — шаг закончен");
+                return false;
             }
+            this.guardian.stepAsideOfTarget(this.target, this.laneStepSide,
+                    GuardianTuning.ALLY_LANE_STEP_SPEED);
             return true;
         }
 
@@ -344,9 +349,7 @@ public class GuardianRangedAttackGoal extends Goal {
         this.laneStepTicks = GuardianTuning.ALLY_LANE_STEP_TICKS;
         GuardianTrace.event(this.guardian,
                 "союзник на линии огня — шагаю " + side.name().toLowerCase());
-        this.guardian.strafeWithSpeed(0.0F,
-                side == GuardianLaneRules.Side.RIGHT ? 1.0F : -1.0F,
-                GuardianTuning.ALLY_LANE_STEP_SPEED);
+        this.guardian.stepAsideOfTarget(this.target, side, GuardianTuning.ALLY_LANE_STEP_SPEED);
         return true;
     }
 

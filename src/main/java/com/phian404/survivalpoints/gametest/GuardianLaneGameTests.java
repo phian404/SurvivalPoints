@@ -151,6 +151,64 @@ public class GuardianLaneGameTests {
         });
     }
 
+    /**
+     * Боковой шаг идёт прямой линией в мире и ровно в выбранную сторону.
+     *
+     * <p>Раньше шаг считался относительно курса тела, а тело в бою доворачивается
+     * на цель: вместо ухода в сторону страж описывал четверть круга.
+     */
+    @GameTest(template = "empty3x3x3", timeoutTicks = 200)
+    public static void lane_step_goes_straight_sideways_in_the_world(GameTestHelper helper) {
+        List<Entity> spawned = new ArrayList<>();
+        BaseGuardianEntity guard = spawnGuardian(helper, spawned, 0, false);
+        // Цели стража здесь не нужны: сцена проверяет только сам шаг.
+        guard.goalSelector.removeAllGoals(goal -> true);
+        guard.targetSelector.removeAllGoals(goal -> true);
+        Zombie target = spawnMarker(helper, spawned, 10, 0);
+        spawnGuardian(helper, spawned, 4);
+
+        double startX = guard.getX();
+        double startZ = guard.getZ();
+        // Направление «вправо» от линии на цель, посчитанное здесь независимо.
+        double dx = target.getX() - startX;
+        double dz = target.getZ() - startZ;
+        double len = Math.sqrt(dx * dx + dz * dz);
+        double rightX = -dz / len;
+        double rightZ = dx / len;
+
+        // Курс тела намеренно сбит: шаг не должен от него зависеть.
+        guard.setYRot(90.0F);
+        guard.setYHeadRot(90.0F);
+
+        final int ticks = 40;
+        int[] elapsed = {0};
+        helper.onEachTick(() -> {
+            if (!guard.isAlive() || elapsed[0] >= ticks) {
+                return;
+            }
+            elapsed[0]++;
+            guard.setYRot(guard.getYRot() + 8.0F);
+            guard.stepAsideOfTarget(target, GuardianLaneRules.Side.RIGHT,
+                    GuardianTuning.ALLY_LANE_STEP_SPEED);
+        });
+
+        helper.runAfterDelay(ticks, () -> {
+            double moveX = guard.getX() - startX;
+            double moveZ = guard.getZ() - startZ;
+            double distance = Math.sqrt(moveX * moveX + moveZ * moveZ);
+            if (distance < 0.4D) {
+                finish(helper, spawned, "шага нет: смещение " + distance);
+                return;
+            }
+            double along = (moveX * rightX + moveZ * rightZ) / distance;
+            if (along < 0.9D) {
+                finish(helper, spawned, "шаг ушёл в сторону от направления: cos=" + along);
+                return;
+            }
+            finish(helper, spawned, null);
+        });
+    }
+
     private static void finish(GameTestHelper helper, List<Entity> spawned, String failure) {
         for (Entity entity : spawned) {
             entity.discard();
@@ -165,12 +223,17 @@ public class GuardianLaneGameTests {
 
     private static BaseGuardianEntity spawnGuardian(GameTestHelper helper, List<Entity> spawned,
                                                     int offsetX) {
+        return spawnGuardian(helper, spawned, offsetX, true);
+    }
+
+    private static BaseGuardianEntity spawnGuardian(GameTestHelper helper, List<Entity> spawned,
+                                                    int offsetX, boolean noAi) {
         BaseGuardianEntity guard = EntityType.byString("survivalpoints:base_guardian")
                 .map(type -> (BaseGuardianEntity) type.create(helper.getLevel()))
                 .orElseThrow(() -> new IllegalStateException("base_guardian не зарегистрирован"));
         BlockPos origin = helper.absolutePos(new BlockPos(1, 1, 1));
         guard.moveTo(origin.getX() + 0.5D + offsetX, origin.getY(), origin.getZ() + 0.5D);
-        guard.setNoAi(true);
+        guard.setNoAi(noAi);
         guard.setNoGravity(true);
         helper.getLevel().addFreshEntity(guard);
         spawned.add(guard);

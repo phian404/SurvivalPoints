@@ -1970,6 +1970,33 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
     }
 
     /**
+     * Шаг вбок от линии огня — в мировых осях.
+     *
+     * <p>Обычный {@link #strafeWithSpeed} считается относительно курса тела, а
+     * тело в бою доворачивается на цель на {@link GuardianTuning#FACE_TURN_SPEED_DEG}
+     * за тик: шаг превращался в дугу вместо короткого ухода в сторону. Здесь
+     * направление задано в мире, поэтому линия шага прямая.
+     *
+     * <p>Скорость берётся как есть, без поправки на прицеливание: это не
+     * перемещение в стойке, а осознанный шаг из-под союзника. С
+     * {@link GuardianTuning#AIM_MOVE_FACTOR} (0.3) страж еле полз.
+     *
+     * @param target        цель, от линии на которую уходим
+     * @param side          сторона шага
+     * @param blocksPerTick скорость в блоках за тик
+     */
+    public void stepAsideOfTarget(LivingEntity target, GuardianLaneRules.Side side,
+                                  double blocksPerTick) {
+        GuardianLaneRules.Point aside = GuardianLaneRules.sideways(this.getX(), this.getZ(),
+                target.getX(), target.getZ(),
+                side == GuardianLaneRules.Side.RIGHT ? 1.0D : -1.0D);
+        this.guardianMoveControl.setKeepYaw(true);
+        this.bodyFacesTarget = true;
+        this.guardianMoveControl.stepWorld(aside.x() - this.getX(), aside.z() - this.getZ(),
+                blocksPerTick);
+    }
+
+    /**
      * Текущая операция MoveControl — только для диагностики.
      *
      * <p>Показывает, что реально делает ваниль в этот тик: {@code STRAFE} (наш
