@@ -142,13 +142,11 @@ public class BaseSurvivorNpcEntity extends BaseSurvivorEntity {
      * нет.
      */
     private void limitHeadStep(float headYawBefore, float pitchBefore) {
-        float yawDelta = Mth.wrapDegrees(this.getYHeadRot() - headYawBefore);
-        if (Math.abs(yawDelta) > GAZE_STEP) {
-            this.setYHeadRot(headYawBefore + Mth.clamp(yawDelta, -GAZE_STEP, GAZE_STEP));
-        }
-        float pitchDelta = this.getXRot() - pitchBefore;
-        if (Math.abs(pitchDelta) > GAZE_STEP) {
-            this.setXRot(pitchBefore + Mth.clamp(pitchDelta, -GAZE_STEP, GAZE_STEP));
-        }
+        // Сравнение идёт с положением на входе в тик, а не с предыдущим
+        // вызовом setYHeadRot: ваниль может двигать голову несколько раз
+        // за тик, и по отдельности каждый шаг может быть в норме, а суммарный —
+        // нет. Сам предел и переход через 180° считает чистое правило.
+        this.setYHeadRot(NpcHeadRules.clampYawStep(headYawBefore, this.getYHeadRot(), GAZE_STEP));
+        this.setXRot(NpcHeadRules.clampPitchStep(pitchBefore, this.getXRot(), GAZE_STEP));
     }
 }
