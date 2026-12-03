@@ -60,13 +60,8 @@ public class CampGenerator {
      */
     private static final int FARM_ENTRANCE_OFFSET = 5;
 
-    /**
-     * Шаг опор периметра в локальных клетках.
-     *
-     * <p>4 клетки: опора, 3 блока панели, опора. Пролёт шириной 3 совпадает
-     * с проёмом ворот ({@code 9..11}) и с шириной трезубца вышки.
-     */
-    private static final int POST_STEP = 4;
+    /** Шаг опор периметра в локальных клетках — из {@link CampPerimeterLayout}. */
+    private static final int POST_STEP = CampPerimeterLayout.POST_STEP;
 
     /**
      * Требуемая свободная высота коридора в блоках.
@@ -1005,7 +1000,7 @@ public class CampGenerator {
 
     /** Клетка периметра, занятая опорой. */
     private static boolean isPostCell(int index) {
-        return index % POST_STEP == 0;
+        return CampPerimeterLayout.isPostCell(index);
     }
 
     /**
@@ -1015,8 +1010,7 @@ public class CampGenerator {
      * верхний столб, поэтому проволока яруса 2 сюда не ставится.
      */
     private static boolean isGatePostCell(int index, int side) {
-        int center = side / 2;
-        return index == center - 2 || index == center + 2;
+        return CampPerimeterLayout.isGatePostCell(index, side);
     }
 
     /**
@@ -1028,8 +1022,7 @@ public class CampGenerator {
      * в проём не входят.
      */
     private static boolean isGateSpan(int index, int side) {
-        int center = side / 2;
-        return index >= center - 1 && index <= center + 1;
+        return CampPerimeterLayout.isGateSpan(index, side);
     }
 
     /**
@@ -1047,8 +1040,7 @@ public class CampGenerator {
      * @return {@code true}, если клетку занимает вышка
      */
     private static boolean isWatchtowerCell(int lx, int lz, int side) {
-        int max = CampSitePlanner.WATCHTOWER_FOOTPRINT - 1;
-        return lx <= max && lz >= side - max;
+        return CampPerimeterLayout.isWatchtowerCell(lx, lz, side);
     }
 
     /**
