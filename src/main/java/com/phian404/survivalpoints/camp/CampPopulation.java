@@ -53,30 +53,27 @@ public final class CampPopulation {
         List<BlockPos> placed = new ArrayList<>();
 
         // 1. Лидер — обычный CIVILIAN, лидерство живёт только в CampRecord.
-        spawnResident(level, record, plan, new LocalCell(radius - 2, radius + 2),
+        spawnResident(level, record, plan, local(CampPopulationLayout.leaderCell(radius)),
                 SurvivorRole.CIVILIAN, SurvivorProfession.NONE, null, null, placed, true);
 
         // 2. Фермер — CIVILIAN с профессией FARMER и POI пашни (если есть).
         BlockPos farmPoi = findFarmPoi(record);
-        spawnResident(level, record, plan, new LocalCell(radius * 2 - 7, 10),
+        spawnResident(level, record, plan, local(CampPopulationLayout.farmerCell(radius)),
                 SurvivorRole.CIVILIAN, SurvivorProfession.FARMER, null, farmPoi, placed, false);
 
         // 3. Страж — GUARDIAN на свободном посту. Пост ищется до создания,
         //    чтобы не создавать стража без назначения.
         CampPost post = record.getFreePost();
         if (post != null) {
-            spawnResident(level, record, plan, new LocalCell(radius, radius * 2 - 1),
+            spawnResident(level, record, plan, local(CampPopulationLayout.guardCell(radius)),
                     SurvivorRole.GUARDIAN, SurvivorProfession.NONE, post, null, placed, false);
         }
 
         // 4. Обычные выжившие: 1–2, в зависимости от удачи.
         int survivors = 1 + level.getRandom().nextInt(2);
-        LocalCell[] survivorCells = {
-                new LocalCell(radius - 3, radius - 3),
-                new LocalCell(radius - 2, radius + 5)
-        };
+        CampPopulationLayout.Cell[] layoutCells = CampPopulationLayout.survivorCells(radius);
         for (int i = 0; i < survivors; i++) {
-            spawnResident(level, record, plan, survivorCells[i],
+            spawnResident(level, record, plan, local(layoutCells[i]),
                     SurvivorRole.CIVILIAN, SurvivorProfession.NONE, null, null, placed, false);
         }
 
@@ -197,5 +194,9 @@ public final class CampPopulation {
 
     /** Локальная клетка планировки. */
     private record LocalCell(int x, int z) {
+    }
+
+    private static LocalCell local(CampPopulationLayout.Cell cell) {
+        return new LocalCell(cell.x(), cell.z());
     }
 }
