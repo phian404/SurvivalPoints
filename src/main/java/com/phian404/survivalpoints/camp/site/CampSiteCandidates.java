@@ -1,6 +1,7 @@
 package com.phian404.survivalpoints.camp.site;
 
 import com.phian404.survivalpoints.camp.CampSitePlanner;
+import com.phian404.survivalpoints.camp.CampSiteSearch;
 import com.phian404.survivalpoints.camp.CampTuning;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
@@ -97,9 +98,9 @@ public final class CampSiteCandidates {
         return new BlockPos(center.getX(), y, center.getZ());
     }
 
-    /** Поверхностный биом — через общий метод планировщика. */
+    /** Поверхностный биом — через общий метод поиска площадки. */
     public static Holder<Biome> surfaceBiome(ServerLevel level, BlockPos pos) {
-        return CampSitePlanner.surfaceBiome(level, pos);
+        return CampSiteSearch.surfaceBiome(level, pos);
     }
 
     /** Проходит ли биом по разрешённому тегу. */
