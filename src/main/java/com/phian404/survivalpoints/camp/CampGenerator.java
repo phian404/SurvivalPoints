@@ -409,7 +409,33 @@ public class CampGenerator {
         int side = plan.getSide() - 1;
         int floorY = plan.getFloorY();
 
-        // === 1. Опоры периметра (два яруса) ===
+        // === 1. Опоры периметра и рама проёма ===
+        placePerimeterPosts(level, plan, side, floorY);
+
+        // === 2. Панели (ярусы 0 и 1) ===
+        fillWallPanels(level, plan, side, floorY);
+
+        // === 3. Проволока (ярус 2) ===
+        fillWallWire(level, plan, side, floorY);
+
+        // === 4. Створка ворот, перемычка и проволока над проёмом ===
+        placeGate(level, plan, side, floorY);
+    }
+
+    /**
+     * Шаг 1: опоры по сторонам, опоры проёма и глухие панели рамы.
+     *
+     * <p>Опоры идут первыми: {@code SectionBlock.canSurvive} требует соседа
+     * вдоль оси или несущий блок снизу, поэтому колонны должны стоять до панелей
+     * и проволоки — иначе они не найдут опоры и будут уничтожены.
+     *
+     * @param level  серверный уровень
+     * @param plan   план
+     * @param side   последняя локальная клетка стороны
+     * @param floorY ярус пола двора
+     */
+    private static void placePerimeterPosts(ServerLevel level, CampSitePlanner.Plan plan,
+                                            int side, int floorY) {
         // Шаг 4 клетки. Опоры стоят на y = 0 и y = 1: верхний ярус выносит
         // проволоку над пролётами, и она крепится к настоящей опоре, а не
         // висит в воздухе. Углы ставятся один раз — обход северной и южной
@@ -456,8 +482,18 @@ public class CampGenerator {
                         plan.worldAxis(Direction.Axis.X), y + x);
             }
         }
+    }
 
-        // === 2. Панели (ярусы 0 и 1) ===
+    /**
+     * Шаг 2: панели стен на двух нижних ярусах.
+     *
+     * @param level  серверный уровень
+     * @param plan   план
+     * @param side   последняя локальная клетка стороны
+     * @param floorY ярус пола двора
+     */
+    private static void fillWallPanels(ServerLevel level, CampSitePlanner.Plan plan,
+                                       int side, int floorY) {
         for (int y = 0; y < 2; y++) {
             int worldY = floorY + y;
             for (int i = 0; i <= side; i++) {
@@ -482,11 +518,22 @@ public class CampGenerator {
                 }
             }
         }
+    }
 
-        // === 3. Проволока (ярус 2) ===
-        // Клетки у ворот пропускаются: опоры 8 и 12 подняты до яруса 3, и
-        // проволока заменила бы их верхний блок, а над клетками 9..11 лежит
-        // проволока проёма на ярусе 3 — здесь она была бы внутри панелей.
+    /**
+     * Шаг 3: проволока поверх панелей.
+     *
+     * <p>Клетки у ворот пропускаются: опоры 8 и 12 подняты до яруса 3, и
+     * проволока заменила бы их верхний блок, а над клетками 9..11 лежит
+     * проволока проёма на ярусе 3 — здесь она была бы внутри панелей.
+     *
+     * @param level  серверный уровень
+     * @param plan   план
+     * @param side   последняя локальная клетка стороны
+     * @param floorY ярус пола двора
+     */
+    private static void fillWallWire(ServerLevel level, CampSitePlanner.Plan plan,
+                                     int side, int floorY) {
         int wireY = floorY + 2;
         Direction.Axis localX = Direction.Axis.X;
         Direction.Axis localZ = Direction.Axis.Z;
@@ -508,15 +555,25 @@ public class CampGenerator {
                         plan.worldAxis(localZ));
             }
         }
+    }
 
-        // === 4. Створка ворот ===
+    /**
+     * Шаг 4: створка ворот, перемычка над ней и проволока проёма.
+     *
+     * @param level  серверный уровень
+     * @param plan   план
+     * @param side   последняя локальная клетка стороны
+     * @param floorY ярус пола двора
+     */
+    private static void placeGate(ServerLevel level, CampSitePlanner.Plan plan,
+                                  int side, int floorY) {
         // Одна створка ровно в центре пролёта (клетка 10). Соседние клетки
         // 9 и 11 обшиты панелями до яруса 2, поэтому створка стоит в раме.
         placeGateLeaf(level, plan.getGatePos(), plan.getGateFacing(), DoorHingeSide.LEFT);
 
         // Перемычка над створкой — строго на ярусе 2.
         //
-        // <p>Створка {@code DoorBlock} занимает ДВА блока: нижнюю половину на
+        // Створка {@code DoorBlock} занимает ДВА блока: нижнюю половину на
         // {@code floorY} и верхнюю на {@code floorY + 1}. Поэтому {@code above()}
         // (один ярус вверх) попадает ровно в верхнюю половину двери и заменяет
         // её панелью — дверь остаётся без верха, ломается и рассыпается.
