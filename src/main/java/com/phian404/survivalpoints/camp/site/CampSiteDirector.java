@@ -3,6 +3,7 @@ package com.phian404.survivalpoints.camp.site;
 import com.phian404.survivalpoints.camp.CampManager;
 import com.phian404.survivalpoints.camp.CampRecord;
 import com.phian404.survivalpoints.camp.CampSitePlanner;
+import com.phian404.survivalpoints.camp.CampSiteSearch;
 import com.phian404.survivalpoints.camp.CampTuning;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceKey;
@@ -168,7 +169,7 @@ public final class CampSiteDirector {
     private static List<Long> candidateCellsForChunk(CampFrontierEvents.ChunkKey chunk) {
         int radius = CampTuning.CAMP_DEFAULT_RADIUS;
         int reach = radius + CampTuning.CAMP_CLEAR_MARGIN
-                + CampSitePlanner.SITE_SEARCH_RADIUS;
+                + CampSiteSearch.SITE_SEARCH_RADIUS;
         int half = CampTuning.SITE_CELL_SIZE / 2;
         int minX = chunk.cx() * 16 - reach;
         int maxX = chunk.cx() * 16 + 15 + reach;
@@ -298,7 +299,7 @@ public final class CampSiteDirector {
             int radius = CampTuning.CAMP_DEFAULT_RADIUS;
 
             // Гейт готовности ПЕРВЫЙ: до чтения высоты или биома.
-            if (!CampSitePlanner.isSearchAreaReady(level, centerXZ, radius)) {
+            if (!CampSiteSearch.isSearchAreaReady(level, centerXZ, radius)) {
                 continue; // временная недоступность — не отложенное задание
             }
 
