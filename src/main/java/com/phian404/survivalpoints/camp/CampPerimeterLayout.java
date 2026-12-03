@@ -61,4 +61,36 @@ public final class CampPerimeterLayout {
         int max = WATCHTOWER_FOOTPRINT - 1;
         return lx <= max && lz >= side - max;
     }
+
+    /**
+     * Клетка коридора подхода к воротам.
+     *
+     * <p>Коридор идёт от ворот наружу: клетки проецируются на направление
+     * ворот и на перпендикулярную ось, поэтому проверка не зависит от того,
+     * куда смотрят ворота — направление задаётся шагом
+     * {@code (faceStepX, faceStepZ)}, а боковая ось получается поворотом на
+     * 90°: {@code (-faceStepZ, faceStepX)}.
+     *
+     * <p>Сама клетка ворот в коридор не входит ({@code forward == 0}), иначе
+     * створка двери попала бы под срез головы подхода.
+     *
+     * @param gateX     координата ворот по X
+     * @param gateZ     координата ворот по Z
+     * @param faceStepX шаг направления ворот наружу по X (-1, 0 или 1)
+     * @param faceStepZ шаг направления ворот наружу по Z (-1, 0 или 1)
+     * @param halfWidth половина ширины коридора в клетках
+     * @param margin    глубина коридора в клетках
+     * @param x         проверяемая координата
+     * @param z         проверяемая координата
+     * @return {@code true}, если клетка входит в коридор
+     */
+    public static boolean isGateAccessCell(int gateX, int gateZ, int faceStepX, int faceStepZ,
+                                           int halfWidth, int margin, int x, int z) {
+        int forward = (x - gateX) * faceStepX + (z - gateZ) * faceStepZ;
+        if (forward < 1 || forward > margin) {
+            return false;
+        }
+        int sideways = Math.abs((x - gateX) * -faceStepZ + (z - gateZ) * faceStepX);
+        return sideways <= halfWidth;
+    }
 }
