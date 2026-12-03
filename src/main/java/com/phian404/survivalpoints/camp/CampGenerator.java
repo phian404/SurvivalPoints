@@ -851,7 +851,7 @@ public class CampGenerator {
         //
         // Опоры внутри квадрата вышки пропускаются: там стоят её собственные
         // угловые столбы, и вторая колонна в той же клетке заменила бы их.
-        for (int i = 0; i <= side; i += POST_STEP) {
+        for (int i : CampPerimeterLayout.outerPostIndices(side)) {
             if (!isWatchtowerCell(i, 0, side)) {
                 placePostColumn(level, plan, i, 0, floorY, 2);
             }
@@ -859,7 +859,7 @@ public class CampGenerator {
                 placePostColumn(level, plan, i, side, floorY, 2);
             }
         }
-        for (int i = POST_STEP; i < side; i += POST_STEP) {
+        for (int i : CampPerimeterLayout.innerPostIndices(side)) {
             if (!isWatchtowerCell(0, i, side)) {
                 placePostColumn(level, plan, 0, i, floorY, 2);
             }
@@ -872,9 +872,7 @@ public class CampGenerator {
         // они выше стены на блок (y = 0, 1, 2, 3) и несут проволоку, идущую
         // над воротами поверх панелей. Нижние два яруса уже поставлены общим
         // циклом опор.
-        int gateLeft = side / 2 - 2;
-        int gateRight = side / 2 + 2;
-        for (int x = gateLeft; x <= gateRight; x += POST_STEP) {
+        for (int x : CampPerimeterLayout.gatePostIndices(side)) {
             if (!isWatchtowerCell(x, side, side)) {
                 placePost(level, plan.localToWorld(x, side, floorY + 2));
                 placePost(level, plan.localToWorld(x, side, floorY + 3));
@@ -886,13 +884,11 @@ public class CampGenerator {
         // сторон, иначе проём между опорами 8 и 12 читается как дыра, а не
         // как ворота. Ставятся здесь, а не в общем цикле панелей, потому что
         // проём целиком исключён из него (см. isGateSpan).
-        int blindLeft = side / 2 - 1;
-        int blindRight = side / 2 + 1;
         for (int y = 0; y <= 2; y++) {
-            placeSheet(level, plan.localToWorld(blindLeft, side, floorY + y),
-                    plan.worldAxis(Direction.Axis.X), y + blindLeft);
-            placeSheet(level, plan.localToWorld(blindRight, side, floorY + y),
-                    plan.worldAxis(Direction.Axis.X), y + blindRight);
+            for (int x : CampPerimeterLayout.gateBlindIndices(side)) {
+                placeSheet(level, plan.localToWorld(x, side, floorY + y),
+                        plan.worldAxis(Direction.Axis.X), y + x);
+            }
         }
 
         // === 2. Панели (ярусы 0 и 1) ===
@@ -965,7 +961,7 @@ public class CampGenerator {
         // панелями и замыкается на опоры проёма, поднятые до яруса 3 — их
         // верхние блоки стоят на том же ярусе, поэтому линия замкнута.
         // Сами клетки опор (8 и 12) проволокой не закрываются.
-        for (int x = blindLeft; x <= blindRight; x++) {
+        for (int x : CampPerimeterLayout.gateSpanIndices(side)) {
             placeWire(level, plan.localToWorld(x, side, floorY + 3),
                     plan.worldAxis(Direction.Axis.X));
         }
