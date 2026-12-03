@@ -1,10 +1,10 @@
 package com.phian404.survivalpoints.entity.ai;
 
-import com.phian404.survivalpoints.camp.CampTuning;
-import com.phian404.survivalpoints.camp.CampFarmManager;
 import com.phian404.survivalpoints.camp.CampManager;
-import com.phian404.survivalpoints.camp.CampModuleSlot;
-import com.phian404.survivalpoints.camp.CampRecord;
+import com.phian404.survivalpoints.camp.CampTuning;
+import com.phian404.survivalpoints.camp.farm.CampFarmManager;
+import com.phian404.survivalpoints.camp.model.CampModuleSlot;
+import com.phian404.survivalpoints.camp.model.CampRecord;
 import com.phian404.survivalpoints.entity.BaseSurvivorEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;

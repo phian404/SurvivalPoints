@@ -1,10 +1,8 @@
 package com.phian404.survivalpoints.camp.site;
 
 import com.phian404.survivalpoints.camp.CampManager;
-import com.phian404.survivalpoints.camp.CampRecord;
-import com.phian404.survivalpoints.camp.CampSitePlanner;
-import com.phian404.survivalpoints.camp.CampSiteSearch;
 import com.phian404.survivalpoints.camp.CampTuning;
+import com.phian404.survivalpoints.camp.model.CampRecord;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;

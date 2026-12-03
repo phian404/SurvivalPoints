@@ -1,9 +1,9 @@
 package com.phian404.survivalpoints.entity.ai;
 
 import com.phian404.survivalpoints.camp.CampManager;
-import com.phian404.survivalpoints.camp.CampPost;
-import com.phian404.survivalpoints.camp.CampRecord;
-import com.phian404.survivalpoints.camp.CampSchedule;
+import com.phian404.survivalpoints.camp.model.CampPost;
+import com.phian404.survivalpoints.camp.model.CampRecord;
+import com.phian404.survivalpoints.camp.model.CampSchedule;
 import com.phian404.survivalpoints.entity.BaseGuardianEntity;
 import com.phian404.survivalpoints.config.GuardianFeatureFlags;
 import com.phian404.survivalpoints.config.GuardianTuning;

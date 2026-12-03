@@ -9,6 +9,9 @@ import net.minecraftforge.event.level.BlockEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import com.phian404.survivalpoints.SurvivalPointsMod;
+import com.phian404.survivalpoints.camp.gen.CampGenerator;
+import com.phian404.survivalpoints.camp.model.CampModuleSlot;
+import com.phian404.survivalpoints.camp.model.CampRecord;
 import com.phian404.survivalpoints.entity.BaseSurvivorEntity;
 import com.phian404.survivalpoints.entity.role.SurvivorProfession;
 

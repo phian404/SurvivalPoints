@@ -2,8 +2,8 @@ package com.phian404.survivalpoints.camp.block;
 
 import net.minecraft.world.level.block.state.properties.BooleanProperty;
 import com.phian404.survivalpoints.camp.CampManager;
-import com.phian404.survivalpoints.camp.CampRecord;
 import com.phian404.survivalpoints.camp.CampTuning;
+import com.phian404.survivalpoints.camp.model.CampRecord;
 import com.phian404.survivalpoints.camp.blockentity.CampRadioBlockEntity;
 import com.phian404.survivalpoints.init.ModBlockEntities;
 import net.minecraft.core.BlockPos;

@@ -1,7 +1,5 @@
 package com.phian404.survivalpoints.camp.site;
 
-import com.phian404.survivalpoints.camp.CampSitePlanner;
-import com.phian404.survivalpoints.camp.CampSiteSearch;
 import com.phian404.survivalpoints.camp.CampTuning;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;

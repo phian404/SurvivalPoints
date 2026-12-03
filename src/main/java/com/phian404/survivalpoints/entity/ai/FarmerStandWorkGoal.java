@@ -1,10 +1,10 @@
 package com.phian404.survivalpoints.entity.ai;
 
-import com.phian404.survivalpoints.camp.CampFarmManager;
 import com.phian404.survivalpoints.camp.CampManager;
-import com.phian404.survivalpoints.camp.CampRecord;
-import com.phian404.survivalpoints.camp.CampSchedule;
-import com.phian404.survivalpoints.camp.FarmWorkStation;
+import com.phian404.survivalpoints.camp.farm.CampFarmManager;
+import com.phian404.survivalpoints.camp.farm.FarmWorkStation;
+import com.phian404.survivalpoints.camp.model.CampRecord;
+import com.phian404.survivalpoints.camp.model.CampSchedule;
 import com.phian404.survivalpoints.entity.BaseSurvivorEntity;
 import com.phian404.survivalpoints.entity.ai.crop.CropAdapter;
 import com.phian404.survivalpoints.entity.ai.task.NpcTask;

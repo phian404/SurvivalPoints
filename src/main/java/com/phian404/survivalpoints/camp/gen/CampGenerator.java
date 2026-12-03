@@ -1,0 +1,898 @@
+package com.phian404.survivalpoints.camp.gen;
+
+import com.phian404.survivalpoints.camp.CampManager;
+import com.phian404.survivalpoints.camp.CampTuning;
+import com.phian404.survivalpoints.camp.block.fence.SectionBlock;
+import com.phian404.survivalpoints.camp.blockentity.CampRadioBlockEntity;
+import com.phian404.survivalpoints.camp.farm.FarmUpgradeRules;
+import com.phian404.survivalpoints.camp.layout.CampModuleFootprint;
+import com.phian404.survivalpoints.camp.layout.CampPathLayout;
+import com.phian404.survivalpoints.camp.layout.CampPerimeterLayout;
+import com.phian404.survivalpoints.camp.model.CampModuleSlot;
+import com.phian404.survivalpoints.camp.model.CampPoi;
+import com.phian404.survivalpoints.camp.model.CampPost;
+import com.phian404.survivalpoints.camp.model.CampRecord;
+import com.phian404.survivalpoints.camp.model.CampSavedData;
+import com.phian404.survivalpoints.camp.site.CampSitePlanner;
+import com.phian404.survivalpoints.camp.terrain.CampTerrainEditor;
+import com.phian404.survivalpoints.camp.terrain.CampTrees;
+import com.phian404.survivalpoints.entity.BaseGuardianEntity;
+import com.phian404.survivalpoints.init.ModBlocks;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.Rotation;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlaceSettings;
+import net.minecraft.world.level.block.state.properties.DoorHingeSide;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
+
+import java.util.Set;
+
+import javax.annotation.Nullable;
+
+import static com.phian404.survivalpoints.camp.CampTuning.EDGE_PROBE_STEPS;
+import static com.phian404.survivalpoints.camp.CampTuning.FARM_MODULE_LVL1;
+import static com.phian404.survivalpoints.camp.CampTuning.FARM_MODULE_LVL2;
+import static com.phian404.survivalpoints.camp.CampTuning.FARM_SLOT;
+import static com.phian404.survivalpoints.camp.CampTuning.WATCHTOWER_MODULE;
+import static com.phian404.survivalpoints.camp.CampTuning.WATCHTOWER_SLOT;
+
+/**
+ * Генерация материального лагеря по плану {@link CampSitePlanner}.
+ *
+ * <p>Состав лагеря:
+ * <ol>
+ *     <li>радио-вышка-якорь в центре;</li>
+ *     <li>периметр из опор и секций по спеке v1.1.7-final, с воротами на юге;</li>
+ *     <li>слот вышки ({@code watchtower}) в северо-западном углу;</li>
+ *     <li>слот фермы ({@code farm}) на востоке двора, с резервом под {@code farm_lvl2}.</li>
+ * </ol>
+ *
+ * <p>Вызывается строго после успешной проверки участка
+ * ({@link CampSitePlanner#plan}): здесь уже нет причин отказа — только застройка.
+ */
+public class CampGenerator {
+
+    /**
+     * Смещение конца дорожки от центра фермы (в локальных клетках).
+     *
+     * <p>Габарит фермы 9×9: от центра до стены — 4 клетки, плюс одна клетка
+     * снаружи. Дорожка должна упереться в землю перед входом, а не в пол
+     * постройки.
+     */
+    /** Сдвиг входа фермы от центра габарита — из {@link CampPathLayout}. */
+    private static final int FARM_ENTRANCE_OFFSET = CampPathLayout.FARM_ENTRANCE_OFFSET;
+
+    /** Шаг опор периметра в локальных клетках — из {@link CampPerimeterLayout}. */
+    private static final int POST_STEP = CampPerimeterLayout.POST_STEP;
+
+    /**
+     * Высота периметра в блоках над полом двора.
+     *
+     * <p>4 = два яруса панелей (0, 1), ярус проволоки (2) и проволока над
+     * воротами (3). Значение нужно только для области пересчёта форм: он
+     * должен покрыть самый верхний блок застройки.
+     */
+    private static final int PERIMETER_HEIGHT = 4;
+
+    /** Вышка 5×8×5 — модуль в углу периметра. */
+    private static final ResourceLocation WATCHTOWER_ID = ResourceLocation.parse(WATCHTOWER_MODULE);
+
+    /** Ферма lvl1: 9×5×9. */
+    private static final ResourceLocation FARM_LVL1_ID = ResourceLocation.parse(FARM_MODULE_LVL1);
+
+    /** Ферма lvl2: 9×5×9 — тот же габарит, резерв под неё совпадает с lvl1. */
+    private static final ResourceLocation FARM_LVL2_ID = ResourceLocation.parse(FARM_MODULE_LVL2);
+
+    private CampGenerator() {
+    }
+
+    /**
+     * Подготовить площадку под застройку: выровнять рельеф о плану.
+     *
+     * <p>Вызывается ровно один раз — из {@code CampManager.createCamp} до
+     * записи лагеря. Здесь уже нет причин отказа: план рассчитан, зона
+     * подготовки проверена на {@code BlockEntity}.
+     *
+     * <p>Порядок: удаление деревьев → по клеткам расчистка → подсыпка →
+     * поверхность → срез.
+     *
+     * <p>Деревья удаляются до выравнивания, иначе крона осталась бы висеть
+     * после среза холма, а ствол оказался бы внутри подсыпаемого столбца и
+     * торчал из нового пола. Признак «дерево в зоне» — ствол, а не листва:
+     * крона соседнего дерева может накрыть площадку, не касаясь её стволом,
+     * и такое дерево остаётся.
+     *
+     * <p>Все клетки двора выравниваются одинаково. Радио-якорь игрока стоит в
+     * {@code requestPos} и всё равно переносится в {@link #radioPos} при
+     * генерации ({@link #placeRadio}), поэтому на время выравнивания он
+     * снимается: запись лагеря создаётся позже и удаление блока ничего не
+     * распускает. Колонка нового якоря тоже пуста — блок там ещё не стоит.
+     *
+     * @param level серверный уровень
+     * @param plan  план застройки
+     */
+    public static void prepareTerrain(ServerLevel level, CampSitePlanner.Plan plan) {
+        int floorY = plan.getFloorY();
+        int side = plan.getSide();
+        int clearTop = floorY + CampTuning.CAMP_CLEAR_HEADROOM;
+
+        // Исходный якорь снимается здесь, а не в placeRadio: иначе на новом
+        // ярусе он оказался бы внутри подсыпки или попал под срез. Снимается
+        // только настоящий camp_radio — прочие блоки в requestPos не трогаются.
+        BlockPos requestPos = plan.getRequestPos();
+        if (level.getBlockState(requestPos).is(ModBlocks.CAMP_RADIO.get())) {
+            level.setBlock(requestPos, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+        }
+
+        // Деревья — до любого выравнивания: см. javadoc метода. Решение
+        // используется всей остальной подготовкой: снесённые блоки уже
+        // удалены, а сохранённые деревья нельзя задевать очисткой.
+        CampTrees.TreeDecision trees = CampTrees.removeObstructingTrees(level, plan);
+
+        for (int lx = 0; lx < side; lx++) {
+            for (int lz = 0; lz < side; lz++) {
+                BlockPos column = plan.localToWorld(lx, lz, floorY);
+                int surfaceY = plan.cellSurfaceY(lx, lz);
+                int groundY = surfaceY - 1;
+
+                // 1. Расчистка: цветы и прочая мягкая растительность.
+                //    Цветы в 1.20.1 возвращают canBeReplaced() == false, поэтому
+                //    без проверки blocksMotion() они пережили бы выравнивание.
+                //    Брёвна и листва здесь не трогаются: судьбу деревьев решает
+                //    removeObstructingTrees, и сохранённое дерево не должно
+                //    терять часть кроны от границы двора.
+                for (int y = groundY + 1; y <= clearTop; y++) {
+                    BlockPos pos = new BlockPos(column.getX(), y, column.getZ());
+                    BlockState state = level.getBlockState(pos);
+                    if (state.isAir()) {
+                        continue;
+                    }
+                    if (state.is(BlockTags.LOGS) || state.is(BlockTags.LEAVES)) {
+                        continue;
+                    }
+                    if (!state.getFluidState().isEmpty()
+                            || state.canBeReplaced() || !state.blocksMotion()) {
+                        level.setBlock(pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+                    }
+                }
+
+                // 2. Подсыпка: низкие клетки поднимаются до уровня двора.
+                for (int y = groundY + 1; y <= floorY - 2; y++) {
+                    level.setBlock(new BlockPos(column.getX(), y, column.getZ()),
+                            Blocks.DIRT.defaultBlockState(), Block.UPDATE_CLIENTS);
+                }
+
+                // 3. Срез: возвышенности снимаются до уровня двора.
+                for (int y = floorY; y <= groundY; y++) {
+                    level.setBlock(new BlockPos(column.getX(), y, column.getZ()),
+                            Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+                }
+
+                // 4. Поверхность: возвращаем исходный блок (трава, песок) на
+                //    floorY - 1, чтобы двор не выглядел голой насыпью.
+                BlockState surface = plan.cellSurfaceState(lx, lz);
+                if (surface != null && !surface.isAir()) {
+                    level.setBlock(new BlockPos(column.getX(), floorY - 1, column.getZ()),
+                            surface, Block.UPDATE_CLIENTS);
+                }
+            }
+        }
+
+        CampTerrainEditor.prepareEdges(level, plan, trees);
+    }
+
+    /**
+     * Построить материальную часть лагеря по плану.
+     *
+     * <p>Порядок: пол двора (дорожки и подсыпка), периметр, модули, якорь.
+     * Модули ставятся последними: у вышки собственный пол на {@code y=0}, и
+     * подсыпка двора не должна лечь поверх него.
+     *
+     * <p>Выравнивание рельефа здесь не выполняется: площадка уже подготовлена
+     * в {@link #prepareTerrain} до записи лагеря.
+     *
+     * @param level  серверный уровень
+     * @param plan   план застройки (проверка участка уже прошла)
+     * @param record лагерь, уже добавленный в {@link CampSavedData}
+     */
+    public static void generate(ServerLevel level, CampSitePlanner.Plan plan, CampRecord record) {
+        record.setAnchor(plan.getRadioPos());
+        record.setCenter(plan.getCenter());
+        record.setGatePos(plan.getGatePos());
+
+        generatePerimeter(level, plan);
+        placeDefaultModules(level, plan, record);
+
+        // Пересчёт форм по всей площадке — после того, как стоят и периметр,
+        // и модули. Секции держат языки и вертикальное сшивание в состоянии,
+        // и без этого прохода стены выглядят разомкнутыми: панели не
+        // примыкают к опорам, на торцах остаются рейки. Порядок важен —
+        // панели лагеря должны увидеть стены вышки, с которыми соприкасаются
+        // в углу площадки, поэтому проход идёт после размещения модулей.
+        refreshAllShapes(level, plan);
+
+        generatePaths(level, plan, record);
+
+        placeRadio(level, plan, record);
+    }
+
+    /**
+     * Пересчитать формы всех блоков лагеря.
+     *
+     * <p>Область берётся с запасом в один блок по горизонтали и на всю высоту
+     * застройки: {@code updateShape} секции смотрит на соседей вдоль своей оси,
+     * а значит панель на краю должна увидеть опору, стоящую внутри площадки.
+     * Запас снизу не нужен — под полом двора лежит грунт, но верхний блок
+     * грунта тоже участвует в пересчёте, поэтому {@code minY} на блок ниже пола.
+     *
+     * @param level серверный уровень
+     * @param plan  план
+     */
+    private static void refreshAllShapes(ServerLevel level, CampSitePlanner.Plan plan) {
+        // Локальные углы после поворота планировки больше не совпадают с
+        // мировыми минимумом и максимумом: при развороте на 90° «северо-запад»
+        // уходит на другой конец света. Поэтому область собирается по всем
+        // четырём углам — так она остаётся корректной при любом повороте.
+        int last = plan.getSide() - 1;
+        int minX = Integer.MAX_VALUE;
+        int maxX = Integer.MIN_VALUE;
+        int minZ = Integer.MAX_VALUE;
+        int maxZ = Integer.MIN_VALUE;
+        for (int corner = 0; corner < 4; corner++) {
+            int localX = (corner & 1) == 0 ? 0 : last;
+            int localZ = (corner & 2) == 0 ? 0 : last;
+            BlockPos world = plan.localToWorld(localX, localZ, plan.getFloorY());
+            minX = Math.min(minX, world.getX());
+            maxX = Math.max(maxX, world.getX());
+            minZ = Math.min(minZ, world.getZ());
+            maxZ = Math.max(maxZ, world.getZ());
+        }
+
+        CampStructurePlacer.refreshShapes(level,
+                minX - 1, plan.getFloorY() - 1, minZ - 1,
+                maxX + 1, plan.getFloorY() + PERIMETER_HEIGHT, maxZ + 1);
+    }
+
+    /**
+     * Радио-якорь лагеря.
+     *
+     * <p>Ставится после периметра и модулей: генератор вертикали вышки идёт
+     * вплотную к дорожке, и якорь не должен оказаться внутри постройки.
+     *
+     * @param level  серверный уровень
+     * @param plan   план
+     * @param record лагерь
+     */
+    private static void placeRadio(ServerLevel level, CampSitePlanner.Plan plan, CampRecord record) {
+        BlockPos radio = plan.getRadioPos();
+        level.setBlock(radio, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+        level.setBlock(radio, ModBlocks.CAMP_RADIO.get().defaultBlockState(), Block.UPDATE_ALL);
+        if (level.getBlockEntity(radio) instanceof CampRadioBlockEntity radioBe) {
+            radioBe.setCampId(record.getId());
+        }
+        // Исходный якорь уже снят в prepareTerrain: там он мешал выравниванию
+        // двора и мог оказаться внутри подсыпки. Запись лагеря создаётся
+        // позже, поэтому удаление блока лагерь не распускает.
+    }
+
+    /**
+     * Дорожки двора: от ворот к центру и от центра к входу фермы.
+     *
+     * <p>Ширина 2 блока — как у тропинок в шаблонах модулей. Дорожка ведёт от
+     * ворот до радио и дальше на восток к северному входу фермы, чтобы маршрут
+     * «ворота → ферма» читался по земле, а не угадывался.
+     *
+     * @param level  серверный уровень
+     * @param plan   план
+     * @param record лагерь (габариты слотов защищаются от дорожек)
+     */
+    private static void generatePaths(ServerLevel level, CampSitePlanner.Plan plan,
+                                      CampRecord record) {
+        int floorY = plan.getFloorY();
+        int side = plan.getRadius() * 2;
+        int gateLocalX = plan.getGateLocalX();
+        int radioLocalX = plan.getRadioLocalX();
+        int radioLocalZ = plan.getRadioLocalZ();
+        int farmLocalX = plan.getFarmLocalX();
+        int farmLocalZ = plan.getFarmLocalZ();
+
+        // Дорожки описаны в локальной сетке и переносятся в мир тем же
+        // поворотом, что и вся геометрия. Поэтому рисунок двора при любой
+        // ориентации остаётся тем же относительно ворот.
+
+        // 1. От ворот внутрь двора. Ширина 2 блока — как у тропинок в
+        //    шаблонах модулей: колонка створки и клетка рядом с ней.
+        for (CampPathLayout.Cell cell : CampPathLayout.gateToRadio(gateLocalX, side, radioLocalZ)) {
+            setPath(level, record, plan, cell.x(), cell.z(), floorY);
+        }
+
+        // 2. Поворот к оси фермы: две строки на уровне радио.
+        for (CampPathLayout.Cell cell : CampPathLayout.radioToFarm(radioLocalX, farmLocalX,
+                radioLocalZ)) {
+            setPath(level, record, plan, cell.x(), cell.z(), floorY);
+        }
+
+        // 3. Поворот к входу фермы. Габарит 9×9 с центром в
+        //    {@code farm}: вход после разворота на 180° смотрит наружу от
+        //    постройки, поэтому дорожка заканчивается на пять клеток дальше
+        //    центра. Строки радио уже проложены шагом 2, здесь идёт только
+        //    оставшийся отрезок.
+        for (CampPathLayout.Cell cell : CampPathLayout.radioToFarmEntrance(farmLocalX,
+                radioLocalZ, farmLocalZ)) {
+            setPath(level, record, plan, cell.x(), cell.z(), floorY);
+        }
+    }
+
+    /**
+     * Заменить грунт тропинкой, не сломав уже стоящее строение.
+     *
+     * <p>{@code floorY} — первый воздушный ярус: игрок стоит ногами на нём,
+     * а твёрдый грунт лежит на {@code floorY - 1}. Тропинка меняет именно
+     * грунт, поэтому {@code dirt_path} ставится на {@code floorY - 1}:
+     * блок на {@code floorY} поднял бы пол двора ступенькой в один блок.
+     *
+     * <p>Клетка пропускается, если над грунтом уже что-то стоит (стена,
+     * модуль, дорожка другого шага): тропинки не должны проходить сквозь
+     * постройки.
+     *
+     * <p>Клетки внутри габаритов слотов модулей пропускаются целиком: габарит
+     * слота шире фактического модуля на запас, и дорожка не должна проходить
+     * по территории постройки даже по её краю.
+     *
+     * <p>Отдельно запрещена замена {@code farmland}. У фермы нижний слой —
+     * пашня с посевами: {@code wheat} стоит на {@code floorY} и блокирует
+     * дорожку, но это защита «по факту культуры». Если культура в клетке
+     * отсутствует (снята игроком, сломана пересчётом форм), проверка
+     * {@code isAir} пропускает дорожку, и {@code dirt_path} встаёт вместо
+     * пашни. Пашня под посевом — единственная опора культуры, поэтому такая
+     * замена и давала выпадающие семена. Проверка по блоку грунта закрывает
+     * это независимо от того, что стоит сверху.
+     *
+     * @param level  серверный уровень
+     * @param record лагерь (для габаритов уже стоящих слотов)
+     * @param plan   план (для перевода локальной клетки в мир)
+     * @param localX локальная клетка по X
+     * @param localZ локальная клетка по Z
+     * @param floorY ярус пола двора (первый воздушный)
+     */
+    private static void setPath(ServerLevel level, CampRecord record, CampSitePlanner.Plan plan,
+                                int localX, int localZ, int floorY) {
+        BlockPos above = plan.localToWorld(localX, localZ, floorY);
+        if (!level.getBlockState(above).isAir()) {
+            return;
+        }
+        if (insideModuleSlot(record, above)) {
+            return;
+        }
+        BlockPos ground = above.below();
+        BlockState groundState = level.getBlockState(ground);
+        if (groundState.is(Blocks.FARMLAND)) {
+            return;
+        }
+        level.setBlock(ground, Blocks.DIRT_PATH.defaultBlockState(), Block.UPDATE_CLIENTS);
+    }
+
+    /**
+     * Точка внутри габарита уже поставленного слота модуля.
+     *
+     * @param record лагерь
+     * @param pos    точка в мире
+     * @return {@code true}, если точка в чьём-то слоте
+     */
+    private static boolean insideModuleSlot(CampRecord record, BlockPos pos) {
+        for (CampModuleSlot slot : record.getModuleSlots().values()) {
+            if (slot.getBounds().contains(pos)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Периметр компактного аванпоста 21×21.
+     *
+     * <p>Геометрия описана в локальных клетках {@code 0..side}, где
+     * {@code side == 2*radius}:
+     * <ul>
+     *     <li>опоры периметра через каждые 4 клетки: {@code 0, 4, 8, 12, 16, 20};</li>
+     *     <li>пролёт между опорами — 3 блока панели на ярусах 0 и 1;</li>
+     *     <li>юго-западный угол {@code 0..4 × 16..20} занимает вышка — периметр
+     *     там пропускается, стены вышки продолжают стены лагеря;</li>
+     *     <li>южный центр {@code 9..11} — ворота: опоры {@code 8} и {@code 12}
+     *     высотой 4 (на блок выше стены), клетки {@code 9} и {@code 11} —
+     *     сплошные панели, клетка {@code 10} — единственная створка двери;</li>
+     *     <li>ярус 2 — проволока по всему периметру, включая клетки над опорами.</li>
+     * </ul>
+     *
+     * <p>Порядок обхода: сначала опоры, потом панели, потом проволока.
+     * {@code SectionBlock.canSurvive} требует соседа вдоль оси или несущий блок
+     * снизу, поэтому колонны опор должны стоять первыми — иначе панели и
+     * проволока не найдут опоры и будут уничтожены.
+     *
+     * @param level серверный уровень
+     * @param plan  план
+     */
+    private static void generatePerimeter(ServerLevel level, CampSitePlanner.Plan plan) {
+        int side = plan.getSide() - 1;
+        int floorY = plan.getFloorY();
+
+        // === 1. Опоры периметра и рама проёма ===
+        placePerimeterPosts(level, plan, side, floorY);
+
+        // === 2. Панели (ярусы 0 и 1) ===
+        fillWallPanels(level, plan, side, floorY);
+
+        // === 3. Проволока (ярус 2) ===
+        fillWallWire(level, plan, side, floorY);
+
+        // === 4. Створка ворот, перемычка и проволока над проёмом ===
+        placeGate(level, plan, side, floorY);
+    }
+
+    /**
+     * Шаг 1: опоры по сторонам, опоры проёма и глухие панели рамы.
+     *
+     * <p>Опоры идут первыми: {@code SectionBlock.canSurvive} требует соседа
+     * вдоль оси или несущий блок снизу, поэтому колонны должны стоять до панелей
+     * и проволоки — иначе они не найдут опоры и будут уничтожены.
+     *
+     * @param level  серверный уровень
+     * @param plan   план
+     * @param side   последняя локальная клетка стороны
+     * @param floorY ярус пола двора
+     */
+    private static void placePerimeterPosts(ServerLevel level, CampSitePlanner.Plan plan,
+                                            int side, int floorY) {
+        // Шаг 4 клетки. Опоры стоят на y = 0 и y = 1: верхний ярус выносит
+        // проволоку над пролётами, и она крепится к настоящей опоре, а не
+        // висит в воздухе. Углы ставятся один раз — обход северной и южной
+        // сторон идёт целиком, западной и восточной — только внутренние клетки.
+        //
+        // Опоры внутри квадрата вышки пропускаются: там стоят её собственные
+        // угловые столбы, и вторая колонна в той же клетке заменила бы их.
+        for (int i : CampPerimeterLayout.outerPostIndices(side)) {
+            if (!CampPerimeterLayout.isWatchtowerCell(i, 0, side)) {
+                placePostColumn(level, plan, i, 0, floorY, 2);
+            }
+            if (!CampPerimeterLayout.isWatchtowerCell(i, side, side)) {
+                placePostColumn(level, plan, i, side, floorY, 2);
+            }
+        }
+        for (int i : CampPerimeterLayout.innerPostIndices(side)) {
+            if (!CampPerimeterLayout.isWatchtowerCell(0, i, side)) {
+                placePostColumn(level, plan, 0, i, floorY, 2);
+            }
+            if (!CampPerimeterLayout.isWatchtowerCell(side, i, side)) {
+                placePostColumn(level, plan, side, i, floorY, 2);
+            }
+        }
+
+        // Опоры по краям проёма (клетки 8 и 12) поднимаются на четвёртый ярус:
+        // они выше стены на блок (y = 0, 1, 2, 3) и несут проволоку, идущую
+        // над воротами поверх панелей. Нижние два яруса уже поставлены общим
+        // циклом опор.
+        for (int x : CampPerimeterLayout.gatePostIndices(side)) {
+            if (!CampPerimeterLayout.isWatchtowerCell(x, side, side)) {
+                placePost(level, plan.localToWorld(x, side, floorY + 2));
+                placePost(level, plan.localToWorld(x, side, floorY + 3));
+            }
+        }
+
+        // Клетки 9 и 11 проёма — глухие панели на ярусах 0..2. Это рама
+        // единственной створки в клетке 10: она должна быть обшита с обеих
+        // сторон, иначе проём между опорами 8 и 12 читается как дыра, а не
+        // как ворота. Ставятся здесь, а не в общем цикле панелей, потому что
+        // проём целиком исключён из него (см. isGateSpan).
+        for (int y = 0; y <= 2; y++) {
+            for (int x : CampPerimeterLayout.gateBlindIndices(side)) {
+                placeSheet(level, plan.localToWorld(x, side, floorY + y),
+                        plan.worldAxis(Direction.Axis.X), y + x);
+            }
+        }
+    }
+
+    /**
+     * Шаг 2: панели стен на двух нижних ярусах.
+     *
+     * @param level  серверный уровень
+     * @param plan   план
+     * @param side   последняя локальная клетка стороны
+     * @param floorY ярус пола двора
+     */
+    private static void fillWallPanels(ServerLevel level, CampSitePlanner.Plan plan,
+                                       int side, int floorY) {
+        for (int y = 0; y < 2; y++) {
+            int worldY = floorY + y;
+            for (int i = 0; i <= side; i++) {
+                // Северная стена — целиком.
+                if (CampPerimeterLayout.isWallPanelCell(i, side,
+                        CampPerimeterLayout.Wall.NORTH)) {
+                    fillSpan(level, plan, i, 0, worldY, Direction.Axis.X, y);
+                }
+                // Южная стена — с проёмом ворот и вышкой в углу.
+                if (CampPerimeterLayout.isWallPanelCell(i, side,
+                        CampPerimeterLayout.Wall.SOUTH)) {
+                    fillSpan(level, plan, i, side, worldY, Direction.Axis.X, y);
+                }
+                // Западная и восточная стены.
+                if (CampPerimeterLayout.isWallPanelCell(i, side,
+                        CampPerimeterLayout.Wall.WEST)) {
+                    fillSpan(level, plan, 0, i, worldY, Direction.Axis.Z, y);
+                }
+                if (CampPerimeterLayout.isWallPanelCell(i, side,
+                        CampPerimeterLayout.Wall.EAST)) {
+                    fillSpan(level, plan, side, i, worldY, Direction.Axis.Z, y);
+                }
+            }
+        }
+    }
+
+    /**
+     * Шаг 3: проволока поверх панелей.
+     *
+     * <p>Клетки у ворот пропускаются: опоры 8 и 12 подняты до яруса 3, и
+     * проволока заменила бы их верхний блок, а над клетками 9..11 лежит
+     * проволока проёма на ярусе 3 — здесь она была бы внутри панелей.
+     *
+     * @param level  серверный уровень
+     * @param plan   план
+     * @param side   последняя локальная клетка стороны
+     * @param floorY ярус пола двора
+     */
+    private static void fillWallWire(ServerLevel level, CampSitePlanner.Plan plan,
+                                     int side, int floorY) {
+        int wireY = floorY + 2;
+        Direction.Axis localX = Direction.Axis.X;
+        Direction.Axis localZ = Direction.Axis.Z;
+        for (int i = 0; i <= side; i++) {
+            if (CampPerimeterLayout.isWallWireCell(i, side, CampPerimeterLayout.Wall.NORTH)) {
+                placeWire(level, plan.localToWorld(i, 0, wireY),
+                        plan.worldAxis(localX));
+            }
+            if (CampPerimeterLayout.isWallWireCell(i, side, CampPerimeterLayout.Wall.SOUTH)) {
+                placeWire(level, plan.localToWorld(i, side, wireY),
+                        plan.worldAxis(localX));
+            }
+            if (CampPerimeterLayout.isWallWireCell(i, side, CampPerimeterLayout.Wall.WEST)) {
+                placeWire(level, plan.localToWorld(0, i, wireY),
+                        plan.worldAxis(localZ));
+            }
+            if (CampPerimeterLayout.isWallWireCell(i, side, CampPerimeterLayout.Wall.EAST)) {
+                placeWire(level, plan.localToWorld(side, i, wireY),
+                        plan.worldAxis(localZ));
+            }
+        }
+    }
+
+    /**
+     * Шаг 4: створка ворот, перемычка над ней и проволока проёма.
+     *
+     * @param level  серверный уровень
+     * @param plan   план
+     * @param side   последняя локальная клетка стороны
+     * @param floorY ярус пола двора
+     */
+    private static void placeGate(ServerLevel level, CampSitePlanner.Plan plan,
+                                  int side, int floorY) {
+        // Одна створка ровно в центре пролёта (клетка 10). Соседние клетки
+        // 9 и 11 обшиты панелями до яруса 2, поэтому створка стоит в раме.
+        placeGateLeaf(level, plan.getGatePos(), plan.getGateFacing(), DoorHingeSide.LEFT);
+
+        // Перемычка над створкой — строго на ярусе 2.
+        //
+        // Створка {@code DoorBlock} занимает ДВА блока: нижнюю половину на
+        // {@code floorY} и верхнюю на {@code floorY + 1}. Поэтому {@code above()}
+        // (один ярус вверх) попадает ровно в верхнюю половину двери и заменяет
+        // её панелью — дверь остаётся без верха, ломается и рассыпается.
+        // Перемычка ставится через {@code above(2)}, на первый свободный ярус.
+        placeSheet(level, plan.getGatePos().above(2), plan.getGateWallAxis(), 1);
+
+        // Проволока над проёмом на ярусе 3: идёт над перемычкой и глухими
+        // панелями и замыкается на опоры проёма, поднятые до яруса 3 — их
+        // верхние блоки стоят на том же ярусе, поэтому линия замкнута.
+        // Сами клетки опор (8 и 12) проволокой не закрываются.
+        for (int x : CampPerimeterLayout.gateSpanIndices(side)) {
+            placeWire(level, plan.localToWorld(x, side, floorY + 3),
+                    plan.worldAxis(Direction.Axis.X));
+        }
+    }
+
+    /**
+     * Колонна опор в одной клетке периметра.
+     *
+     * <p>Опоры ставятся снизу вверх: {@code PostBlock.canSurvive} допускает
+     * опору на опоре, но не на секции, поэтому нижняя должна уже стоять.
+     *
+     * @param level  серверный уровень
+     * @param plan   план
+     * @param lx     локальная клетка по X
+     * @param lz     локальная клетка по Z
+     * @param floorY ярус пола двора
+     * @param height сколько блоков опоры
+     */
+    private static void placePostColumn(ServerLevel level, CampSitePlanner.Plan plan,
+                                        int lx, int lz, int floorY, int height) {
+        for (int i = 0; i < height; i++) {
+            placePost(level, plan.localToWorld(lx, lz, floorY + i));
+        }
+    }
+
+    /**
+     * Заполнить пролёт между опорами панелью.
+     *
+     * <p>Материал детерминированно чередуется: примерно каждая четвёртая
+     * панель — ржавая. Смещение берётся из координаты и яруса, поэтому
+     * перегенерация того же лагеря даёт тот же рисунок.
+     *
+     * @param level серверный уровень
+     * @param plan  план
+     * @param lx    локальная клетка по X
+     * @param lz    локальная клетка по Z
+     * @param y     ярус в мире
+     * @param localAxis ось пролёта в локальной сетке
+     * @param tier  ярус панели (0 или 1)
+     */
+    private static void fillSpan(ServerLevel level, CampSitePlanner.Plan plan, int lx, int lz,
+                                 int y, Direction.Axis localAxis, int tier) {
+        placeSheet(level, plan.localToWorld(lx, lz, y), plan.worldAxis(localAxis),
+                tier + lx * 3 + lz * 7);
+    }
+
+    /** Поставить панель листа с детерминированным выбором ржавого варианта. */
+    private static void placeSheet(ServerLevel level, BlockPos pos, Direction.Axis axis, int seed) {
+        int variant = Math.floorMod(seed, 5);
+        Block block;
+        if (variant == 1) {
+            block = ModBlocks.RUSTED_SHEET_0.get();
+        } else if (variant == 3) {
+            block = ModBlocks.RUSTED_SHEET_1.get();
+        } else {
+            block = ModBlocks.SHEET_SECTION.get();
+        }
+        BlockState state = block.defaultBlockState().setValue(SectionBlock.AXIS, axis);
+        level.setBlock(pos, state, Block.UPDATE_CLIENTS);
+    }
+
+    /** Поставить панель проволоки с детерминированным выбором ржавого варианта. */
+    private static void placeWire(ServerLevel level, BlockPos pos, Direction.Axis axis) {
+        int variant = Math.floorMod(pos.getX() * 3 + pos.getZ() * 5, 5);
+        Block block;
+        if (variant == 1) {
+            block = ModBlocks.RUSTED_WIRE_0.get();
+        } else if (variant == 3) {
+            block = ModBlocks.RUSTED_WIRE_1.get();
+        } else {
+            block = ModBlocks.WIRE_SECTION.get();
+        }
+        BlockState state = block.defaultBlockState().setValue(SectionBlock.AXIS, axis);
+        level.setBlock(pos, state, Block.UPDATE_CLIENTS);
+    }
+
+    /**
+     * Поставить створку ворот.
+     *
+     * <p>Дверь смотрит на юг ({@code FACING = SOUTH}): она закрывает проём,
+     * а игрок снаружи видит её лицевую сторону. Петля слева — створка
+     * распахивается наружу, не уходя в толщу стены.
+     *
+     * @param level серверный уровень
+     * @param pos   нижняя половина створки
+     * @param hinge сторона петли
+     */
+    private static void placeGateLeaf(ServerLevel level, BlockPos pos, Direction facing,
+                                      DoorHingeSide hinge) {
+        BlockState lower = ModBlocks.CAMP_GATE.get().defaultBlockState()
+                .setValue(DoorBlock.FACING, facing)
+                .setValue(DoorBlock.HINGE, hinge)
+                .setValue(DoorBlock.HALF, DoubleBlockHalf.LOWER);
+        level.setBlock(pos, lower, Block.UPDATE_CLIENTS);
+        level.setBlock(pos.above(),
+                lower.setValue(DoorBlock.HALF, DoubleBlockHalf.UPPER), Block.UPDATE_CLIENTS);
+    }
+
+    /**
+     * Слоты вышки и фермы по плану.
+     *
+     * <p>Высота вставки различается по строению нижнего слоя модуля. У фермы
+     * {@code y=0} — заменитель грунта (трава, пашня, тропинка): она встаёт на
+     * {@code floorY - 1}, и её земля ложится вровень с двором. У вышки
+     * {@code y=0} — уже пол постройки (oak_planks): она встаёт прямо на
+     * {@code floorY}, иначе пол вышки утопал на блок ниже земли двора.
+     *
+     * @param level  серверный уровень
+     * @param plan   план
+     * @param record лагерь
+     */
+    private static void placeDefaultModules(ServerLevel level, CampSitePlanner.Plan plan,
+                                            CampRecord record) {
+        CampSavedData data = CampManager.data(level);
+
+        CampStructurePlacer.placeModule(level, data, record, WATCHTOWER_SLOT, WATCHTOWER_ID,
+                0, plan.getWatchtowerPos(), plan.getWatchtowerRotation());
+        placeFarm(level, data, record, plan);
+    }
+
+    /**
+     * Разместить ферму в слоте {@code farm} и выровнять грунт под ней.
+     *
+     * <p>Слот резервируется с максимальными габаритами: у {@code farm_lvl1} и
+     * {@code farm_lvl2} размер 9×5×9 совпадает, но расчёт идёт от фактического
+     * шаблона через {@link CampStructurePlacer} — если lvl2 когда-нибудь
+     * вырастет, слот займёт его реальный габарит после той же вставки.
+     *
+     * <p>Подсыпка: модуль ставится на {@code floorY - 1}; если под его габаритом
+     * земля ниже уровня двора, выравнивание выполняется dirt-блоками — иначе
+     * нижний слой модуля висел бы в воздухе, а пашня не имела бы опоры.
+     *
+     * @param level  серверный уровень
+     * @param data   хранилище
+     * @param record лагерь
+     * @param plan   план
+     */
+    private static void placeFarm(ServerLevel level, CampSavedData data, CampRecord record,
+                                  CampSitePlanner.Plan plan) {
+        // План уже отдаёт точку на ярус ниже пола двора ({@code floorY - 1}):
+        // у фермы {@code y=0} — слой грунта, и он должен лечь вровень с двором.
+        BlockPos base = plan.getFarmPos();
+
+        fillFarmBase(level, base, FARM_LVL1_ID, plan.getFarmRotation());
+
+        CampStructurePlacer.placeModule(level, data, record, FARM_SLOT, FARM_LVL1_ID,
+                0, base, plan.getFarmRotation());
+    }
+
+    /**
+     * Подсыпать землю в просадках под габаритом фермы.
+     *
+     * <p>Нижний слой модуля встаёт на {@code base.getY()} — уровень земли
+     * двора. В просадочном столбце (земля на блок ниже, проверка участка это
+     * допускает) на этом уровне воздух, и пашня модуля висела бы. Заполняется
+     * ровно этот уровень: блоки ниже не трогаются — они уже грунт, а выше
+     * начался бы сам модуль.
+     *
+     * <p>Габарит берётся у фактически вставляемого шаблона с его поворотом:
+     * у повёрнутого шаблона длины по X и Z меняются местами. Так подсыпка
+     * остаётся корректной при любом повороте и смене шаблона.
+     *
+     * @param level    серверный уровень
+     * @param base     точка размещения фермы (центр её габарита)
+     * @param moduleId шаблон фермы
+     * @param rotation поворот
+     */
+    private static void fillFarmBase(ServerLevel level, BlockPos base,
+                                     ResourceLocation moduleId, Rotation rotation) {
+        var templateOpt = level.getStructureManager().get(moduleId);
+        if (templateOpt.isEmpty()) {
+            return;
+        }
+        StructurePlaceSettings settings = new StructurePlaceSettings().setRotation(rotation);
+        var probe = templateOpt.get().getBoundingBox(settings, BlockPos.ZERO);
+        CampModuleFootprint.Bounds bounds = CampModuleFootprint.centered(base.getX(), base.getZ(),
+                probe.maxX() - probe.minX(), probe.maxZ() - probe.minZ());
+
+        for (int x = bounds.minX(); x <= bounds.maxX(); x++) {
+            for (int z = bounds.minZ(); z <= bounds.maxZ(); z++) {
+                BlockPos ground = new BlockPos(x, base.getY(), z);
+                BlockState state = level.getBlockState(ground);
+                if (!state.isAir() && !state.canBeReplaced()) {
+                    continue;
+                }
+                level.setBlock(ground, Blocks.DIRT.defaultBlockState(), Block.UPDATE_CLIENTS);
+            }
+        }
+    }
+
+    /** Поставить опору периметра. */
+    private static void placePost(ServerLevel level, BlockPos pos) {
+        BlockState state = ModBlocks.POST.get().defaultBlockState();
+        // Опоры стоят на земле двора; для canSurvive достаточно sturdy-основания.
+        level.setBlock(pos, state, Block.UPDATE_CLIENTS);
+    }
+
+    // ==================== Апгрейд слота ====================
+
+    /**
+     * Апгрейд слота фермы: {@code farm_lvl1} → {@code farm_lvl2}.
+     *
+     * <p>Порядок: проверить защиту изменений игрока → снять блоки старого
+     * модуля → вставить новый на тех же origin и rotation → пересканировать
+     * POI слота. POI собираются заново: маркеры обоих шаблонов ({@code
+     * guard_post} и т.п.) и пашня — по факту блоков в мире.
+     *
+     * <p>Старые POI слота снимаются целиком ({@link CampRecord#replacePois}):
+     * точки относятся к прежней планировке и после замены шаблона могли бы
+     * указывать на воздух.
+     *
+     * @param level  серверный уровень
+     * @param data   хранилище
+     * @param record лагерь
+     * @param slotId id слота
+     * @param force  игнорировать флаг {@code modified} (отладочный обход)
+     * @return причина отказа или {@code null} при успехе
+     */
+    @Nullable
+    public static String upgradeFarm(ServerLevel level, CampSavedData data, CampRecord record,
+                                     String slotId, boolean force) {
+        CampModuleSlot slot = record.getModuleSlot(slotId);
+        String refusal = FarmUpgradeRules.check(slotId,
+                slot == null ? null
+                        : new FarmUpgradeRules.SlotState(slot.getModuleId(), slot.isModified()),
+                force);
+        if (refusal != null) {
+            return refusal;
+        }
+
+        Rotation rotation = CampStructurePlacer.rotationFromDegrees(slot.getRotation());
+        BlockPos origin = slot.getOrigin();
+
+        // Снять старую застройку слота. Нижний слой не трогается: у ферм он
+        // заменяет грунт (пашня, тропинка), и снос его в воздух оставил бы яму.
+        CampStructurePlacer.clearSlot(level, slot);
+
+        // Новые POI — после вставки: и маркеры нового шаблона, и пашня.
+        CampStructurePlacer.PlacementResult result = CampStructurePlacer.placeModule(
+                level, data, record, slotId, FARM_LVL2_ID, slot.getLevel(), origin, rotation);
+        if (!result.isSuccess()) {
+            // Слот с блоками уже снят, данные слота ещё старые. Оставляем
+            // слот в данных: его границы известны, повторный вызов с force
+            // или восстановление слота выполнятся поверх.
+            return result.getMessage();
+        }
+
+        // POI слота пересканированы внутри placeModule: маркеры нового шаблона
+        // и пашня по фактическим блокам. replacePois снял набор прежней
+        // планировки целиком — висячих точек от lvl1 не остаётся.
+        data.setDirty();
+        return null;
+    }
+
+    // ==================== Посты ====================
+
+    /**
+     * Создать посты из POI лагеря.
+     *
+     * <p>Маркеры {@code poi/guard_post} в шаблонах — реальные места охраны:
+     * они разворачиваются в {@link CampPost} и попадают в штат лагеря.
+     * Виртуальная расстановка по кругу (бывший {@code generateWallPosts})
+     * удалена: её точки не имели связи с застройкой и при генерации модулей
+     * могли оказаться внутри стен или в воздухе.
+     *
+     * <p>Тип поста по слоту: маркер внутри вышки — {@code TOWER} (обзор
+     * 360°), в прочих модулях — {@code WALL}. Точку у ворот создаёт сам
+     * генератор: ворота — единственный вход, и пост у входа нужен даже без
+     * соответствующего маркера в шаблоне.
+     *
+     * @param record лагерь
+     * @param plan   план (для позиции ворот и пола двора)
+     */
+    public static void createPostsFromPois(CampRecord record, CampSitePlanner.Plan plan) {
+        // Пост у ворот: на шаг внутрь двора от проёма. Створки ворот закрыты
+        // (DoorBlock с open=false), поэтому клетка снаружи недостижима для
+        // навигации: страж не мог встать на пост и оставался у стены. Внутри
+        // двора пол выровнен, и пост всегда достижим; смотрит страж наружу.
+        Direction gateFacing = plan.getGateFacing();
+        BlockPos gatePost = plan.getGatePos().relative(gateFacing.getOpposite());
+        record.addPost(new CampPost(CampPost.Type.GATE, gatePost,
+                BaseGuardianEntity.yawToTarget(gateFacing.getStepX(), gateFacing.getStepZ())));
+
+        for (CampPoi poi : record.getPois()) {
+            if (!poi.getType().startsWith(CampStructurePlacer.POI_PREFIX)) {
+                continue;
+            }
+            if (CampStructurePlacer.FARM_PLOT_TYPE.equals(poi.getType())) {
+                // Клетки пашни — рабочие точки фермеров, не посты охраны.
+                continue;
+            }
+            CampPost.Type type = WATCHTOWER_SLOT.equals(poi.getSlotId())
+                    ? CampPost.Type.TOWER : CampPost.Type.WALL;
+            record.addPost(new CampPost(type, poi.getPos(), 0.0F));
+        }
+    }
+}

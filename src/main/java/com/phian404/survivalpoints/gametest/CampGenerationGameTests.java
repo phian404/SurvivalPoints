@@ -1,11 +1,12 @@
 package com.phian404.survivalpoints.gametest;
 
-import com.phian404.survivalpoints.camp.CampGenerator;
-import com.phian404.survivalpoints.camp.CampPoi;
-import com.phian404.survivalpoints.camp.CampPost;
-import com.phian404.survivalpoints.camp.CampRecord;
-import com.phian404.survivalpoints.camp.CampSitePlanner;
-import com.phian404.survivalpoints.camp.CampStructurePlacer;
+import com.phian404.survivalpoints.camp.CampManager;
+import com.phian404.survivalpoints.camp.gen.CampGenerator;
+import com.phian404.survivalpoints.camp.gen.CampStructurePlacer;
+import com.phian404.survivalpoints.camp.model.CampPoi;
+import com.phian404.survivalpoints.camp.model.CampPost;
+import com.phian404.survivalpoints.camp.model.CampRecord;
+import com.phian404.survivalpoints.camp.site.CampSitePlanner;
 import com.phian404.survivalpoints.camp.blockentity.CampRadioBlockEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
