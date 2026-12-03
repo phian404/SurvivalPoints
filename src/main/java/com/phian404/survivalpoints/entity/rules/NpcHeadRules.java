@@ -1,4 +1,4 @@
-package com.phian404.survivalpoints.entity;
+package com.phian404.survivalpoints.entity.rules;
 
 /**
  * Ограничение шага головы NPC за один тик — чистое правило без состояния.

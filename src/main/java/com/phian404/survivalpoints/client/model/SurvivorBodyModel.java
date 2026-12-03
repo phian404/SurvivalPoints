@@ -1,5 +1,6 @@
-package com.phian404.survivalpoints.client;
+package com.phian404.survivalpoints.client.model;
 
+import com.phian404.survivalpoints.client.SurvivorChestTuning;
 import com.phian404.survivalpoints.init.ModModelLayers;
 import com.phian404.survivalpoints.entity.BaseSurvivorEntity;
 import com.phian404.survivalpoints.entity.ai.NpcGuns;

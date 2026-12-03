@@ -3,6 +3,7 @@ package com.phian404.survivalpoints.entity;
 import com.phian404.survivalpoints.entity.ai.CampRestGoal;
 import com.phian404.survivalpoints.entity.ai.CampWanderGoal;
 import com.phian404.survivalpoints.entity.ai.FarmerStandWorkGoal;
+import com.phian404.survivalpoints.entity.rules.NpcHeadRules;
 import com.phian404.survivalpoints.entity.role.RoleAssignmentService;
 import com.phian404.survivalpoints.entity.role.SurvivorRole;
 import net.minecraft.util.Mth;

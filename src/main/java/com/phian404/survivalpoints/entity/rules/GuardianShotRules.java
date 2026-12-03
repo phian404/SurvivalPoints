@@ -1,4 +1,4 @@
-package com.phian404.survivalpoints.entity;
+package com.phian404.survivalpoints.entity.rules;
 
 /**
  * Баллистика арбалетного выстрела стража — чистое правило без мира и сущностей.
