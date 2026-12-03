@@ -34,10 +34,16 @@
    Единственная проектная зависимость — константа `SurvivalPointsMod.MOD_ID`
    для подписки на шину. Направление всегда
    `entity`/`event`/`client`/`command` → `debug`, обратного нет.
-3. **`com.tacz.*` только в `compat/tacz`.** Новый серверный код работает
-   через `GunInterop`, наружу выходит собственный `ShootOutcome`; сырой
-   `ShootResult` не покидает пакет `compat`. Каждый метод фасада начинается
-   с проверки `GunInterop.isLoaded()` — без мода классы TaCZ не загружаются.
+3. **`com.tacz.*` — только в `compat/tacz` и пяти клиентских адаптерах.**
+   Новый серверный код работает через `GunInterop`, наружу выходит собственный
+   `ShootOutcome`; сырой `ShootResult` не покидает пакет `compat`. Каждый метод
+   фасада начинается с проверки `GunInterop.isLoaded()` — без мода классы TaCZ
+   не загружаются. На клиенте мод знают ровно пять файлов-адаптеров:
+   `NpcGunModels`, `NpcReloadClientEvents`, `TaCZAimInterpolation`,
+   `NativeGunAimPose`, `TaCZAimPose`. Остальной код клиента получает нейтральные
+   значения (`NpcGuns.isGun`, `NpcReloadAnimation.Phase`), поэтому типы TaCZ
+   не попадают в API анимации и поз: смена версии мода не выходит за адаптеры.
+
 4. **Коллекции `CampRecord` наружу — только read-only**, включая
    `getRelations()`. Мутации — методами записи (`addPost`, `setModuleSlot`,
    `replacePois`, `assignGuardian`, `addResident`, `setRelation`). Защита
@@ -61,10 +67,11 @@ grep -rn "^import com.phian404" src/main/java/com/phian404/survivalpoints/debug/
   | grep -v "SurvivalPointsMod"
 # вывод должен быть пустым
 
-# 3. TaCZ: только compat/tacz (сервер) и client/* (рендер), в entity/* — ни одного
+# 3. TaCZ: только compat/tacz и пять клиентских адаптеров; в entity/* и entity/ai/* — ни одного
 grep -rn "^import com\.tacz" src/main/java | cut -d: -f1 | sort -u
-# ожидаются TaCzRaw.java плюс client/NativeGunAimPose, NpcGunModels,
-# NpcReloadAnimation, NpcReloadClientEvents, TaCZAimInterpolation, TaCZAimPose
+# ожидаются TaCzRaw.java плюс пять клиентских адаптеров:
+# client/NativeGunAimPose, NpcGunModels, NpcReloadClientEvents,
+# TaCZAimInterpolation, TaCZAimPose
 
 # 4. Коллекции CampRecord: ни одна мутация не идёт через геттер
 # (gametest исключён: контрактный тест дергает геттеры намеренно)

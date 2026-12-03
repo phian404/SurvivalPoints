@@ -1,7 +1,6 @@
 package com.phian404.survivalpoints.client;
 
 import com.phian404.survivalpoints.entity.BaseGuardianEntity;
-import com.tacz.guns.api.entity.ReloadState;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
@@ -9,6 +8,7 @@ import net.minecraft.world.entity.Entity;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Predicate;
 
@@ -18,6 +18,9 @@ import java.util.function.Predicate;
  * <p>Начало и окончание приходят из событий TACZ. Состояние оружия дополнительно
  * проверяется на клиентском тике, чтобы корректно завершать позу при отмене
  * перезарядки, для которой TACZ не отправляет обычное событие завершения.
+ *
+ * <p>Модуль не зависит от типов оружейного мода: фаза передаётся как
+ * {@link Phase}, а сопоставление с состоянием TACZ живёт в клиентском адаптере.
  */
 public final class NpcReloadAnimation {
     private static final int ENTER_TICKS = 8;
@@ -42,30 +45,26 @@ public final class NpcReloadAnimation {
     }
 
     /**
-     * Samples TaCZ's synchronized reload phase and its remaining duration.
+     * Samples the reload phase reported by the gun mod and its remaining duration.
      * The existing hand choreography is kept intact; only its 0..39 timeline
      * is mapped to the actual feeding and finishing phase durations.
      */
-    public static void sample(BaseGuardianEntity entity, ReloadState state) {
+    public static void sample(BaseGuardianEntity entity, Phase phase) {
         ReloadAnimation animation = ACTIVE.get(entity.getId());
         if (animation == null || !animation.entityUuid.equals(entity.getUUID())
-                || animation.finishedAt >= 0L || state == null) {
+                || animation.finishedAt >= 0L || phase == null) {
             return;
         }
 
-        ReloadState.StateType type = state.getStateType();
-        if (type == null || !type.isReloading()) {
-            return;
-        }
-
-        long remainingMs = state.getCountDown();
+        long remainingMs = phase.remainingMs();
         if (remainingMs <= 0L) {
             return;
         }
 
         long now = entity.level().getGameTime();
-        if (type != animation.lastStateType) {
-            animation.lastStateType = type;
+        if (!Objects.equals(phase.key(), animation.lastPhaseKey)) {
+            animation.lastPhaseKey = phase.key();
+            animation.lastPhaseFinishing = phase.finishing();
             animation.phaseStartedAt = now;
             animation.phaseDurationMs = remainingMs;
         } else {
@@ -77,13 +76,13 @@ public final class NpcReloadAnimation {
 
         float progress = 1.0F - Mth.clamp(
                 remainingMs / (float) Math.max(1L, animation.phaseDurationMs), 0.0F, 1.0F);
-        float poseTicks = type.isReloadFinishing()
+        float poseTicks = phase.finishing()
                 ? FEEDING_POSE_TICKS + progress * FINISHING_POSE_TICKS
                 : progress * FEEDING_POSE_TICKS;
 
         animation.hasTaCZTiming = true;
         animation.poseTicks = Math.max(animation.poseTicks, poseTicks);
-        float phasePoseTicks = type.isReloadFinishing() ? FINISHING_POSE_TICKS : FEEDING_POSE_TICKS;
+        float phasePoseTicks = phase.finishing() ? FINISHING_POSE_TICKS : FEEDING_POSE_TICKS;
         animation.poseTicksPerTick = phasePoseTicks * 50.0F
                 / Math.max(1L, animation.phaseDurationMs);
     }
@@ -96,7 +95,7 @@ public final class NpcReloadAnimation {
         }
         animation.finishedAt = entity.level().getGameTime();
         // A normal TaCZ finishing phase represents the final return of the hand.
-        if (animation.lastStateType != null && animation.lastStateType.isReloadFinishing()) {
+        if (animation.lastPhaseFinishing) {
             animation.hasTaCZTiming = true;
             animation.poseTicks = FEEDING_POSE_TICKS + FINISHING_POSE_TICKS;
             animation.poseTicksPerTick = 0.0F;
@@ -178,11 +177,19 @@ public final class NpcReloadAnimation {
         private static final Pose NONE = new Pose(0.0F, 0.0F);
     }
 
+    /**
+     * Фаза перезарядки в терминах мода: имя фазы, признак докрутки и остаток
+     * в миллисекундах. Типы оружейного мода в этот API не попадают.
+     */
+    public record Phase(String key, boolean finishing, long remainingMs) {
+    }
+
     private static final class ReloadAnimation {
         private final UUID entityUuid;
         private final long startedAt;
         private long finishedAt;
-        private ReloadState.StateType lastStateType;
+        private String lastPhaseKey;
+        private boolean lastPhaseFinishing;
         private long phaseStartedAt;
         private long phaseDurationMs;
         private boolean hasTaCZTiming;

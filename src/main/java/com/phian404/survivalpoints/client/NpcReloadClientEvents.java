@@ -126,7 +126,14 @@ public final class NpcReloadClientEvents {
 
             // Use the synchronized per-phase countdown to drive the existing
             // procedural hand timeline at this weapon's actual reload speed.
-            NpcReloadAnimation.sample(guardian, reloadState);
+            // Состояние TaCZ остаётся здесь: анимация получает нейтральную фазу.
+            NpcReloadAnimation.Phase phase = null;
+            if (reloading) {
+                var reloadType = reloadState.getStateType();
+                phase = new NpcReloadAnimation.Phase(
+                        reloadType.name(), reloadType.isReloadFinishing(), reloadState.getCountDown());
+            }
+            NpcReloadAnimation.sample(guardian, phase);
         }
 
         Iterator<Map.Entry<Integer, ReloadTrack>> iterator = RELOAD_TRACKING.entrySet().iterator();
