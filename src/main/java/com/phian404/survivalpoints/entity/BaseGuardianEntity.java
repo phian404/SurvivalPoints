@@ -2262,9 +2262,8 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
             // начинает сопровождать голову до совмещения с направлением цели.
             this.advanceHeadYaw(desiredYaw);
             float targetOffset = Mth.wrapDegrees(desiredYaw - this.bodyYaw);
-            float headOffset = Mth.wrapDegrees(this.headYaw - this.bodyYaw);
-            headOffset = Mth.clamp(headOffset,
-                    -GuardianTuning.MAX_HEAD_YAW_OFFSET, GuardianTuning.MAX_HEAD_YAW_OFFSET);
+            float headOffset = GuardianFacingRules.headOffset(this.headYaw, this.bodyYaw,
+                    GuardianTuning.MAX_HEAD_YAW_OFFSET);
             this.headYaw = Mth.wrapDegrees(this.bodyYaw + headOffset);
 
             boolean headReachedTurnStart = Math.abs(targetOffset) > GuardianTuning.BODY_TURN_START_DEG
@@ -2306,18 +2305,13 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         boolean onAimCourse = bodyOnTarget
                 || this.routeFacingTicks < GuardianTuning.ROUTE_FACING_GRACE_TICKS;
         float visibleBodyYaw = onAimCourse ? this.bodyYaw : this.getYRot();
-        float headOffset = Mth.clamp(Mth.wrapDegrees(this.headYaw - visibleBodyYaw),
-                -GuardianTuning.MAX_HEAD_YAW_OFFSET, GuardianTuning.MAX_HEAD_YAW_OFFSET);
-        this.headYaw = Mth.wrapDegrees(visibleBodyYaw + headOffset);
+        this.headYaw = GuardianFacingRules.limitedHeadYaw(this.headYaw, visibleBodyYaw,
+                GuardianTuning.MAX_HEAD_YAW_OFFSET);
 
         // Наклон головы ведётся отдельно от yaw и ограничен по вертикали.
         double horizontal = Math.sqrt(dx * dx + dz * dz);
-        float desiredPitch = 0.0F;
-        if (horizontal > 1.0E-4D || Math.abs(dy) > 1.0E-4D) {
-            desiredPitch = (float) (-Math.toDegrees(Math.atan2(dy, horizontal)));
-        }
-        desiredPitch = Mth.clamp(desiredPitch,
-                -GuardianTuning.MAX_HEAD_PITCH, GuardianTuning.MAX_HEAD_PITCH);
+        float desiredPitch = GuardianFacingRules.pitchTowards(dy, horizontal,
+                GuardianTuning.MAX_HEAD_PITCH);
         this.headPitch = Mth.lerp(GuardianTuning.FACE_PITCH_SPEED, this.headPitch, desiredPitch);
 
         if (bodyOnTarget) {
@@ -2336,27 +2330,17 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
 
     /** Плавно продвигает корпус к курсу, не меняя существующие скорости. */
     private boolean advanceBodyYaw(float desiredYaw) {
-        float diff = Mth.wrapDegrees(desiredYaw - this.bodyYaw);
-        if (Math.abs(diff) <= GuardianTuning.FACE_SNAP_ANGLE) {
-            this.bodyYaw = desiredYaw;
-            return true;
-        }
-        float step = Mth.clamp(diff * GuardianTuning.FACE_SMOOTHING,
-                -GuardianTuning.FACE_TURN_SPEED_DEG, GuardianTuning.FACE_TURN_SPEED_DEG);
-        this.bodyYaw = Mth.wrapDegrees(this.bodyYaw + step);
-        return false;
+        GuardianFacingRules.YawStep step =
+                GuardianFacingRules.advance(this.bodyYaw, desiredYaw, GuardianTuning.FACE_TURN_SPEED_DEG);
+        this.bodyYaw = step.yaw();
+        return step.snapped();
     }
 
     /** Плавно продвигает голову к цели с прежней скоростью. */
     private void advanceHeadYaw(float desiredYaw) {
-        float diff = Mth.wrapDegrees(desiredYaw - this.headYaw);
-        if (Math.abs(diff) <= GuardianTuning.FACE_SNAP_ANGLE) {
-            this.headYaw = desiredYaw;
-            return;
-        }
-        float step = Mth.clamp(diff * GuardianTuning.FACE_SMOOTHING,
-                -GuardianTuning.FACE_HEAD_SPEED_DEG, GuardianTuning.FACE_HEAD_SPEED_DEG);
-        this.headYaw = Mth.wrapDegrees(this.headYaw + step);
+        this.headYaw = GuardianFacingRules
+                .advance(this.headYaw, desiredYaw, GuardianTuning.FACE_HEAD_SPEED_DEG)
+                .yaw();
     }
 
     /**
@@ -2375,9 +2359,8 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         // --- Курс тела и головы: та же плавная доводка, что и в бою ---
         this.advanceBodyYaw(desiredYaw);
         this.advanceHeadYaw(desiredYaw);
-        float headOffset = Mth.clamp(Mth.wrapDegrees(this.headYaw - this.bodyYaw),
-                -GuardianTuning.MAX_HEAD_YAW_OFFSET, GuardianTuning.MAX_HEAD_YAW_OFFSET);
-        this.headYaw = Mth.wrapDegrees(this.bodyYaw + headOffset);
+        this.headYaw = GuardianFacingRules.limitedHeadYaw(this.headYaw, this.bodyYaw,
+                GuardianTuning.MAX_HEAD_YAW_OFFSET);
 
         // --- Наклон головы ---
         this.headPitch = Mth.lerp(GuardianTuning.FACE_PITCH_SPEED, this.headPitch, 0.0F);
