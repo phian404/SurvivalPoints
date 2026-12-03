@@ -390,15 +390,8 @@ public class CampGenerator {
      */
     private static boolean isGateAccessCell(BlockPos gate, Direction facing, int halfWidth,
                                             int margin, int x, int z) {
-        Direction lateral = facing.getClockWise();
-        int forward = (x - gate.getX()) * facing.getStepX()
-                + (z - gate.getZ()) * facing.getStepZ();
-        if (forward < 1 || forward > margin) {
-            return false;
-        }
-        int sideways = Math.abs((x - gate.getX()) * lateral.getStepX()
-                + (z - gate.getZ()) * lateral.getStepZ());
-        return sideways <= halfWidth;
+        return CampPerimeterLayout.isGateAccessCell(gate.getX(), gate.getZ(),
+                facing.getStepX(), facing.getStepZ(), halfWidth, margin, x, z);
     }
 
     /**
