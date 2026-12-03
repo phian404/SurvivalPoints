@@ -3,13 +3,11 @@ package com.phian404.survivalpoints.entity.ai;
 import com.phian404.survivalpoints.entity.BaseGuardianEntity;
 import com.phian404.survivalpoints.config.GuardianTuning;
 import com.phian404.survivalpoints.debug.GuardianTrace;
-import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.ai.goal.MeleeAttackGoal;
-import net.minecraft.world.level.pathfinder.Path;
 
 import java.util.EnumSet;
 

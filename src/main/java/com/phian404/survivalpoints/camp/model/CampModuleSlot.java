@@ -4,7 +4,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 
 import javax.annotation.Nullable;
-import java.util.UUID;
 
 /**
  * Слот модуля лагеря: место в плане, куда встаёт структура.

@@ -3,8 +3,6 @@ package com.phian404.survivalpoints.gametest;
 import com.phian404.survivalpoints.camp.model.CampPost;
 import com.phian404.survivalpoints.camp.model.CampRecord;
 import com.phian404.survivalpoints.camp.model.CampRelation;
-import com.phian404.survivalpoints.camp.model.CampSavedData;
-import com.phian404.survivalpoints.camp.model.CampSchedule;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;

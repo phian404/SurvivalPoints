@@ -1,6 +1,5 @@
 package com.phian404.survivalpoints.camp.blockentity;
 
-import com.phian404.survivalpoints.camp.CampTuning;
 import com.phian404.survivalpoints.camp.model.CampRecord;
 import com.phian404.survivalpoints.camp.block.CampRadioBlock;
 import com.phian404.survivalpoints.init.ModBlockEntities;

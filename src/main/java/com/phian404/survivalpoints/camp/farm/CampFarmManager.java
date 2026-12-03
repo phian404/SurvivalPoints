@@ -4,7 +4,6 @@ import com.phian404.survivalpoints.camp.CampTuning;
 import com.phian404.survivalpoints.camp.gen.CampStructurePlacer;
 import com.phian404.survivalpoints.camp.model.CampPoi;
 import com.phian404.survivalpoints.camp.model.CampRecord;
-import com.phian404.survivalpoints.camp.model.CampSavedData;
 import com.phian404.survivalpoints.entity.BaseSurvivorEntity;
 import com.phian404.survivalpoints.entity.ai.crop.CropAdapter;
 import com.phian404.survivalpoints.entity.ai.task.NpcTask;

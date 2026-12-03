@@ -32,11 +32,9 @@ import net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlac
 import net.minecraft.world.level.block.state.properties.DoorHingeSide;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 
-import java.util.Set;
 
 import javax.annotation.Nullable;
 
-import static com.phian404.survivalpoints.camp.CampTuning.EDGE_PROBE_STEPS;
 import static com.phian404.survivalpoints.camp.CampTuning.FARM_MODULE_LVL1;
 import static com.phian404.survivalpoints.camp.CampTuning.FARM_MODULE_LVL2;
 import static com.phian404.survivalpoints.camp.CampTuning.FARM_SLOT;
