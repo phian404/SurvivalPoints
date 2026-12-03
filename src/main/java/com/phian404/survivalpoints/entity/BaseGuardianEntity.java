@@ -906,11 +906,17 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
      * @return {@code true} — выстрел ушёл бы в союзника
      */
     public boolean isShotLaneBlockedByAlly(LivingEntity target) {
-        return GuardianLaneRules.blocked(shotEye(), shotAim(target), laneBlockers(target));
+        return GuardianLaneRules.blockedAlong(shotEye(), shotAim(target),
+                GuardianTuning.ALLY_LANE_BEHIND_BLOCKS, GuardianTuning.ALLY_LANE_MARGIN,
+                laneBlockers(target));
     }
 
     /**
      * Куда шагнуть вбок, чтобы освободить линию огня.
+     *
+     * <p>Считается по тому же лучу, что и проверка выстрела (с запасом и
+     * продолжением за цель), иначе правило выберет сторону, из которой
+     * {@link #isShotLaneBlockedByAlly} всё равно запретит стрелять.
      *
      * @param target цель
      * @return сторона шага или {@link GuardianLaneRules.Side#NONE}
@@ -925,24 +931,39 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         return GuardianLaneRules.chooseSide(shotAim(target),
                 new GuardianLaneRules.Point(left.x(), eyeY, left.z()),
                 new GuardianLaneRules.Point(right.x(), eyeY, right.z()),
-                laneBlockers(target));
+                laneBlockers(target),
+                GuardianTuning.ALLY_LANE_BEHIND_BLOCKS, GuardianTuning.ALLY_LANE_MARGIN);
     }
 
     private GuardianLaneRules.Point shotEye() {
         return new GuardianLaneRules.Point(this.getX(), this.getEyeY(), this.getZ());
     }
 
+    /**
+     * Точка, по которой реально уходит выстрел.
+     *
+     * <p>И арбалет, и оружие TaCZ целятся в глаз цели ({@code target.getEyeY()}).
+     * Раньше линия проверялась до пояса ({@code getY(0.85)}) — это другой луч,
+     * и союзник, поднявшийся выше или ниже пояса, в проверку не попадал.
+     */
     private static GuardianLaneRules.Point shotAim(LivingEntity target) {
-        return new GuardianLaneRules.Point(target.getX(), target.getY(0.85D), target.getZ());
+        return new GuardianLaneRules.Point(target.getX(), target.getEyeY(), target.getZ());
     }
 
+    /**
+     * Габариты живых союзников, которые могут оказаться под выстрелом.
+     *
+     * <p>Берутся все {@link BaseSurvivorEntity}: страж — тоже союзник, и
+     * житель под пулей так же недопустим, как и страж. Раньше фильтр стоял по
+     * {@code BaseGuardianEntity}, и жителя гейт просто не видел.
+     */
     private List<GuardianLaneRules.Box> laneBlockers(LivingEntity target) {
         double radius = Math.min(this.distanceTo(target),
                 GuardianTuning.ALLY_LANE_SEARCH_RADIUS);
         List<GuardianLaneRules.Box> boxes = new ArrayList<>();
-        for (BaseGuardianEntity ally : this.level().getEntitiesOfClass(
-                BaseGuardianEntity.class, this.getBoundingBox().inflate(radius))) {
-            if (ally == this || !ally.isAlive()) {
+        for (BaseSurvivorEntity ally : this.level().getEntitiesOfClass(
+                BaseSurvivorEntity.class, this.getBoundingBox().inflate(radius))) {
+            if (ally == this || ally == target || !ally.isAlive()) {
                 continue;
             }
             AABB box = ally.getBoundingBox();
@@ -1970,30 +1991,73 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
     }
 
     /**
-     * Шаг вбок от линии огня — в мировых осях.
+     * Уйти с линии огня: выбрать сторону, где есть место и чистый коридор.
      *
-     * <p>Обычный {@link #strafeWithSpeed} считается относительно курса тела, а
-     * тело в бою доворачивается на цель на {@link GuardianTuning#FACE_TURN_SPEED_DEG}
-     * за тик: шаг превращался в дугу вместо короткого ухода в сторону. Здесь
-     * направление задано в мире, поэтому линия шага прямая.
+     * <p>Прямой шаг упирался в забор: направление и скорость задавались, не
+     * спрашивая, свободна ли клетка и нет ли препятствия по пути. Точка
+     * принимается, только если в ней помещается тело и весь коридор до неё
+     * свободен.
      *
-     * <p>Скорость берётся как есть, без поправки на прицеливание: это не
-     * перемещение в стойке, а осознанный шаг из-под союзника. С
-     * {@link GuardianTuning#AIM_MOVE_FACTOR} (0.3) страж еле полз.
+     * <p>Кандидатов два (вбок влево и вправо на
+     * {@link GuardianTuning#ALLY_LANE_STEP_BLOCKS}), порядок задаёт
+     * {@link #chooseLaneSide}: сначала сторона, из которой линия огня уже
+     * свободна.
+     *
+     * @param target цель
+     * @return сторона, по которой можно идти, или {@link GuardianLaneRules.Side#NONE}
+     */
+    public GuardianLaneRules.Side startLaneStep(LivingEntity target) {
+        GuardianLaneRules.Side preferred = chooseLaneSide(target);
+        if (preferred == GuardianLaneRules.Side.NONE) {
+            return GuardianLaneRules.Side.NONE;
+        }
+        GuardianLaneRules.Side other = preferred == GuardianLaneRules.Side.LEFT
+                ? GuardianLaneRules.Side.RIGHT : GuardianLaneRules.Side.LEFT;
+        for (GuardianLaneRules.Side side : new GuardianLaneRules.Side[]{preferred, other}) {
+            GuardianLaneRules.Point aside = GuardianLaneRules.sideways(
+                    this.getX(), this.getZ(), target.getX(), target.getZ(),
+                    side == GuardianLaneRules.Side.RIGHT ? 1.0D : -1.0D);
+            if (this.canStepTo(aside.x(), aside.z())) {
+                return side;
+            }
+        }
+        return GuardianLaneRules.Side.NONE;
+    }
+
+    /**
+     * Шаг с линии огня в выбранную сторону.
      *
      * @param target        цель, от линии на которую уходим
      * @param side          сторона шага
-     * @param blocksPerTick скорость в блоках за тик
+     * @param blocksPerTick скорость в блоках за тик, без поправки на прицел
      */
     public void stepAsideOfTarget(LivingEntity target, GuardianLaneRules.Side side,
                                   double blocksPerTick) {
-        GuardianLaneRules.Point aside = GuardianLaneRules.sideways(this.getX(), this.getZ(),
-                target.getX(), target.getZ(),
-                side == GuardianLaneRules.Side.RIGHT ? 1.0D : -1.0D);
         this.guardianMoveControl.setKeepYaw(true);
         this.bodyFacesTarget = true;
-        this.guardianMoveControl.stepWorld(aside.x() - this.getX(), aside.z() - this.getZ(),
+        GuardianLaneRules.Point aside = GuardianLaneRules.sideways(
+                this.getX(), this.getZ(), target.getX(), target.getZ(),
+                side == GuardianLaneRules.Side.RIGHT ? 1.0D : -1.0D);
+        this.stepAsideWorld(aside.x() - this.getX(), aside.z() - this.getZ(),
                 blocksPerTick);
+    }
+
+    /**
+     * Помещается ли тело в точке и свободен ли весь коридор до неё.
+     *
+     * <p>Без этого шаг уходил в забор: проверялась одна точка, а препятствие
+     * по дороге — никак.
+     */
+    private boolean canStepTo(double x, double z) {
+        double dx = x - this.getX();
+        double dz = z - this.getZ();
+        for (double t = 0.35D; t <= 1.0001D; t += 0.325D) {
+            AABB at = this.getBoundingBox().move(dx * t, 0.0D, dz * t);
+            if (!this.level().noCollision(this, at)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
@@ -2111,6 +2175,25 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
      * поэтому страж может одновременно смотреть на врага и от него отходить.
      */
     public void moveDirectly(Vec3 direction, double speed) {
+        this.moveDirectly(direction, speed, true);
+    }
+
+    /**
+     * Шаг с линии огня вбок: мировой вектор, скорость не режется прицеливанием.
+     *
+     * <p>{@link #moveDirectly} умножает скорость на
+     * {@link GuardianTuning#AIM_MOVE_FACTOR} в стойке прицела — для
+     * перестановки из-под союзника это превращало шаг в медленное скольжение.
+     *
+     * @param dirX          направление шага по X
+     * @param dirZ          направление шага по Z
+     * @param blocksPerTick скорость в блоках за тик
+     */
+    public void stepAsideWorld(double dirX, double dirZ, double blocksPerTick) {
+        this.moveDirectly(new Vec3(dirX, 0.0D, dirZ), blocksPerTick, false);
+    }
+
+    private void moveDirectly(Vec3 direction, double speed, boolean aimSlowed) {
         if (this.isMeleeActive()) {
             return;
         }
@@ -2153,7 +2236,7 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         // время успевает подойти ещё на блок). На ходу скорость меняется плавно.
         // В стойке прицела/перезарядки цель скорости ниже, поэтому разгон и
         // торможение остаются такими же плавными, а не превращаются в рывок.
-        double targetSpeed = this.combatMoveSpeed(speed);
+        double targetSpeed = aimSlowed ? this.combatMoveSpeed(speed) : speed;
         this.moveSpeed = GuardianMoveRules.approachSpeed(this.moveSpeed, targetSpeed);
 
         Vec3 delta = this.getDeltaMovement();

@@ -313,8 +313,8 @@ public class GuardianRangedAttackGoal extends Goal {
         }
         if (this.laneStepTicks > 0) {
             this.laneStepTicks--;
-            // Линия уже свободна — шаг закончен. Раньше страж докручивал все
-            // отпущенные тики и проезжал мимо нужной точки.
+            // Шаг закончен, когда линия свободна или отведённые тики вышли.
+            // Раньше страж докручивал все тики и проезжал мимо точки.
             if (this.laneStepTicks == 0
                     || !this.guardian.isShotLaneBlockedByAlly(this.target)) {
                 this.laneStepTicks = 0;
@@ -338,18 +338,21 @@ public class GuardianRangedAttackGoal extends Goal {
             return false;
         }
 
-        GuardianLaneRules.Side side = this.guardian.chooseLaneSide(this.target);
         this.laneBlockedTicks = 0;
+        GuardianLaneRules.Side side = this.guardian.startLaneStep(this.target);
         if (side == GuardianLaneRules.Side.NONE) {
-            // Перекрыты обе стороны — короткий шаг не поможет.
+            // Нет ни свободной, ни достижимой стороны: стоим, пробуем позже.
             this.laneRetryTicks = GuardianTuning.ALLY_LANE_RETRY_TICKS;
+            GuardianTrace.event(this.guardian,
+                    "союзник на линии огня — уходить некуда, жду");
             return false;
         }
         this.laneStepSide = side;
         this.laneStepTicks = GuardianTuning.ALLY_LANE_STEP_TICKS;
         GuardianTrace.event(this.guardian,
-                "союзник на линии огня — шагаю " + side.name().toLowerCase());
-        this.guardian.stepAsideOfTarget(this.target, side, GuardianTuning.ALLY_LANE_STEP_SPEED);
+                "союзник на линии огня — иду " + side.name().toLowerCase());
+        this.guardian.stepAsideOfTarget(this.target, side,
+                GuardianTuning.ALLY_LANE_STEP_SPEED);
         return true;
     }
 

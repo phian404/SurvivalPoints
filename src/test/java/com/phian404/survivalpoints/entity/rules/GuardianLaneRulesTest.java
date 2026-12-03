@@ -62,6 +62,57 @@ class GuardianLaneRulesTest {
     }
 
     @Test
+    void shot_ray_is_checked_past_the_target() {
+        GuardianLaneRules.Point guard = eye(0.0D, 0.0D);
+        GuardianLaneRules.Point target = eye(10.0D, 0.0D);
+        // Союзник сразу за целью: пуля идёт дальше точки прицела.
+        assertFalse(GuardianLaneRules.intersects(guard, target, body(11.5D, 0.0D, 0.0D)),
+                "старая проверка обрывалась на цели");
+        assertTrue(GuardianLaneRules.intersectsAlong(guard, target,
+                        body(11.5D, 0.0D, 0.0D), 3.0D, 0.0D),
+                "продолжение луча видит союзника за целью");
+    }
+
+    @Test
+    void shot_ray_stops_at_the_extension_limit() {
+        GuardianLaneRules.Point guard = eye(0.0D, 0.0D);
+        GuardianLaneRules.Point target = eye(10.0D, 0.0D);
+        // Дальше 3 блоков за целью луч не продолжается.
+        assertFalse(GuardianLaneRules.intersectsAlong(guard, target,
+                        body(14.0D, 0.0D, 0.0D), 3.0D, 0.0D),
+                "за пределом продолжения союзник не мешает");
+    }
+
+    @Test
+    void shot_ray_has_a_margin_for_bullet_width() {
+        GuardianLaneRules.Point guard = eye(0.0D, 0.0D);
+        GuardianLaneRules.Point target = eye(10.0D, 0.0D);
+        // Край габарита в 0.2 от луча: луч нулевой толщины проходит рядом,
+        // а с запасом 0.35 — уже попадание в своего.
+        GuardianLaneRules.Box near = body(5.0D, 0.0D, 0.5D);
+        assertFalse(GuardianLaneRules.intersectsAlong(guard, target, near, 0.0D, 0.0D),
+                "без запаса луч проходит рядом");
+        assertTrue(GuardianLaneRules.intersectsAlong(guard, target, near, 0.0D, 0.35D),
+                "с запасом по толщине пули — перекрыто");
+
+        GuardianLaneRules.Box far = body(5.0D, 0.0D, 1.0D);
+        assertFalse(GuardianLaneRules.intersectsAlong(guard, target, far, 0.0D, 0.35D),
+                "дальше запаса — свободно");
+    }
+
+    @Test
+    void side_choice_uses_the_same_margin_as_the_shot() {
+        GuardianLaneRules.Point target = eye(10.0D, 0.0D);
+        // Габарит перекрывает левую боковую точку только с запасом: край
+        // габарита в 0.2 от левого луча.
+        List<GuardianLaneRules.Box> allies = List.of(body(5.0D, 0.0D, -1.0D));
+        assertEquals(GuardianLaneRules.Side.RIGHT,
+                GuardianLaneRules.chooseSide(target, eye(0.0D, -1.0D), eye(0.0D, 1.0D),
+                        allies, 0.0D, 0.35D),
+                "сторона, из которой выстрел всё равно перекрыт, не выбирается");
+    }
+
+    @Test
     void chooses_the_only_clear_side() {
         GuardianLaneRules.Point target = eye(10.0D, 0.0D);
         // Линия от левого глаза идёт через z = -0.5 на середине пути,

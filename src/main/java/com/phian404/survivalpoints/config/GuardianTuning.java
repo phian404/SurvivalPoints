@@ -478,6 +478,22 @@ public final class GuardianTuning {
      */
     public static final int ALLY_LANE_RETRY_TICKS = 60;
 
+    /**
+     * Запас по толщине пули вокруг габарита союзника, блоки.
+     *
+     * <p>Проверка линии — луч нулевой толщины, а у TaCZ есть разброс и отдача.
+     * Стрелять, когда пуля проходит вплотную к своему, нельзя.
+     */
+    public static final double ALLY_LANE_MARGIN = 0.35D;
+
+    /**
+     * На сколько блоков луч проверки продолжается за цель.
+     *
+     * <p>Пуля и стрела идут дальше точки прицела: союзник сразу за целью —
+     * тоже под выстрелом, а проверка «до цели» его не видит.
+     */
+    public static final double ALLY_LANE_BEHIND_BLOCKS = 3.0D;
+
     /** На какую дистанцию от врага страж отходит в панике, после чего ведёт огонь с места. */
     public static final double PANIC_RETREAT_DISTANCE = 10.0D;
 
