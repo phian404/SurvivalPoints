@@ -2374,25 +2374,9 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         float previousBodyYaw = this.bodyYaw;
         float previousHeadYaw = this.headYaw;
 
-        // --- Курс тела ---
-        float diff = Mth.wrapDegrees(desiredYaw - this.bodyYaw);
-        if (Math.abs(diff) <= GuardianTuning.FACE_SNAP_ANGLE) {
-            this.bodyYaw = desiredYaw;
-        } else {
-            float step = Mth.clamp(diff * GuardianTuning.FACE_SMOOTHING,
-                    -GuardianTuning.FACE_TURN_SPEED_DEG, GuardianTuning.FACE_TURN_SPEED_DEG);
-            this.bodyYaw = Mth.wrapDegrees(this.bodyYaw + step);
-        }
-
-        // --- Курс головы ---
-        float headDiff = Mth.wrapDegrees(desiredYaw - this.headYaw);
-        if (Math.abs(headDiff) <= GuardianTuning.FACE_SNAP_ANGLE) {
-            this.headYaw = desiredYaw;
-        } else {
-            float headStep = Mth.clamp(headDiff * GuardianTuning.FACE_SMOOTHING,
-                    -GuardianTuning.FACE_HEAD_SPEED_DEG, GuardianTuning.FACE_HEAD_SPEED_DEG);
-            this.headYaw = Mth.wrapDegrees(this.headYaw + headStep);
-        }
+        // --- Курс тела и головы: та же плавная доводка, что и в бою ---
+        this.advanceBodyYaw(desiredYaw);
+        this.advanceHeadYaw(desiredYaw);
         float headOffset = Mth.clamp(Mth.wrapDegrees(this.headYaw - this.bodyYaw),
                 -GuardianTuning.MAX_HEAD_YAW_OFFSET, GuardianTuning.MAX_HEAD_YAW_OFFSET);
         this.headYaw = Mth.wrapDegrees(this.bodyYaw + headOffset);
