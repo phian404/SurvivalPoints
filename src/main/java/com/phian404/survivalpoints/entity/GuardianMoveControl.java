@@ -1,6 +1,7 @@
 package com.phian404.survivalpoints.entity;
 
 import com.phian404.survivalpoints.entity.BaseGuardianEntity;
+import com.phian404.survivalpoints.entity.rules.GuardianMoveRules;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.control.MoveControl;
 
@@ -33,6 +34,13 @@ public class GuardianMoveControl extends MoveControl {
 
     /** Задан ли наш шаг (иначе моб идёт по маршруту или стоит). */
     private boolean ourActive = false;
+
+    /** Наш шаг задан направлением в мире, а не относительно курса тела. */
+    private boolean ourWorldStep = false;
+
+    /** Единичное мировое направление шага (X/Z). */
+    private double ourWorldX = 0.0D;
+    private double ourWorldZ = 0.0D;
 
     /** Держать ли курс тела (в бою — да, при движении по маршруту — нет). */
     private boolean keepYaw = true;
@@ -69,6 +77,7 @@ public class GuardianMoveControl extends MoveControl {
         this.ourForwards = forwards;
         this.ourRight = right;
         this.ourActive = true;
+        this.ourWorldStep = false;
 
         // Ванильный strafe() жёстко ставит speedModifier = 0.25, а фактическая
         // скорость = speedModifier * Attributes.MOVEMENT_SPEED. Ставим свой множитель.
@@ -77,9 +86,39 @@ public class GuardianMoveControl extends MoveControl {
                 / Math.max(0.01D, this.mob.getAttributeValue(Attributes.MOVEMENT_SPEED));
     }
 
+    /**
+     * Шаг в заданном мировом направлении, независимо от курса тела.
+     *
+     * <p>{@link #strafeWithSpeed} считает направление относительно {@code yRot},
+     * а в бою тело доворачивается на цель на {@code FACE_TURN_SPEED_DEG} за тик.
+     * Пока шаг идёт, курс меняется — и «шаг вбок» превращается в дугу. Здесь
+     * направление задано в мире, а вход движения пересчитывается каждый тик из
+     * текущего курса, поэтому линия шага прямая.
+     *
+     * @param dirX           компонента направления по X
+     * @param dirZ           компонента направления по Z
+     * @param blocksPerTick  скорость в блоках за тик
+     */
+    public void stepWorld(double dirX, double dirZ, double blocksPerTick) {
+        double length = Math.sqrt(dirX * dirX + dirZ * dirZ);
+        if (length < 1.0E-6D) {
+            return;
+        }
+        this.ourWorldX = dirX / length;
+        this.ourWorldZ = dirZ / length;
+        this.ourWorldStep = true;
+        this.ourActive = true;
+
+        // Операция и скорость — ванильные; вход движения подменим в tick().
+        this.strafe(0.0F, 1.0F);
+        this.speedModifier = blocksPerTick
+                / Math.max(0.01D, this.mob.getAttributeValue(Attributes.MOVEMENT_SPEED));
+    }
+
     /** Отменить наш шаг: дальше моб либо идёт по маршруту, либо стоит. */
     public void clearStrafe() {
         this.ourActive = false;
+        this.ourWorldStep = false;
     }
 
     /** Держать курс тела (в бою — да, при движении по маршруту — нет). */
@@ -186,8 +225,16 @@ public class GuardianMoveControl extends MoveControl {
         if (this.ourActive) {
             // MoveControl мог обнулить наш шаг (состояние WAIT) или подменить
             // направление («вперёд» при непроходимом пути). Наш шаг важнее.
-            this.mob.setZza(this.ourForwards);
-            this.mob.setXxa(this.ourRight);
+            if (this.ourWorldStep) {
+                // Мировое направление переводим во вход движения текущего курса.
+                double[] input = GuardianMoveRules.inputForWorld(this.ourWorldX, this.ourWorldZ,
+                        this.mob.getYRot());
+                this.mob.setXxa((float) input[0]);
+                this.mob.setZza((float) input[1]);
+            } else {
+                this.mob.setZza(this.ourForwards);
+                this.mob.setXxa(this.ourRight);
+            }
         }
 
     }

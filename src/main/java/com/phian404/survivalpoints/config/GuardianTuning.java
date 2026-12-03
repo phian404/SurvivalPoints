@@ -453,11 +453,22 @@ public final class GuardianTuning {
     /** На сколько блоков вбок шагает страж, освобождая линию огня. */
     public static final double ALLY_LANE_STEP_BLOCKS = 1.6D;
 
-    /** Сколько тиков длится короткий боковой шаг. */
-    public static final int ALLY_LANE_STEP_TICKS = 8;
+    /**
+     * Сколько тиков длится короткий боковой шаг — предел, а не точная длина.
+     *
+     * <p>Шаг прекращается, как только линия огня освободилась, поэтому страж
+     * не проезжает мимо нужной точки. Предел покрывает
+     * {@link #ALLY_LANE_STEP_BLOCKS} целиком.
+     */
+    public static final int ALLY_LANE_STEP_TICKS = 20;
 
-    /** Скорость бокового шага, блоков за тик. */
-    public static final double ALLY_LANE_STEP_SPEED = 0.18D;
+    /**
+     * Скорость бокового шага, блоков за тик — темп шага, без поправки на прицел.
+     *
+     * <p>С {@link #AIM_MOVE_FACTOR} (0.3) от 0.18 оставалось 0.054: страж не
+     * шагал, а медленно скользил.
+     */
+    public static final double ALLY_LANE_STEP_SPEED = 0.10D;
 
     /**
      * Пауза перед повторной попыткой сдвига, если линия всё ещё перекрыта.
