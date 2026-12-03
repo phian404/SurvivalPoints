@@ -7,7 +7,6 @@ import com.phian404.survivalpoints.camp.model.CampRecord;
 import com.phian404.survivalpoints.camp.blockentity.CampRadioBlockEntity;
 import com.phian404.survivalpoints.init.ModBlockEntities;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
@@ -20,11 +19,9 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityTicker;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.StateDefinition;
-import net.minecraft.world.level.block.state.BlockBehaviour;
 // Material import removed — using fully qualified reference
 import net.minecraft.world.phys.BlockHitResult;
 
-import javax.annotation.Nullable;
 
 public class CampRadioBlock extends BaseEntityBlock {
     public static final BooleanProperty POWERED = net.minecraft.world.level.block.state.properties.BooleanProperty.create("powered");

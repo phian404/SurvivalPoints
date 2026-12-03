@@ -1,7 +1,6 @@
 package com.phian404.survivalpoints.camp.farm;
 
 import com.phian404.survivalpoints.camp.model.CampRecord;
-import com.phian404.survivalpoints.camp.model.CampSavedData;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;

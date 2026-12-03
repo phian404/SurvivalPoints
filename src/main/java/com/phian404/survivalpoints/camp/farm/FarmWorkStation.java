@@ -1,9 +1,7 @@
 package com.phian404.survivalpoints.camp.farm;
 
-import com.phian404.survivalpoints.camp.CampTuning;
 import com.phian404.survivalpoints.camp.model.CampRecord;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.BlockHitResult;

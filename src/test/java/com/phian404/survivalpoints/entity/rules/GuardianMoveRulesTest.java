@@ -4,7 +4,6 @@ import com.phian404.survivalpoints.config.GuardianTuning;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Движение стража: курс шага, разворот, разгон и поправки скорости. */
 class GuardianMoveRulesTest {

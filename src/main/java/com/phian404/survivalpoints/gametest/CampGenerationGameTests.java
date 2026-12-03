@@ -1,6 +1,5 @@
 package com.phian404.survivalpoints.gametest;
 
-import com.phian404.survivalpoints.camp.CampManager;
 import com.phian404.survivalpoints.camp.gen.CampGenerator;
 import com.phian404.survivalpoints.camp.gen.CampStructurePlacer;
 import com.phian404.survivalpoints.camp.model.CampPoi;
