@@ -1449,13 +1449,9 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         // Обновляем его по фактической готовности оружия, а не по синхронизированному
         // isWeaponRaised(): последний включает сам grace и иначе мог бы бесконечно
         // продлевать задержку, пока боевой goal активен.
-        if (!gun && !crossbow) {
-            this.combatPoseGraceTicks = 0;
-        } else if (raised) {
-            this.combatPoseGraceTicks = GuardianTuning.COMBAT_POSE_EXIT_DELAY_TICKS;
-        } else if (this.combatPoseGraceTicks > 0) {
-            this.combatPoseGraceTicks--;
-        }
+        this.combatPoseGraceTicks = GuardianAimRules.nextCombatPoseGraceTicks(
+                this.combatPoseGraceTicks, gun || crossbow, raised,
+                GuardianTuning.COMBAT_POSE_EXIT_DELAY_TICKS);
 
         // Grace сохраняет только позу и TaCZ aim. Реальная готовность raised по-прежнему
         // управляет gunAimTicks и стрельбой, поэтому это не задерживает выбор цели.
@@ -1465,9 +1461,8 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
             this.gunTraceRaised = raised;
             this.gunTraceUntilTick = this.tickCount + 20;
         }
-        this.gunAimTicks = gun && raised && !NpcGuns.isReloading(this) && !needsReload
-                ? Math.min(this.gunAimTicks + 1, GuardianTuning.GUN_AIM_SETTLE_TICKS)
-                : 0;
+        this.gunAimTicks = GuardianAimRules.nextAimTicks(this.gunAimTicks, gun, raised,
+                NpcGuns.isReloading(this), needsReload, GuardianTuning.GUN_AIM_SETTLE_TICKS);
         if (gun) {
             boolean reloading = NpcGuns.isReloading(this);
             boolean bolting = NpcGuns.isBolting(this);
@@ -1478,8 +1473,8 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
             // после такого сброса он может считать, что команда aim(true) уже отправлена.
             // Сверяем фактическое состояние TACZ и восстанавливаем прицел после
             // завершения операции, не заспамливая API во время самой операции.
-            boolean needsAimSync = this.gunAiming != poseRaised
-                    || (!reloading && !bolting && !drawing && taczAiming != poseRaised);
+            boolean needsAimSync = GuardianAimRules.needsAimSync(this.gunAiming, poseRaised,
+                    reloading, bolting, drawing, taczAiming);
             if (needsAimSync) {
                 this.gunAiming = poseRaised;
                 NpcGuns.setAiming(this, poseRaised);
