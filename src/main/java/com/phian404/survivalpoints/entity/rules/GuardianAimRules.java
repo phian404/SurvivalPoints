@@ -202,4 +202,73 @@ public final class GuardianAimRules {
         }
         return new StageDecision(Stage.STEADY, raised, raised ? Reason.READY : null);
     }
+
+    /**
+     * Следующее значение таймера боевой позы.
+     *
+     * <p>Таймер только продлевает позу после потери окна: пока окно разрешает
+     * подъём, он держится на полной задержке, а после него убывает. Без оружия
+     * поза не занимается вовсе.
+     *
+     * @param ticks          текущее значение
+     * @param armed          в руке оружие или арбалет
+     * @param raised         окно прицела разрешает подъём сейчас
+     * @param exitDelayTicks с какой задержки начинать после подъёма
+     * @return новое значение, не меньше нуля
+     */
+    public static int nextCombatPoseGraceTicks(int ticks, boolean armed, boolean raised,
+                                               int exitDelayTicks) {
+        if (!armed) {
+            return 0;
+        }
+        if (raised) {
+            return exitDelayTicks;
+        }
+        return Math.max(0, ticks - 1);
+    }
+
+    /**
+     * Следующее значение счётчика прицела.
+     *
+     * <p>Счётчик растёт только когда ствол поднят и не занят перезарядкой:
+     * столько тиков страж держит прицел до выстрела. Любое из условий
+     * сбрасывает его в ноль, иначе выстрел уходил бы сразу после перезарядки.
+     *
+     * @param ticks       текущее значение
+     * @param gun         в руке оружие TaCZ
+     * @param raised      окно прицела разрешает подъём
+     * @param reloading   идёт перезарядка
+     * @param needsReload магазин пуст, но патроны есть
+     * @param settleTicks сколько тиков нужно держать прицел
+     * @return новое значение в пределах {@code [0, settleTicks]}
+     */
+    public static int nextAimTicks(int ticks, boolean gun, boolean raised, boolean reloading,
+                                   boolean needsReload, int settleTicks) {
+        return gun && raised && !reloading && !needsReload
+                ? Math.min(ticks + 1, settleTicks)
+                : 0;
+    }
+
+    /**
+     * Пора ли переслать TaCZ команду aim.
+     *
+     * <p>Одного локального флага мало: он может разойтись с модом, потому что
+     * TaCZ сам снимает aim при перезарядке и досылании. Сверку с фактическим
+     * состоянием делаем только когда мод не занят операцией — иначе команда
+     * спамила бы его посреди анимации.
+     *
+     * @param localAiming что сущность уже отправила в прошлый раз
+     * @param poseRaised  какой позы требует окно прицела с задержкой
+     * @param reloading   TaCZ перезаряжается
+     * @param bolting     TaCZ досылает патрон
+     * @param drawing     TaCZ показывает оружие
+     * @param taczAiming  фактическое состояние aim в TaCZ
+     * @return {@code true} — отправить команду и запомнить {@code poseRaised}
+     */
+    public static boolean needsAimSync(boolean localAiming, boolean poseRaised,
+                                       boolean reloading, boolean bolting, boolean drawing,
+                                       boolean taczAiming) {
+        return localAiming != poseRaised
+                || (!reloading && !bolting && !drawing && taczAiming != poseRaised);
+    }
 }

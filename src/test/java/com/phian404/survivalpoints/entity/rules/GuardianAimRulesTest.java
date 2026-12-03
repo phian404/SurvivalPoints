@@ -211,4 +211,47 @@ class GuardianAimRulesTest {
         assertEquals(40, GuardianAimRules.DRAW_WAIT_LIMIT);
         assertEquals(20, GuardianAimRules.DRAW_ANIM_LIMIT);
     }
+
+    @Test
+    void pose_grace_holds_while_raised_and_ticks_down_after() {
+        assertEquals(0, GuardianAimRules.nextCombatPoseGraceTicks(5, false, true, 10),
+                "голыми руками поза не занимается");
+        assertEquals(10, GuardianAimRules.nextCombatPoseGraceTicks(3, true, true, 10),
+                "пока окно разрешает подъём, таймер держится на полной задержке");
+        assertEquals(4, GuardianAimRules.nextCombatPoseGraceTicks(5, true, false, 10),
+                "после окна таймер убывает на тик");
+        assertEquals(0, GuardianAimRules.nextCombatPoseGraceTicks(0, true, false, 10),
+                "ниже нуля не уходит");
+    }
+
+    @Test
+    void aim_counter_grows_only_while_steady() {
+        assertEquals(1, GuardianAimRules.nextAimTicks(0, true, true, false, false, 20));
+        assertEquals(20, GuardianAimRules.nextAimTicks(20, true, true, false, false, 20),
+                "выше предела не растёт");
+        assertEquals(0, GuardianAimRules.nextAimTicks(7, true, true, true, false, 20),
+                "перезарядка сбрасывает прицел");
+        assertEquals(0, GuardianAimRules.nextAimTicks(7, true, true, false, true, 20),
+                "пустой магазин сбрасывает прицел");
+        assertEquals(0, GuardianAimRules.nextAimTicks(7, true, false, false, false, 20),
+                "опущенный ствол сбрасывает прицел");
+        assertEquals(0, GuardianAimRules.nextAimTicks(7, false, true, false, false, 20),
+                "не оружие — прицел не копится");
+    }
+
+    @Test
+    void aim_sync_sends_once_per_change_and_skips_busy_tacz() {
+        assertTrue(GuardianAimRules.needsAimSync(false, true, false, false, false, false),
+                "поза изменилась — команду отправляем");
+        assertFalse(GuardianAimRules.needsAimSync(true, true, false, false, false, true),
+                "всё совпало — молчим");
+        assertTrue(GuardianAimRules.needsAimSync(true, true, false, false, false, false),
+                "TaCZ сам снял aim — восстанавливаем");
+        assertFalse(GuardianAimRules.needsAimSync(true, true, true, false, false, false),
+                "во время перезарядки aim не трогаем");
+        assertFalse(GuardianAimRules.needsAimSync(true, true, false, true, false, false),
+                "во время досылания — не трогаем");
+        assertFalse(GuardianAimRules.needsAimSync(true, true, false, false, true, false),
+                "во время показа оружия — не трогаем");
+    }
 }
