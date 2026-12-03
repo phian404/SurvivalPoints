@@ -93,4 +93,56 @@ public final class CampPerimeterLayout {
         int sideways = Math.abs((x - gateX) * -faceStepZ + (z - gateZ) * faceStepX);
         return sideways <= halfWidth;
     }
+
+    /**
+     * Опоры северной и южной стен: от угла до угла включительно.
+     *
+     * <p>Углы ставятся один раз — обход этих стен идёт целиком, поэтому
+     * западная и восточная используют {@link #innerPostIndices(int)}.
+     */
+    public static int[] outerPostIndices(int side) {
+        int count = side / POST_STEP + 1;
+        int[] indices = new int[count];
+        for (int i = 0; i < count; i++) {
+            indices[i] = i * POST_STEP;
+        }
+        return indices;
+    }
+
+    /** Опоры западной и восточной стен: только внутренние клетки, без углов. */
+    public static int[] innerPostIndices(int side) {
+        int count = Math.max(0, (side - 1) / POST_STEP);
+        int[] indices = new int[count];
+        for (int i = 0; i < count; i++) {
+            indices[i] = (i + 1) * POST_STEP;
+        }
+        return indices;
+    }
+
+    /** Опоры по краям проёма ворот — их поднимают на четвёртый ярус. */
+    public static int[] gatePostIndices(int side) {
+        int center = side / 2;
+        return new int[]{center - 2, center + 2};
+    }
+
+    /**
+     * Клетки проёма, которые обшиваются глухими панелями на всех ярусах.
+     *
+     * <p>Средняя клетка проёма не входит: её занимает створка двери.
+     */
+    public static int[] gateBlindIndices(int side) {
+        int center = side / 2;
+        return new int[]{center - 1, center + 1};
+    }
+
+    /**
+     * Весь проём ворот по порядку — под проволоку над перемычкой.
+     *
+     * <p>Проволока идёт через все три клетки: она замыкается на поднятые
+     * опоры проёма, поэтому среднюю клетку пропускать нельзя.
+     */
+    public static int[] gateSpanIndices(int side) {
+        int center = side / 2;
+        return new int[]{center - 1, center, center + 1};
+    }
 }
