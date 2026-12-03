@@ -685,13 +685,9 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         boolean combatGoalActive = this.isCombatGoalActive();
         ItemStack heldWeapon = this.getMainHandItem();
         boolean gunInHand = NpcGuns.isGun(heldWeapon);
-        if (!hasFacingTarget || !gunInHand) {
-            this.gunFacingGraceTicks = 0;
-        } else if (combatGoalActive && this.isWeaponRaised()) {
-            this.gunFacingGraceTicks = 5;
-        } else if (this.gunFacingGraceTicks > 0) {
-            this.gunFacingGraceTicks--;
-        }
+        this.gunFacingGraceTicks = GuardianAimRules.nextFacingGraceTicks(
+                this.gunFacingGraceTicks, hasFacingTarget, gunInHand, combatGoalActive,
+                this.isWeaponRaised(), GuardianTuning.GUN_FACING_GRACE_TICKS);
 
         boolean facing = this.shouldFaceTarget();
         if (this.entityData.get(DATA_FACING_TARGET) != facing) {
@@ -889,16 +885,12 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
     public boolean shouldFaceTarget() {
         LivingEntity target = this.getTarget();
         boolean hasLiveTarget = target != null && target.isAlive();
-        if (hasLiveTarget && (this.isCombatGoalActive() || this.hasRallyPoint())) {
-            return true;
-        }
-
-        // После потери цели сохраняем последний курс только на время выхода
-        // из боевой позы. Это визуальный гистерезис, а не удержание цели.
         ItemStack held = this.getMainHandItem();
-        boolean rangedWeapon = NpcGuns.isGun(held) || held.is(Items.CROSSBOW);
-        return rangedWeapon && (this.combatPoseGraceTicks > 0
-                || (hasLiveTarget && NpcGuns.isGun(held) && this.gunFacingGraceTicks > 0));
+        boolean gunInHand = NpcGuns.isGun(held);
+        boolean rangedWeapon = gunInHand || held.is(Items.CROSSBOW);
+        return GuardianAimRules.shouldFaceTarget(hasLiveTarget, this.isCombatGoalActive(),
+                this.hasRallyPoint(), rangedWeapon, gunInHand, this.combatPoseGraceTicks,
+                this.gunFacingGraceTicks);
     }
 
     /** Имена активных голов — для диагностической команды /sp_guard. */
@@ -1045,9 +1037,10 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         // мира, перезагрузка. Экипировку поправит общий syncEquipmentToState()
         // ниже в tick() — состояние к этому моменту уже пересчитано.
         if (this.eating) {
-            if (this.eatPulse > 0) {
-                this.eatPulse--;
-            } else {
+            GuardianAimRules.EatPulse pulse = GuardianAimRules.nextEatPulse(this.eatPulse, true,
+                    GuardianTuning.EAT_PULSE_TIMEOUT_TICKS);
+            this.eatPulse = pulse.pulse();
+            if (pulse.expired()) {
                 this.setEating(false);
                 GuardianTrace.event(this, "watchdog: флаг еды снят (гол еды не подтверждает)");
             }

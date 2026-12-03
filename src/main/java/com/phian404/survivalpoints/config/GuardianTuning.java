@@ -178,6 +178,12 @@ public final class GuardianTuning {
      */
     public static final int ROUTE_FACING_GRACE_TICKS = 5;
 
+    /**
+     * Сколько тиков держать визуальный разворот к цели после временной потери
+     * боевого гола (GoalSelector сбрасывает его между задачами).
+     */
+    public static final int GUN_FACING_GRACE_TICKS = 5;
+
     // ==================== Разворот тела ====================
 
     /**

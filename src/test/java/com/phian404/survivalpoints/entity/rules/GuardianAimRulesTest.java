@@ -240,6 +240,49 @@ class GuardianAimRulesTest {
     }
 
     @Test
+    void facing_grace_is_held_while_raised_and_released_without_target() {
+        assertEquals(5, GuardianAimRules.nextFacingGraceTicks(2, true, true, true, true, 5));
+        assertEquals(0, GuardianAimRules.nextFacingGraceTicks(5, false, true, true, true, 5),
+                "без живой цели гистерезис снимается");
+        assertEquals(0, GuardianAimRules.nextFacingGraceTicks(5, true, false, true, true, 5),
+                "без оружия TACZ гистерезис не нужен");
+        assertEquals(3, GuardianAimRules.nextFacingGraceTicks(4, true, true, false, false, 5),
+                "вне подъёма убывает");
+        assertEquals(0, GuardianAimRules.nextFacingGraceTicks(0, true, true, false, false, 5),
+                "ниже нуля не уходит");
+    }
+
+    @Test
+    void facing_follows_live_target_and_grace_only() {
+        assertTrue(GuardianAimRules.shouldFaceTarget(true, true, false, true, true, 0, 0),
+                "боевой гол — разворот по цели");
+        assertTrue(GuardianAimRules.shouldFaceTarget(true, false, true, true, true, 0, 0),
+                "точка сбора тоже держит разворот");
+        assertFalse(GuardianAimRules.shouldFaceTarget(false, false, false, true, true, 0, 0),
+                "цели нет и гистерезиса нет — не разворачиваемся");
+        assertTrue(GuardianAimRules.shouldFaceTarget(false, false, false, true, true, 4, 0),
+                "гистерезис боевой позы ещё держит разворот");
+        assertTrue(GuardianAimRules.shouldFaceTarget(true, false, false, true, true, 0, 3),
+                "гистерезис TACZ держит разворот при живой цели");
+        assertFalse(GuardianAimRules.shouldFaceTarget(true, false, false, false, false, 7, 7),
+                "без оружия в руке разворот не нужен");
+    }
+
+    @Test
+    void eat_watchdog_expires_one_tick_after_zero() {
+        assertEquals(19, GuardianAimRules.nextEatPulse(20, true, 20).pulse());
+        assertFalse(GuardianAimRules.nextEatPulse(20, true, 20).expired(),
+                "пульс держится, пока гол продлевает флаг");
+        assertFalse(GuardianAimRules.nextEatPulse(1, true, 20).expired());
+        assertEquals(0, GuardianAimRules.nextEatPulse(1, true, 20).pulse());
+        assertTrue(GuardianAimRules.nextEatPulse(0, true, 20).expired(),
+                "нуль без продления — флаг снимается");
+        assertEquals(0, GuardianAimRules.nextEatPulse(7, false, 20).pulse());
+        assertFalse(GuardianAimRules.nextEatPulse(7, false, 20).expired(),
+                "снятый флаг не гаснет повторно");
+    }
+
+    @Test
     void aim_sync_sends_once_per_change_and_skips_busy_tacz() {
         assertTrue(GuardianAimRules.needsAimSync(false, true, false, false, false, false),
                 "поза изменилась — команду отправляем");
