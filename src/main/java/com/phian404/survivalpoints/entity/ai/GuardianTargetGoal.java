@@ -2,7 +2,7 @@ package com.phian404.survivalpoints.entity.ai;
 
 import com.phian404.survivalpoints.entity.BaseGuardianEntity;
 import com.phian404.survivalpoints.config.GuardianTuning;
-import com.phian404.survivalpoints.debug.PerfDiagnostics;
+import com.phian404.survivalpoints.entity.GuardianDiagnostics;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.monster.Monster;
@@ -39,11 +39,11 @@ public class GuardianTargetGoal extends Goal {
             return false;
         }
 
-        boolean diag = PerfDiagnostics.isGuardianTargetDiagnosticsEnabled();
+        boolean diag = GuardianDiagnostics.isTargetSearchMeasured();
         long start = diag ? System.nanoTime() : 0L;
         LivingEntity result = this.findNearestMonster();
         if (diag) {
-            PerfDiagnostics.addGuardianTargetSearch(false, System.nanoTime() - start);
+            GuardianDiagnostics.addTargetSearch(false, System.nanoTime() - start);
         }
         return result != null;
     }
@@ -52,11 +52,11 @@ public class GuardianTargetGoal extends Goal {
     public void tick() {
         this.lastScanTick = this.guardian.tickCount;
 
-        boolean diag = PerfDiagnostics.isGuardianTargetDiagnosticsEnabled();
+        boolean diag = GuardianDiagnostics.isTargetSearchMeasured();
         long start = diag ? System.nanoTime() : 0L;
         LivingEntity nearest = this.findNearestMonster();
         if (diag) {
-            PerfDiagnostics.addGuardianTargetSearch(true, System.nanoTime() - start);
+            GuardianDiagnostics.addTargetSearch(true, System.nanoTime() - start);
         }
         if (nearest != null) {
             this.guardian.setTarget(nearest);
@@ -86,12 +86,12 @@ public class GuardianTargetGoal extends Goal {
             return null;
         }
 
-        boolean diag = PerfDiagnostics.isGuardianTargetDiagnosticsEnabled();
+        boolean diag = GuardianDiagnostics.isTargetSearchMeasured();
         return this.guardian.level().getEntitiesOfClass(LivingEntity.class,
                         this.guardian.getBoundingBox().inflate(GuardianTuning.TARGET_DETECT_DISTANCE),
                         e -> this.isHostile(e) && e.isAlive()
                                 && !this.guardian.isTargetUnreachable(e)
-                                && (diag ? PerfDiagnostics.recordGuardianTargetLosCheck() : true)
+                                && (diag ? GuardianDiagnostics.recordTargetLosCheck() : true)
                                 && this.guardian.hasLineOfSight(e))
                 .stream()
                 .min(Comparator.comparingDouble(this.guardian::distanceToSqr))

@@ -2,7 +2,11 @@ package com.phian404.survivalpoints.entity;
 
 import com.phian404.survivalpoints.config.GuardianTuning;
 import com.phian404.survivalpoints.debug.GuardianTrace;
+import com.phian404.survivalpoints.debug.PerfDiagnostics;
 import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.pathfinder.Node;
 import net.minecraft.world.level.pathfinder.NodeEvaluator;
@@ -737,5 +741,55 @@ public final class GuardianDiagnostics {
                 .append(this.describeMotionTrail());
 
         GuardianTrace.always(sb.toString());
+    }
+
+    // ==================== Замеры для профилирования ====================
+
+    /**
+     * Замер перестройки маршрута: время уходит в счётчики {@code /sp_perf}.
+     *
+     * <p>Сущность и её цели дергают диагностику только отсюда: прямой импорт
+     * {@link PerfDiagnostics} размазывал отладочную интеграцию по поведению
+     * стража и мешал менять её отдельно.
+     *
+     * @param nanos длительность перестройки
+     */
+    public static void addPathRebuild(long nanos) {
+        PerfDiagnostics.addPathRebuild(nanos);
+    }
+
+    /**
+     * Сводка по нагрузке сервера в момент удара по стражу.
+     *
+     * @param level   серверный уровень
+     * @param guardian ударенный страж
+     * @param source  источник урона
+     * @param amount  величина урона
+     */
+    public static void onHurt(ServerLevel level, Entity guardian, DamageSource source, float amount) {
+        PerfDiagnostics.onGuardianHurt(level, guardian, source, amount);
+    }
+
+    /** Включены ли замеры поиска цели ({@code /sp_perf}). */
+    public static boolean isTargetSearchMeasured() {
+        return PerfDiagnostics.isGuardianTargetDiagnosticsEnabled();
+    }
+
+    /**
+     * Замер одного прохода поиска цели.
+     *
+     * @param fromTick {@code true} для обычного тика, {@code false} для проверки
+     */
+    public static void addTargetSearch(boolean fromTick, long nanos) {
+        PerfDiagnostics.addGuardianTargetSearch(fromTick, nanos);
+    }
+
+    /**
+     * Учесть проверку обзора при поиске цели.
+     *
+     * @return значение предиката, чтобы вызов оставался в цепочке условий
+     */
+    public static boolean recordTargetLosCheck() {
+        return PerfDiagnostics.recordGuardianTargetLosCheck();
     }
 }
