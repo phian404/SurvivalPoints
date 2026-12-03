@@ -18,7 +18,6 @@ import com.phian404.survivalpoints.config.GuardianFeatureFlags;
 import com.phian404.survivalpoints.config.GuardianTuning;
 
 import com.phian404.survivalpoints.debug.GuardianTrace;
-import com.phian404.survivalpoints.debug.PerfDiagnostics;
 import com.phian404.survivalpoints.event.ModEntityEvents;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
@@ -2200,7 +2199,7 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         if (this.navRetargetTimer <= 0 || targetMoved || speedChanged) {
             long start = System.nanoTime();
             this.getNavigation().moveTo(x, y, z, speed);
-            PerfDiagnostics.addPathRebuild(System.nanoTime() - start);
+            GuardianDiagnostics.addPathRebuild(System.nanoTime() - start);
             this.navTargetX = x;
             this.navTargetY = y;
             this.navTargetZ = z;
@@ -2616,7 +2615,7 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
             this.diagnostics.noteHurt(this);
             // Сводка по нагрузке сервера в момент удара (если включён /sp_perf on).
             if (!this.level().isClientSide && this.level() instanceof ServerLevel serverLevel) {
-                PerfDiagnostics.onGuardianHurt(serverLevel, this, source, amount);
+                GuardianDiagnostics.onHurt(serverLevel, this, source, amount);
             }
         }
         return hurt;
