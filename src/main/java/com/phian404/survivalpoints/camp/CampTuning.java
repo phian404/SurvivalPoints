@@ -13,6 +13,21 @@ public final class CampTuning {
     private CampTuning() {
     }
 
+    // ==================== Идентификаторы модулей и слотов ====================
+
+    /** Модуль вышки. */
+    public static final String WATCHTOWER_MODULE = "survivalpoints:watchtower";
+    /** Модуль фермы первого уровня. */
+    public static final String FARM_MODULE_LVL1 = "survivalpoints:farm_lvl1";
+    /** Модуль фермы второго уровня (апгрейд). */
+    public static final String FARM_MODULE_LVL2 = "survivalpoints:farm_lvl2";
+    /** Id слота вышки. */
+    public static final String WATCHTOWER_SLOT = "watchtower";
+    /** Id слота фермы. */
+    public static final String FARM_SLOT = "farm";
+    /** Насколько за периметром лагеря проверяется ровная земля под дорожки. */
+    public static final int EDGE_PROBE_STEPS = 3;
+
     // ==================== Размеры лагеря ====================
 
     /** Компактный аванпост 21×21 (периметр 0..20 по локальным координатам). */

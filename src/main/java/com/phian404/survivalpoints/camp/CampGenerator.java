@@ -26,6 +26,13 @@ import java.util.Set;
 
 import javax.annotation.Nullable;
 
+import static com.phian404.survivalpoints.camp.CampTuning.EDGE_PROBE_STEPS;
+import static com.phian404.survivalpoints.camp.CampTuning.FARM_MODULE_LVL1;
+import static com.phian404.survivalpoints.camp.CampTuning.FARM_MODULE_LVL2;
+import static com.phian404.survivalpoints.camp.CampTuning.FARM_SLOT;
+import static com.phian404.survivalpoints.camp.CampTuning.WATCHTOWER_MODULE;
+import static com.phian404.survivalpoints.camp.CampTuning.WATCHTOWER_SLOT;
+
 /**
  * Генерация материального лагеря по плану {@link CampSitePlanner}.
  *
@@ -41,21 +48,6 @@ import javax.annotation.Nullable;
  * ({@link CampSitePlanner#plan}): здесь уже нет причин отказа — только застройка.
  */
 public class CampGenerator {
-
-    /** Модуль вышки. */
-    public static final String WATCHTOWER_MODULE = "survivalpoints:watchtower";
-
-    /** Модуль фермы первого уровня. */
-    public static final String FARM_MODULE_LVL1 = "survivalpoints:farm_lvl1";
-
-    /** Модуль фермы второго уровня (апгрейд). */
-    public static final String FARM_MODULE_LVL2 = "survivalpoints:farm_lvl2";
-
-    /** Id слота вышки. */
-    public static final String WATCHTOWER_SLOT = "watchtower";
-
-    /** Id слота фермы. */
-    public static final String FARM_SLOT = "farm";
 
     /**
      * Смещение конца дорожки от центра фермы (в локальных клетках).
@@ -127,16 +119,6 @@ public class CampGenerator {
      * несколько сотен блоков листвы.
      */
     private static final int CANOPY_BLOCK_LIMIT = 2048;
-
-    /**
-     * Глубина пробы окружающего рельефа в клетках.
-     *
-     * <p>Высота перехода у внешней границы полосы берётся не из одной
-     * клетки, а из медианы нескольких проб вдоль направления «от лагеря
-     * наружу». Одиночная проба попадала бы на ствол, яму или выступ и
-     * давала бы рваный край.
-     */
-    public static final int EDGE_PROBE_STEPS = 3;
 
     /**
      * Минимальный перепад, при котором вообще строится переход.
