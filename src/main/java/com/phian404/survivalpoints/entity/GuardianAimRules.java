@@ -134,4 +134,72 @@ public final class GuardianAimRules {
         }
         return new Window(true, raised, reason, maxRange, minRange);
     }
+
+    /** Сколько тиков страж ждёт команду показа оружия, прежде чем сдаться. */
+    public static final int DRAW_WAIT_LIMIT = 40;
+
+    /** Сколько тиков ждём анимацию показа оружия внутри TaCZ. */
+    public static final int DRAW_ANIM_LIMIT = 20;
+
+    /** Стадия обработки оружия в текущем тике. */
+    public enum Stage {
+        /** Патронов нет ни в магазине, ни в патроннике, ни в инвентаре. */
+        NO_AMMO,
+        /** Сначала показываем оружие: TaCZ снимает aim и роняет руки. */
+        DRAW,
+        /** Ждём анимацию показа, ствол в это время опущен. */
+        DRAW_RUNNING,
+        /** Ничего не ждём: стойка по решению окна, дальше — перезарядка. */
+        STEADY
+    }
+
+    /**
+     * Результат правила стадий.
+     *
+     * @param stage  что делать со счётчиками и командами TaCZ
+     * @param raised ствол можно поднимать прямо сейчас
+     * @param trace  причина для трассы; {@code null} — оставить причину окна
+     */
+    public record StageDecision(Stage stage, boolean raised, Reason trace) {
+    }
+
+    /**
+     * Выбрать стадию обработки оружия.
+     *
+     * <p>Порядок повторяет прежние ветки {@code updateWeaponRaised()}: пустой
+     * ствол отменяет всё, затем показ, затем анимация показа, и только потом
+     * перезарядка. Перезарядка не снимает стойку — она лишь перебивает строку
+     * трассы, поэтому {@link Reason#RELOAD_ACTIVE} возвращается и на стадиях
+     * {@link Stage#DRAW} и {@link Stage#DRAW_RUNNING}, где ствол опущен.
+     *
+     * <p>Правило ничего не меняет и не трогает TaCZ: счётчики ведёт сущность.
+     *
+     * @param hasAmmo       есть чем стрелять (магазин, патронник или инвентарь)
+     * @param drawn         TaCZ уже показал оружие
+     * @param drawing       TaCZ проигрывает анимацию показа
+     * @param reloadActive  идёт перезарядка
+     * @param raised        окно прицела разрешает подъём ствола
+     * @param drawWait      сколько тиков уже ждём команду показа
+     * @param drawAnimTicks сколько тиков уже ждём анимацию показа
+     * @return решение по стадии
+     */
+    public static StageDecision stage(boolean hasAmmo, boolean drawn, boolean drawing,
+                                      boolean reloadActive, boolean raised,
+                                      int drawWait, int drawAnimTicks) {
+        if (!hasAmmo) {
+            return new StageDecision(Stage.NO_AMMO, false, Reason.NO_AMMO);
+        }
+        if (raised && !drawn && drawWait < DRAW_WAIT_LIMIT) {
+            return new StageDecision(Stage.DRAW, false,
+                    reloadActive ? Reason.RELOAD_ACTIVE : Reason.DRAW);
+        }
+        if (raised && drawing && drawAnimTicks < DRAW_ANIM_LIMIT) {
+            return new StageDecision(Stage.DRAW_RUNNING, false,
+                    reloadActive ? Reason.RELOAD_ACTIVE : Reason.DRAW_RUNNING);
+        }
+        if (reloadActive) {
+            return new StageDecision(Stage.STEADY, raised, Reason.RELOAD_ACTIVE);
+        }
+        return new StageDecision(Stage.STEADY, raised, raised ? Reason.READY : null);
+    }
 }

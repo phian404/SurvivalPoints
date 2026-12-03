@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -113,5 +114,101 @@ class GuardianAimRulesTest {
         assertTrue(result.raised());
         assertEquals(GuardianAimRules.Reason.READY, result.reason());
         assertEquals("ready", result.reason().wire(), "трасса печатает прежнюю строку");
+    }
+
+    private static GuardianAimRules.StageDecision stage(boolean hasAmmo, boolean drawn,
+                                                        boolean drawing, boolean reloadActive,
+                                                        boolean raised, int drawWait,
+                                                        int drawAnimTicks) {
+        return GuardianAimRules.stage(hasAmmo, drawn, drawing, reloadActive, raised,
+                drawWait, drawAnimTicks);
+    }
+
+    @Test
+    void no_ammo_wins_over_draw_and_reload() {
+        GuardianAimRules.StageDecision result = stage(false, false, false, true, true, 0, 0);
+        assertEquals(GuardianAimRules.Stage.NO_AMMO, result.stage(), "пустой ствол отменяет всё");
+        assertFalse(result.raised());
+        assertEquals(GuardianAimRules.Reason.NO_AMMO, result.trace());
+        assertEquals("no_ammo", result.trace().wire(), "трасса печатает прежнюю строку");
+    }
+
+    @Test
+    void draw_stage_waits_until_limit_then_steadies() {
+        for (int ticks = 0; ticks < GuardianAimRules.DRAW_WAIT_LIMIT; ticks++) {
+            GuardianAimRules.StageDecision result = stage(true, false, false, false, true, ticks, 0);
+            assertEquals(GuardianAimRules.Stage.DRAW, result.stage(), "показ на тике " + ticks);
+            assertFalse(result.raised(), "пока оружие не показано, стойка не занимается");
+            assertEquals(GuardianAimRules.Reason.DRAW, result.trace());
+        }
+
+        GuardianAimRules.StageDecision exhausted = stage(true, false, false, false, true,
+                GuardianAimRules.DRAW_WAIT_LIMIT, 0);
+        assertEquals(GuardianAimRules.Stage.STEADY, exhausted.stage(),
+                "на пределе ожидания показ больше не ждём");
+        assertTrue(exhausted.raised(), "окно прицела остаётся в силе");
+        assertEquals(GuardianAimRules.Reason.READY, exhausted.trace());
+    }
+
+    @Test
+    void draw_running_stage_waits_until_limit_then_steadies() {
+        for (int ticks = 0; ticks < GuardianAimRules.DRAW_ANIM_LIMIT; ticks++) {
+            GuardianAimRules.StageDecision result = stage(true, true, true, false, true, 0, ticks);
+            assertEquals(GuardianAimRules.Stage.DRAW_RUNNING, result.stage(),
+                    "анимация показа на тике " + ticks);
+            assertFalse(result.raised());
+            assertEquals(GuardianAimRules.Reason.DRAW_RUNNING, result.trace());
+        }
+
+        GuardianAimRules.StageDecision exhausted = stage(true, true, true, false, true, 0,
+                GuardianAimRules.DRAW_ANIM_LIMIT);
+        assertEquals(GuardianAimRules.Stage.STEADY, exhausted.stage(),
+                "зависший счётчик TaCZ не запрещает прицел навсегда");
+        assertTrue(exhausted.raised());
+    }
+
+    @Test
+    void draw_takes_priority_over_draw_running() {
+        GuardianAimRules.StageDecision result = stage(true, false, true, false, true, 0, 0);
+        assertEquals(GuardianAimRules.Stage.DRAW, result.stage(),
+                "показ оружия идёт раньше анимации показа");
+        assertEquals(GuardianAimRules.Reason.DRAW, result.trace());
+    }
+
+    @Test
+    void reload_keeps_the_stance_raised() {
+        GuardianAimRules.StageDecision result = stage(true, true, false, true, true, 0, 0);
+        assertEquals(GuardianAimRules.Stage.STEADY, result.stage(), "перезарядка — не отдельная стадия");
+        assertTrue(result.raised(), "перезарядка не снимает визуальную стойку");
+        assertEquals(GuardianAimRules.Reason.RELOAD_ACTIVE, result.trace());
+        assertEquals("reload_active", result.trace().wire());
+    }
+
+    @Test
+    void reload_trace_wins_on_draw_stages() {
+        assertEquals(GuardianAimRules.Reason.RELOAD_ACTIVE,
+                stage(true, false, false, true, true, 0, 0).trace(),
+                "перезарядка перебивает строку показа");
+        assertEquals(GuardianAimRules.Reason.RELOAD_ACTIVE,
+                stage(true, true, true, true, true, 0, 0).trace(),
+                "перезарядка перебивает строку анимации показа");
+    }
+
+    @Test
+    void steady_without_reload_keeps_window_reason_when_lowered() {
+        GuardianAimRules.StageDecision raised = stage(true, true, false, false, true, 0, 0);
+        assertEquals(GuardianAimRules.Stage.STEADY, raised.stage());
+        assertEquals(GuardianAimRules.Reason.READY, raised.trace());
+
+        GuardianAimRules.StageDecision lowered = stage(true, true, false, false, false, 0, 0);
+        assertEquals(GuardianAimRules.Stage.STEADY, lowered.stage());
+        assertFalse(lowered.raised());
+        assertNull(lowered.trace(), "опущенный ствол сохраняет причину окна");
+    }
+
+    @Test
+    void stage_limits_match_the_timings_used_before() {
+        assertEquals(40, GuardianAimRules.DRAW_WAIT_LIMIT);
+        assertEquals(20, GuardianAimRules.DRAW_ANIM_LIMIT);
     }
 }
