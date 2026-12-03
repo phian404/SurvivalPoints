@@ -1,0 +1,53 @@
+// Init-скрипт для облачного прогона: запускать с `--init-script /tmp/noclient.gradle`.
+//
+// 1. Срезает клиентские runtime-зависимости (oculus, embeddium, ragdollified,
+//    cruor, tacz из Modrinth) — в облаке они не резолвятся, а для GameTest и
+//    компиляции не нужны. Коммитить в build.gradle это нельзя: локально моды
+//    нужны, поэтому правка живёт вне дерева.
+// 2. Создаёт заглушку libs/zombieawareness-1.20.1-1.13.1.jar, если её нет:
+//    без файла в flatDir-репозитории ForgeGradle не собирает deobf-артефакт
+//    tacz и compileJava падает с «Could not find blank:tacz-forge».
+//    После сборки заглушка удаляется, дерево остаётся чистым.
+
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
+def stubPath = 'libs/zombieawareness-1.20.1-1.13.1.jar'
+
+gradle.projectsLoaded { g ->
+    def stubJar = new File(g.rootProject.projectDir, stubPath)
+    if (!stubJar.exists()) {
+        stubJar.parentFile.mkdirs()
+        new ZipOutputStream(new FileOutputStream(stubJar)).withCloseable { zip ->
+            zip.putNextEntry(new ZipEntry('META-INF/MANIFEST.MF'))
+            zip.write('Manifest-Version: 1.0\n'.getBytes('UTF-8'))
+            zip.closeEntry()
+        }
+    }
+}
+
+gradle.buildFinished { g ->
+    new File(g.gradle.rootProject.projectDir, stubPath).delete()
+}
+
+gradle.projectsEvaluated {
+    gradle.rootProject.allprojects { p ->
+        p.configurations.configureEach { c ->
+            def n = c.name.toLowerCase()
+            try {
+                if (n.contains('runtime')) {
+                    c.withDependencies { deps ->
+                        deps.removeAll { d -> d.group == 'blank' || d.group == 'maven.modrinth' }
+                    }
+                } else if (n.contains('obfuscated')) {
+                    c.withDependencies { deps ->
+                        deps.removeAll { d ->
+                            d.group == 'maven.modrinth' ||
+                                    (d.group == 'blank' && d.name.toLowerCase().contains('zombieawareness'))
+                        }
+                    }
+                }
+            } catch (Throwable ignored) { }
+        }
+    }
+}
