@@ -1336,7 +1336,6 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
     private void updateWeaponRaised() {
         ItemStack weapon = this.getMainHandItem();
         boolean gun = NpcGuns.isGun(weapon);
-        boolean raised = false;
         boolean crossbow = weapon.is(Items.CROSSBOW);
         LivingEntity target = this.getTarget();
         boolean combat = this.isCombatGoalActive();
@@ -1344,37 +1343,26 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         boolean reloadActive = gun && NpcGuns.isReloading(this);
         boolean needsReload = false;
         boolean needsReloadChecked = false;
-        String lowerReason = !gun && !crossbow ? "not_ranged_weapon"
-                : !combat ? "combat_inactive"
-                : melee && !this.isPanicking() ? "melee_active"
-                : target == null ? "no_target"
-                : !target.isAlive() ? "target_dead"
-                : "not_ready";
-        if ((gun || crossbow) && combat && (!melee || this.isPanicking())
-                && target != null && target.isAlive()) {
-            // У оружия TACZ окно шире: им достают и на подходе, и вплотную,
-            // когда страж пятится от крипера. Арбалет живёт по старым числам.
-            double max = gun ? GuardianTuning.GUN_FIRE_MAX_DISTANCE : GuardianTuning.FIRE_MAX_DISTANCE;
-            double min = gun ? GuardianTuning.GUN_FIRE_MIN_DISTANCE : GuardianTuning.FIRE_MIN_DISTANCE;
-            double distance = this.distanceTo(target);
-            boolean visible = this.getSensing().hasLineOfSight(target);
-            if (distance > max) {
-                lowerReason = "out_of_range";
-            } else if (distance < min) {
-                lowerReason = "too_close";
-            } else if (!visible) {
-                lowerReason = "no_line_of_sight";
-            } else {
-                raised = true;
-                lowerReason = "ready";
-            }
-            if (raised && this.isRetreating() && !this.isStandoffReached()) {
-                // Первый рубеж ещё не занят, а враг подошёл ближе безопасной
-                // дистанции: сначала отход, оружие поднимем после него.
-                raised = false;
-                lowerReason = "retreat_to_safe_distance";
-                this.combatPoseGraceTicks = 0;
-            }
+        // Расстояние и обзор нужны только в боевом режиме: вне его правило
+        // отвечает раньше и лишних проверок мира не делает.
+        boolean armed = gun || crossbow;
+        boolean active = armed && combat && (!melee || this.isPanicking())
+                && target != null && target.isAlive();
+        double distance = active ? this.distanceTo(target) : 0.0D;
+        boolean visible = active && this.getSensing().hasLineOfSight(target);
+        GuardianAimRules.Window window = GuardianAimRules.window(gun, crossbow, combat, melee,
+                this.isPanicking(), target != null, target != null && target.isAlive(),
+                distance, visible, this.isRetreating(), this.isStandoffReached());
+        boolean raised = window.raised();
+        double max = window.maxRange();
+        double min = window.minRange();
+        String lowerReason = window.reason().wire();
+        if (window.reason() == GuardianAimRules.Reason.RETREAT_TO_SAFE_DISTANCE) {
+            // Первый рубеж ещё не занят, а враг подошёл ближе безопасной
+            // дистанции: сначала отход, оружие поднимем после него.
+            this.combatPoseGraceTicks = 0;
+        }
+        if (window.inWindow()) {
             if (gun) {
                 boolean hasAmmo = NpcGuns.hasAmmoToAim(this);
                 if (!hasAmmo) {
