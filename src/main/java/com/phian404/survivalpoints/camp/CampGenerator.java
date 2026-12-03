@@ -1242,19 +1242,12 @@ public class CampGenerator {
     public static String upgradeFarm(ServerLevel level, CampSavedData data, CampRecord record,
                                      String slotId, boolean force) {
         CampModuleSlot slot = record.getModuleSlot(slotId);
-        if (slot == null) {
-            return "Слот " + slotId + " не найден";
-        }
-        if (!FARM_SLOT.equals(slotId)) {
-            return "Апгрейд поддерживается только для слота " + FARM_SLOT;
-        }
-        if (!FARM_MODULE_LVL1.equals(slot.getModuleId())) {
-            return "В слоте " + slotId + " модуль " + slot.getModuleId()
-                    + " — апгрейд возможен только с " + FARM_MODULE_LVL1;
-        }
-        if (slot.isModified() && !force) {
-            return "Слот " + slotId + " изменён игроком. Апгрейд отменён "
-                    + "(принудительно — с force)";
+        String refusal = FarmUpgradeRules.check(slotId,
+                slot == null ? null
+                        : new FarmUpgradeRules.SlotState(slot.getModuleId(), slot.isModified()),
+                force);
+        if (refusal != null) {
+            return refusal;
         }
 
         Rotation rotation = CampStructurePlacer.rotationFromDegrees(slot.getRotation());
