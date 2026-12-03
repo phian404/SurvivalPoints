@@ -50,9 +50,9 @@ final class CampTerrainRules {
             int offset = baseOffset + probe;
             int x = center.getX() + dirX * offset;
             int z = center.getZ() + dirZ * offset;
-            int groundY = CampSitePlanner.findGroundY(level, x, z);
-            if (groundY == CampSitePlanner.FLUID_FOUND
-                    || groundY == CampSitePlanner.NO_GROUND) {
+            int groundY = CampTerrainProbe.findGroundY(level, x, z);
+            if (groundY == CampTerrainProbe.FLUID_FOUND
+                    || groundY == CampTerrainProbe.NO_GROUND) {
                 continue;
             }
             // Ярус грунта, а не ярус воздуха над ним: двор тоже считается
@@ -139,8 +139,8 @@ final class CampTerrainRules {
     static void fillEdgeColumn(ServerLevel level, int x, int z, int targetY) {
         // Грунт ищется той же функцией, что и при съёме высот: цветы и трава
         // не считаются поверхностью, иначе подсыпка начиналась бы выше неё.
-        int groundY = CampSitePlanner.findGroundY(level, x, z);
-        if (groundY == CampSitePlanner.FLUID_FOUND || groundY == CampSitePlanner.NO_GROUND) {
+        int groundY = CampTerrainProbe.findGroundY(level, x, z);
+        if (groundY == CampTerrainProbe.FLUID_FOUND || groundY == CampTerrainProbe.NO_GROUND) {
             return;
         }
         if (groundY >= targetY) {
