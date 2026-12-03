@@ -271,4 +271,92 @@ public final class GuardianAimRules {
         return localAiming != poseRaised
                 || (!reloading && !bolting && !drawing && taczAiming != poseRaised);
     }
+
+    /**
+     * Следующее значение гистерезиса визуального разворота.
+     *
+     * <p>Флаг нужен только у оружия TACZ и только пока боевой гол активен:
+     * он держит визуальный разворот на время, пока мод доигрывает позу
+     * прицеливания, и не даёт GoalSelector погасить её на один тик.
+     *
+     * @param ticks            текущее значение
+     * @param hasLiveTarget    цель есть и жива
+     * @param gunInHand        в руке оружие TACZ
+     * @param combatGoalActive боевой гол активен
+     * @param weaponRaised     поза «оружие поднято» сейчас действует
+     * @param holdTicks        сколько тиков держать
+     * @return новое значение, не меньше нуля
+     */
+    public static int nextFacingGraceTicks(int ticks, boolean hasLiveTarget, boolean gunInHand,
+                                           boolean combatGoalActive, boolean weaponRaised,
+                                           int holdTicks) {
+        if (!hasLiveTarget || !gunInHand) {
+            return 0;
+        }
+        if (combatGoalActive && weaponRaised) {
+            return holdTicks;
+        }
+        return Math.max(0, ticks - 1);
+    }
+
+    /**
+     * Должен ли страж визуально быть развёрнут к цели.
+     *
+     * <p>Пока боевой гол активен или есть точка сбора, разворот держится по
+     * цели. После боя остаётся только гистерезис выхода из позы: он не
+     * удерживает цель, а лишь не даёт фигуре дёрнуться в последний момент.
+     *
+     * @param hasLiveTarget       цель есть и жива
+     * @param combatGoalActive    боевой гол активен
+     * @param hasRallyPoint       есть точка сбора
+     * @param rangedWeapon        в руке оружие или арбалет
+     * @param gunInHand           в руке именно оружие TACZ
+     * @param poseGraceTicks      остаток гистерезиса боевой позы
+     * @param gunFacingGraceTicks остаток гистерезиса разворота
+     * @return {@code true} — развернуться к цели
+     */
+    public static boolean shouldFaceTarget(boolean hasLiveTarget, boolean combatGoalActive,
+                                           boolean hasRallyPoint, boolean rangedWeapon,
+                                           boolean gunInHand, int poseGraceTicks,
+                                           int gunFacingGraceTicks) {
+        if (hasLiveTarget && (combatGoalActive || hasRallyPoint)) {
+            return true;
+        }
+        return rangedWeapon && (poseGraceTicks > 0
+                || (hasLiveTarget && gunInHand && gunFacingGraceTicks > 0));
+    }
+
+    /**
+     * Итог тика сторожа флага еды.
+     *
+     * @param pulse   остаток пульса
+     * @param expired гол не подтвердил флаг — есть пора снимать
+     */
+    public record EatPulse(int pulse, boolean expired) {
+    }
+
+    /**
+     * Новое значение пульса флага еды и пора ли снимать сам флаг.
+     *
+     * <p>Гол еды обязан продлевать пульс каждый свой тик. Если подтверждения
+     * нет — гол оборван без {@code stop()} (выгрузка чанка, выход игрока,
+     * перезагрузка), и флаг еды гаснет сам.
+     *
+     * <p>Снятие происходит на следующем тике после нуля, а не вместе с ним:
+     * так гол успевает продлить пульс, не теряя последний тик.
+     *
+     * @param pulse        остаток пульса
+     * @param eating       флаг еды сейчас поднят
+     * @param timeoutTicks полная длительность пульса
+     * @return пульс после тика и признак истечения; при снятом флаге — {@code (0, false)}
+     */
+    public static EatPulse nextEatPulse(int pulse, boolean eating, int timeoutTicks) {
+        if (!eating) {
+            return new EatPulse(0, false);
+        }
+        if (pulse > 0) {
+            return new EatPulse(pulse - 1, false);
+        }
+        return new EatPulse(0, true);
+    }
 }
