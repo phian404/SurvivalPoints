@@ -3,6 +3,7 @@ package com.phian404.survivalpoints.init;
 import com.phian404.survivalpoints.SurvivalPointsMod;
 import com.phian404.survivalpoints.camp.block.CampGateBlock;
 import com.phian404.survivalpoints.camp.block.CampRadioBlock;
+import com.phian404.survivalpoints.camp.block.MeshGateBlock;
 import com.phian404.survivalpoints.camp.block.fence.MeshSectionBlock;
 import com.phian404.survivalpoints.camp.block.fence.PlankSectionBlock;
 import com.phian404.survivalpoints.camp.block.fence.PostBlock;
@@ -31,6 +32,10 @@ public final class ModBlocks {
 
     public static final RegistryObject<Block> CAMP_GATE =
             BLOCKS.register("camp_gate", CampGateBlock::new);
+
+    /** Калитка из сетки: та же дверь 1×2, полотно — рабица лагеря. */
+    public static final RegistryObject<Block> MESH_GATE =
+            BLOCKS.register("mesh_gate", MeshGateBlock::new);
 
     // === Модульные ограждения по спеке v1.1.7-final ===
     // Единственная система ограждений. Legacy camp_fence / camp_fence_post /

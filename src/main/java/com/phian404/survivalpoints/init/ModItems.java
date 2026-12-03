@@ -34,6 +34,10 @@ public final class ModItems {
             ITEMS.register("camp_gate", () -> new BlockItem(ModBlocks.CAMP_GATE.get(),
                     new Item.Properties()));
 
+    public static final RegistryObject<Item> MESH_GATE_ITEM =
+            ITEMS.register("mesh_gate", () -> new BlockItem(ModBlocks.MESH_GATE.get(),
+                    new Item.Properties()));
+
     public static final RegistryObject<Item> POST_ITEM =
             ITEMS.register("post", () -> new BlockItem(ModBlocks.POST.get(), new Item.Properties()));
 

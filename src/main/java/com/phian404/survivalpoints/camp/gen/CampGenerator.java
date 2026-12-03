@@ -490,7 +490,7 @@ public class CampGenerator {
         // проём целиком исключён из него (см. isGateSpan).
         for (int y = 0; y <= 2; y++) {
             for (int x : CampPerimeterLayout.gateBlindIndices(side)) {
-                placeSheet(level, plan.localToWorld(x, side, floorY + y),
+                placeMesh(level, plan.localToWorld(x, side, floorY + y),
                         plan.worldAxis(Direction.Axis.X), y + x);
             }
         }
@@ -590,7 +590,7 @@ public class CampGenerator {
         // (один ярус вверх) попадает ровно в верхнюю половину двери и заменяет
         // её панелью — дверь остаётся без верха, ломается и рассыпается.
         // Перемычка ставится через {@code above(2)}, на первый свободный ярус.
-        placeSheet(level, plan.getGatePos().above(2), plan.getGateWallAxis(), 1);
+        placeMesh(level, plan.getGatePos().above(2), plan.getGateWallAxis(), 1);
 
         // Проволока над проёмом на ярусе 3: идёт над перемычкой и глухими
         // панелями и замыкается на опоры проёма, поднятые до яруса 3 — их
@@ -658,6 +658,21 @@ public class CampGenerator {
         level.setBlock(pos, state, Block.UPDATE_CLIENTS);
     }
 
+    /** Поставить панель сетки с детерминированным выбором ржавого варианта. */
+    private static void placeMesh(ServerLevel level, BlockPos pos, Direction.Axis axis, int seed) {
+        int variant = Math.floorMod(seed, 5);
+        Block block;
+        if (variant == 1) {
+            block = ModBlocks.RUSTED_MESH_0.get();
+        } else if (variant == 3) {
+            block = ModBlocks.RUSTED_MESH_1.get();
+        } else {
+            block = ModBlocks.MESH_SECTION.get();
+        }
+        BlockState state = block.defaultBlockState().setValue(SectionBlock.AXIS, axis);
+        level.setBlock(pos, state, Block.UPDATE_CLIENTS);
+    }
+
     /** Поставить панель проволоки с детерминированным выбором ржавого варианта. */
     private static void placeWire(ServerLevel level, BlockPos pos, Direction.Axis axis) {
         int variant = Math.floorMod(pos.getX() * 3 + pos.getZ() * 5, 5);
@@ -674,11 +689,13 @@ public class CampGenerator {
     }
 
     /**
-     * Поставить створку ворот.
+     * Поставить калитку из сетки в проёме ворот.
      *
      * <p>Дверь смотрит на юг ({@code FACING = SOUTH}): она закрывает проём,
      * а игрок снаружи видит её лицевую сторону. Петля слева — створка
      * распахивается наружу, не уходя в толщу стены.
+     *
+     * <p>Полотно — сетка мода, поэтому сквозь закрытую калитку видно двор.
      *
      * @param level серверный уровень
      * @param pos   нижняя половина створки
@@ -686,7 +703,7 @@ public class CampGenerator {
      */
     private static void placeGateLeaf(ServerLevel level, BlockPos pos, Direction facing,
                                       DoorHingeSide hinge) {
-        BlockState lower = ModBlocks.CAMP_GATE.get().defaultBlockState()
+        BlockState lower = ModBlocks.MESH_GATE.get().defaultBlockState()
                 .setValue(DoorBlock.FACING, facing)
                 .setValue(DoorBlock.HINGE, hinge)
                 .setValue(DoorBlock.HALF, DoubleBlockHalf.LOWER);

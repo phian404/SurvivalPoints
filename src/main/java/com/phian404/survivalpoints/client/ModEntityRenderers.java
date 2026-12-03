@@ -39,6 +39,7 @@ public final class ModEntityRenderers {
         }
 
         cutout(ModBlocks.CAMP_GATE.get());
+        cutout(ModBlocks.MESH_GATE.get());
 
         // Модульные ограждения (спека v1.1.7-final, D-14):
         // wire, mesh и sheet — cutout: в их текстурах есть прозрачные пиксели.

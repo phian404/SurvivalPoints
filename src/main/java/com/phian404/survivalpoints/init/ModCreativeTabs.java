@@ -34,6 +34,7 @@ public class ModCreativeTabs {
                         // удалены при очистке старых попыток.
                         // См. .roo/plans/Fences/fence-legacy-cleanup-plan.md
                         output.accept(ModItems.CAMP_GATE_ITEM.get());
+                        output.accept(ModItems.MESH_GATE_ITEM.get());
                         output.accept(ModItems.BASE_GUARDIAN_SPAWN_EGG.get());
                         output.accept(ModItems.BASE_SURVIVOR_SPAWN_EGG.get());
                         output.accept(ModItems.NPC_DEBUG_WAND.get());
