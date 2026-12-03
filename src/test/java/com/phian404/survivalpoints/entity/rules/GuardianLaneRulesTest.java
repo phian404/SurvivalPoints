@@ -75,15 +75,40 @@ class GuardianLaneRulesTest {
     }
 
     @Test
-    void does_not_step_when_both_or_neither_side_is_clear() {
+    void steps_aside_when_both_sides_are_clear() {
         GuardianLaneRules.Point target = eye(10.0D, 0.0D);
+        // Союзник ровно перед стволом: обе боковые точки линию уже
+        // освобождают, но шаг всё равно обязателен — иначе страж стоит и
+        // молчит, хотя выстрел перекрыт.
+        List<GuardianLaneRules.Box> allies = List.of(body(5.0D, 0.0D, 0.0D));
+
+        GuardianLaneRules.Side side = GuardianLaneRules.chooseSide(target,
+                eye(0.0D, -1.5D), eye(0.0D, 1.5D), allies);
+        assertEquals(GuardianLaneRules.Side.LEFT, side,
+                "сцена симметрична — при равном удалении шагаем влево");
+    }
+
+    @Test
+    void steps_away_from_the_ally_when_both_sides_are_clear() {
+        GuardianLaneRules.Point target = eye(10.0D, 0.0D);
+        // Габарит стоит чуть левее ствола: линию перекрывает (z = 0 внутри
+        // [-0.45, 0.15]), а правая боковая точка от него дальше левой.
+        List<GuardianLaneRules.Box> allies = List.of(body(5.0D, 0.0D, -0.15D));
+
+        GuardianLaneRules.Side side = GuardianLaneRules.chooseSide(target,
+                eye(0.0D, -1.5D), eye(0.0D, 1.5D), allies);
+        assertEquals(GuardianLaneRules.Side.RIGHT, side,
+                "обе стороны свободны — шагаем туда, где союзник дальше");
+    }
+
+    @Test
+    void does_not_step_when_neither_side_is_clear() {
+        GuardianLaneRules.Point target = eye(10.0D, 0.0D);
+        // Боковые точки на z = ∓1; габариты на z = ∓0.5 перекрывают каждую из
+        // них (линия входит в z-диапазон [-0.8, -0.2] / [0.2, 0.8] на x = 5).
         assertEquals(GuardianLaneRules.Side.NONE,
                 GuardianLaneRules.chooseSide(target, eye(0.0D, -1.0D), eye(0.0D, 1.0D),
-                        List.of()),
-                "обе стороны свободны — шаг не нужен");
-        assertEquals(GuardianLaneRules.Side.NONE,
-                GuardianLaneRules.chooseSide(target, eye(0.0D, -1.0D), eye(0.0D, 1.0D),
-                        List.of(body(5.0D, 0.0D, -1.0D), body(5.0D, 0.0D, 1.0D))),
+                        List.of(body(5.0D, 0.0D, -0.5D), body(5.0D, 0.0D, 0.5D))),
                 "обе перекрыты — короткий шаг не поможет");
     }
 

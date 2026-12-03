@@ -99,11 +99,12 @@ public final class GuardianLaneRules {
     /**
      * Куда шагнуть, чтобы линия освободилась.
      *
-     * <p>Проверяются только две точки — вбок от текущей позиции. Если свободна
-     * ровно одна, шагаем туда; если обе или ни одна — не двигаемся: выбор
-     * стороны по «меньшему числу перекрытий» раскачивал бы стража из стороны
-     * в сторону, а при двух перекрытых сторонах короткий шаг всё равно не
-     * поможет.
+     * <p>Проверяются две точки — вбок от текущей позиции. Если свободна ровно
+     * одна, шагаем туда. Если обе — страж всё равно шагает: линия из текущей
+     * точки перекрыта, и именно это повод уйти. Сторону тогда выбирает
+     * удаление от габаритов союзников: шагаем туда, где до них дальше, а при
+     * равенстве — влево, чтобы страж не метался. Шага нет только когда
+     * перекрыты обе стороны: короткий шаг там всё равно не поможет.
      *
      * @param to       точка прицеливания
      * @param leftEye  глаз стража после шага влево
@@ -114,10 +115,31 @@ public final class GuardianLaneRules {
     public static Side chooseSide(Point to, Point leftEye, Point rightEye, List<Box> blockers) {
         boolean leftClear = !blocked(leftEye, to, blockers);
         boolean rightClear = !blocked(rightEye, to, blockers);
-        if (leftClear == rightClear) {
+        if (leftClear && rightClear) {
+            // Обе стороны свободны — уходим от союзника, а не наугад:
+            // сторона с большим удалением от габаритов стабильна и не заставит
+            // стража шагать туда-сюда.
+            return minDistanceSq(leftEye, blockers) >= minDistanceSq(rightEye, blockers)
+                    ? Side.LEFT : Side.RIGHT;
+        }
+        if (!leftClear && !rightClear) {
             return Side.NONE;
         }
         return leftClear ? Side.LEFT : Side.RIGHT;
+    }
+
+    private static double minDistanceSq(Point point, List<Box> blockers) {
+        double best = Double.MAX_VALUE;
+        for (Box box : blockers) {
+            double cx = (box.minX() + box.maxX()) * 0.5D;
+            double cy = (box.minY() + box.maxY()) * 0.5D;
+            double cz = (box.minZ() + box.maxZ()) * 0.5D;
+            double dx = point.x() - cx;
+            double dy = point.y() - cy;
+            double dz = point.z() - cz;
+            best = Math.min(best, dx * dx + dy * dy + dz * dz);
+        }
+        return best;
     }
 
     /**

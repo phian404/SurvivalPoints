@@ -1,5 +1,6 @@
 package com.phian404.survivalpoints.gametest;
 
+import com.phian404.survivalpoints.config.GuardianTuning;
 import com.phian404.survivalpoints.entity.BaseGuardianEntity;
 import com.phian404.survivalpoints.entity.rules.GuardianLaneRules;
 
@@ -108,6 +109,42 @@ public class GuardianLaneGameTests {
             GuardianLaneRules.Side side = guard.chooseLaneSide(target);
             if (side != GuardianLaneRules.Side.NONE) {
                 finish(helper, spawned, "при перекрытых сторонах выбран шаг " + side);
+                return;
+            }
+            finish(helper, spawned, null);
+        });
+    }
+
+    /**
+     * Союзник стоит ровно перед стволом: линия перекрыта, но обе боковые точки
+     * свободны. Страж обязан шагнуть, а не замирать без выстрела — регресс,
+     * в котором правило возвращало {@code NONE} и страж стоял за спиной союзника.
+     */
+    @GameTest(template = "empty3x3x3", timeoutTicks = 200)
+    public static void lane_step_happens_when_both_sides_are_clear(GameTestHelper helper) {
+        List<Entity> spawned = new ArrayList<>();
+        BaseGuardianEntity guard = spawnGuardian(helper, spawned, 0);
+        Zombie target = spawnMarker(helper, spawned, 8, 0);
+        spawnGuardian(helper, spawned, 4);
+
+        helper.runAfterDelay(SETTLE_TICKS, () -> {
+            if (!guard.isShotLaneBlockedByAlly(target)) {
+                finish(helper, spawned, "союзник прямо перед стволом не держит линию");
+                return;
+            }
+
+            GuardianLaneRules.Side side = guard.chooseLaneSide(target);
+            if (side == GuardianLaneRules.Side.NONE) {
+                finish(helper, spawned, "обе боковые точки свободны, а шаг не выбран");
+                return;
+            }
+
+            double step = side == GuardianLaneRules.Side.RIGHT
+                    ? GuardianTuning.ALLY_LANE_STEP_BLOCKS
+                    : -GuardianTuning.ALLY_LANE_STEP_BLOCKS;
+            guard.moveTo(guard.getX(), guard.getY(), guard.getZ() + step);
+            if (guard.isShotLaneBlockedByAlly(target)) {
+                finish(helper, spawned, "шаг " + side + " не освободил линию огня");
                 return;
             }
             finish(helper, spawned, null);
