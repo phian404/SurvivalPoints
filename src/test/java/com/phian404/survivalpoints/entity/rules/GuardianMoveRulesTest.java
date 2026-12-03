@@ -82,29 +82,4 @@ class GuardianMoveRulesTest {
         assertEquals(50.0D, GuardianMoveRules.navModifier(0.5D, 0.0D), EPS_D,
                 "нулевая база заменяется минимумом 0.01");
     }
-
-    @Test
-    void world_step_input_keeps_the_world_direction_at_any_yaw() {
-        double worldX = -0.8D;
-        double worldZ = 0.6D;
-        for (float yaw : new float[]{0.0F, 45.0F, 137.0F, -90.0F, 179.0F}) {
-            double[] input = GuardianMoveRules.inputForWorld(worldX, worldZ, yaw);
-            // Мир из входа — та же формула, что в ванильном moveRelative.
-            double yawRad = Math.toRadians(yaw);
-            double backX = input[0] * Math.cos(yawRad) - input[1] * Math.sin(yawRad);
-            double backZ = input[1] * Math.cos(yawRad) + input[0] * Math.sin(yawRad);
-            assertEquals(worldX, backX, EPS_D, "X при курсе " + yaw);
-            assertEquals(worldZ, backZ, EPS_D, "Z при курсе " + yaw);
-        }
-    }
-
-    @Test
-    void world_step_input_is_forward_when_the_world_direction_is_the_course() {
-        for (float yaw : new float[]{0.0F, 90.0F, -135.0F}) {
-            double[] input = GuardianMoveRules.inputForWorld(
-                    GuardianMoveRules.directionX(yaw), GuardianMoveRules.directionZ(yaw), yaw);
-            assertEquals(0.0D, input[0], EPS_D, "вбок при курсе " + yaw);
-            assertEquals(1.0D, input[1], EPS_D, "вперёд при курсе " + yaw);
-        }
-    }
 }

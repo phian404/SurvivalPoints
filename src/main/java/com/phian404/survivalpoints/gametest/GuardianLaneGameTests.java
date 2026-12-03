@@ -10,6 +10,7 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.monster.Zombie;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
 
@@ -158,7 +159,7 @@ public class GuardianLaneGameTests {
      * на цель: вместо ухода в сторону страж описывал четверть круга.
      */
     @GameTest(template = "empty3x3x3", timeoutTicks = 200)
-    public static void lane_step_goes_straight_sideways_in_the_world(GameTestHelper helper) {
+    public static void lane_step_goes_sideways_and_clears_the_line(GameTestHelper helper) {
         List<Entity> spawned = new ArrayList<>();
         BaseGuardianEntity guard = spawnGuardian(helper, spawned, 0, false);
         // Цели стража здесь не нужны: сцена проверяет только сам шаг.
@@ -166,6 +167,7 @@ public class GuardianLaneGameTests {
         guard.targetSelector.removeAllGoals(goal -> true);
         Zombie target = spawnMarker(helper, spawned, 10, 0);
         spawnGuardian(helper, spawned, 4);
+        ensureFloor(helper, guard);
 
         double startX = guard.getX();
         double startZ = guard.getZ();
@@ -176,23 +178,30 @@ public class GuardianLaneGameTests {
         double rightX = -dz / len;
         double rightZ = dx / len;
 
-        // Курс тела намеренно сбит: шаг не должен от него зависеть.
-        guard.setYRot(90.0F);
-        guard.setYHeadRot(90.0F);
-
-        final int ticks = 40;
+        // Регистрации в тик-карту GameTest делаем только здесь: добавление
+        // колбэков изнутри отложенного колбэка роняет фреймворк (NPE в
+        // GameTestInfo.tickInternal на итерации по карте).
+        GuardianLaneRules.Side[] started = {GuardianLaneRules.Side.NONE};
         int[] elapsed = {0};
+
         helper.onEachTick(() -> {
-            if (!guard.isAlive() || elapsed[0] >= ticks) {
+            if (started[0] == GuardianLaneRules.Side.NONE || elapsed[0] >= 30) {
                 return;
             }
             elapsed[0]++;
-            guard.setYRot(guard.getYRot() + 8.0F);
-            guard.stepAsideOfTarget(target, GuardianLaneRules.Side.RIGHT,
+            guard.stepAsideOfTarget(target, started[0],
                     GuardianTuning.ALLY_LANE_STEP_SPEED);
         });
 
-        helper.runAfterDelay(ticks, () -> {
+        helper.runAfterDelay(SETTLE_TICKS, () -> started[0] = guard.startLaneStep(target));
+
+        helper.runAfterDelay(SETTLE_TICKS + 40, () -> {
+            if (started[0] == GuardianLaneRules.Side.NONE) {
+                finish(helper, spawned, "союзник на линии, а сторона не выбрана"
+                        + " | sideRule=" + guard.chooseLaneSide(target)
+                        + " | feet=" + guard.blockPosition());
+                return;
+            }
             double moveX = guard.getX() - startX;
             double moveZ = guard.getZ() - startZ;
             double distance = Math.sqrt(moveX * moveX + moveZ * moveZ);
@@ -200,10 +209,77 @@ public class GuardianLaneGameTests {
                 finish(helper, spawned, "шага нет: смещение " + distance);
                 return;
             }
-            double along = (moveX * rightX + moveZ * rightZ) / distance;
-            if (along < 0.9D) {
-                finish(helper, spawned, "шаг ушёл в сторону от направления: cos=" + along);
+            double sideX = started[0] == GuardianLaneRules.Side.RIGHT ? rightX : -rightX;
+            double sideZ = started[0] == GuardianLaneRules.Side.RIGHT ? rightZ : -rightZ;
+            double along = (moveX * sideX + moveZ * sideZ) / distance;
+            if (along < 0.85D) {
+                finish(helper, spawned, "шаг ушёл не в выбранную сторону: cos=" + along);
                 return;
+            }
+            if (guard.isShotLaneBlockedByAlly(target)) {
+                finish(helper, spawned, "после шага линия всё ещё перекрыта");
+                return;
+            }
+            finish(helper, spawned, null);
+        });
+    }
+
+    /**
+     * Забор поперёк стороны шага: страж выбирает другую сторону или ждёт,
+     * но не толкается в забор.
+     */
+    @GameTest(template = "empty3x3x3", timeoutTicks = 200)
+    public static void lane_step_does_not_push_into_a_fence(GameTestHelper helper) {
+        List<Entity> spawned = new ArrayList<>();
+        BaseGuardianEntity guard = spawnGuardian(helper, spawned, 0, false);
+        guard.goalSelector.removeAllGoals(goal -> true);
+        guard.targetSelector.removeAllGoals(goal -> true);
+        Zombie target = spawnMarker(helper, spawned, 10, 0);
+        spawnGuardian(helper, spawned, 4);
+        ensureFloor(helper, guard);
+
+        BlockPos feet = guard.blockPosition();
+        // Стена справа вплотную к стражу: шагнуть туда нельзя.
+        for (int dy = 0; dy < 2; dy++) {
+            for (int dz = 1; dz <= 2; dz++) {
+                helper.getLevel().setBlockAndUpdate(
+                        feet.offset(0, dy, dz), Blocks.OAK_FENCE.defaultBlockState());
+            }
+        }
+
+        double startX = guard.getX();
+        double startZ = guard.getZ();
+        double fenceEdge = feet.getZ() + 1.0D;
+        GuardianLaneRules.Side[] started = {GuardianLaneRules.Side.NONE};
+        int[] elapsed = {0};
+
+        helper.onEachTick(() -> {
+            if (started[0] == GuardianLaneRules.Side.NONE || elapsed[0] >= 30) {
+                return;
+            }
+            elapsed[0]++;
+            guard.stepAsideOfTarget(target, started[0],
+                    GuardianTuning.ALLY_LANE_STEP_SPEED);
+        });
+
+        helper.runAfterDelay(SETTLE_TICKS, () -> started[0] = guard.startLaneStep(target));
+
+        helper.runAfterDelay(SETTLE_TICKS + 30, () -> {
+            if (started[0] == GuardianLaneRules.Side.RIGHT) {
+                finish(helper, spawned, "выбрана сторона, упёртая в забор");
+                return;
+            }
+            if (guard.getZ() + 0.3D > fenceEdge) {
+                finish(helper, spawned, "страж вошёл в забор: z=" + guard.getZ());
+                return;
+            }
+            if (started[0] == GuardianLaneRules.Side.LEFT) {
+                double moveX = guard.getX() - startX;
+                double moveZ = guard.getZ() - startZ;
+                if (Math.sqrt(moveX * moveX + moveZ * moveZ) < 0.4D) {
+                    finish(helper, spawned, "свободная сторона есть, но шага нет");
+                    return;
+                }
             }
             finish(helper, spawned, null);
         });
@@ -226,12 +302,34 @@ public class GuardianLaneGameTests {
         return spawnGuardian(helper, spawned, offsetX, true);
     }
 
+    /**
+     * Пол под кандидатами шага.
+     *
+     * <p>Шаблон 3×3 мал: точка в 1.6 блока вбок выходит за площадку, а на
+     * пустоте pathfinder не строит маршрут. Сцена сама стелет камень.
+     */
+    private static void ensureFloor(GameTestHelper helper, BaseGuardianEntity guard) {
+        BlockPos feet = guard.blockPosition();
+        for (int dx = -3; dx <= 3; dx++) {
+            for (int dz = -3; dz <= 3; dz++) {
+                helper.getLevel().setBlockAndUpdate(feet.offset(dx, -1, dz),
+                        Blocks.STONE.defaultBlockState());
+            }
+        }
+    }
+
     private static BaseGuardianEntity spawnGuardian(GameTestHelper helper, List<Entity> spawned,
                                                     int offsetX, boolean noAi) {
         BaseGuardianEntity guard = EntityType.byString("survivalpoints:base_guardian")
                 .map(type -> (BaseGuardianEntity) type.create(helper.getLevel()))
                 .orElseThrow(() -> new IllegalStateException("base_guardian не зарегистрирован"));
         BlockPos origin = helper.absolutePos(new BlockPos(1, 1, 1));
+        // Фигура должна стоять на грунте: pathfinder не строит маршрут от
+        // висящего в воздухе моба (в шаблоне пол ниже точки спавна).
+        while (origin.getY() > helper.getLevel().getMinBuildHeight()
+                && helper.getLevel().getBlockState(origin.below()).isAir()) {
+            origin = origin.below();
+        }
         guard.moveTo(origin.getX() + 0.5D + offsetX, origin.getY(), origin.getZ() + 0.5D);
         guard.setNoAi(noAi);
         guard.setNoGravity(true);

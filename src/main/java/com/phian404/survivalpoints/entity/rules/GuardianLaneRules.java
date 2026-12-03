@@ -97,6 +97,67 @@ public final class GuardianLaneRules {
     }
 
     /**
+     * Пересекает ли габарит луч выстрела с запасом и продолжением за цель.
+     *
+     * <p>Отличие от {@link #intersects(Point, Point, Box)} — три поправки на
+     * реальный выстрел:
+     * <ul>
+     *   <li>луч продолжается на {@code beyond} блоков <b>за</b> точку прицела:
+     *       союзник, стоящий чуть позади цели, попадает под выстрел, а старая
+     *       проверка обрывалась на цели и его не видела;</li>
+     *   <li>габарит расширяется на {@code margin} блоков: пуля не точка, у
+     *       TaCZ есть разброс и отдача, и «прошло в десяти сантиметрах» — это
+     *       попадание в своего, а не чистая линия;</li>
+     *   <li>точка прицела — та же, по которой стреляет оружие (глаз цели), а
+     *       не пояс: проверяется тот луч, которым действительно стреляют.</li>
+     * </ul>
+     *
+     * @param from   глаз стрелка
+     * @param to     точка прицеливания (глаз цели)
+     * @param beyond продолжение луча за цель, блоки
+     * @param margin запас по толщине пули, блоки
+     * @param box    габарит союзника
+     * @return {@code true} — союзник под выстрелом
+     */
+    public static boolean intersectsAlong(Point from, Point to, Box box,
+                                          double beyond, double margin) {
+        double dx = to.x() - from.x();
+        double dy = to.y() - from.y();
+        double dz = to.z() - from.z();
+        double length = Math.sqrt(dx * dx + dy * dy + dz * dz);
+
+        Point end = to;
+        if (length > 1.0E-6D && beyond > 0.0D) {
+            end = new Point(to.x() + dx / length * beyond,
+                    to.y() + dy / length * beyond,
+                    to.z() + dz / length * beyond);
+        }
+        Box grown = new Box(box.minX() - margin, box.minY() - margin, box.minZ() - margin,
+                box.maxX() + margin, box.maxY() + margin, box.maxZ() + margin);
+        return intersects(from, end, grown);
+    }
+
+    /**
+     * Есть ли союзник под выстрелом — с запасом и продолжением за цель.
+     *
+     * @param from     глаз стрелка
+     * @param to       точка прицеливания (глаз цели)
+     * @param beyond   продолжение луча за цель, блоки
+     * @param margin   запас по толщине пули, блоки
+     * @param blockers габариты союзников
+     * @return {@code true} — стрелять нельзя
+     */
+    public static boolean blockedAlong(Point from, Point to, double beyond, double margin,
+                                       List<Box> blockers) {
+        for (Box box : blockers) {
+            if (intersectsAlong(from, to, box, beyond, margin)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * Куда шагнуть, чтобы линия освободилась.
      *
      * <p>Проверяются две точки — вбок от текущей позиции. Если свободна ровно
@@ -113,8 +174,24 @@ public final class GuardianLaneRules {
      * @return сторона шага или {@link Side#NONE}
      */
     public static Side chooseSide(Point to, Point leftEye, Point rightEye, List<Box> blockers) {
-        boolean leftClear = !blocked(leftEye, to, blockers);
-        boolean rightClear = !blocked(rightEye, to, blockers);
+        return chooseSide(to, leftEye, rightEye, blockers, 0.0D, 0.0D);
+    }
+
+    /**
+     * Куда шагнуть, чтобы линия освободилась — по тому же лучу, что и выстрел.
+     *
+     * @param to       точка прицеливания
+     * @param leftEye  глаз стража после шага влево
+     * @param rightEye глаз стража после шага вправо
+     * @param blockers габариты союзников
+     * @param beyond   продолжение луча за цель, блоки
+     * @param margin   запас по толщине пули, блоки
+     * @return сторона шага или {@link Side#NONE}
+     */
+    public static Side chooseSide(Point to, Point leftEye, Point rightEye, List<Box> blockers,
+                                  double beyond, double margin) {
+        boolean leftClear = !blockedAlong(leftEye, to, beyond, margin, blockers);
+        boolean rightClear = !blockedAlong(rightEye, to, beyond, margin, blockers);
         if (leftClear && rightClear) {
             // Обе стороны свободны — уходим от союзника, а не наугад:
             // сторона с большим удалением от габаритов стабильна и не заставит
