@@ -1,7 +1,7 @@
 package com.phian404.survivalpoints.client.render;
 
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.phian404.survivalpoints.client.SurvivorBodyModel;
+import com.phian404.survivalpoints.client.model.SurvivorBodyModel;
 import com.phian404.survivalpoints.client.model.SurvivorModel;
 import com.phian404.survivalpoints.entity.BaseSurvivorNpcEntity;
 import com.phian404.survivalpoints.entity.SurvivorSkin;

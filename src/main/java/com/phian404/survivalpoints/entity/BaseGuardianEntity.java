@@ -1,5 +1,9 @@
 package com.phian404.survivalpoints.entity;
 
+import com.phian404.survivalpoints.entity.rules.GuardianAimRules;
+import com.phian404.survivalpoints.entity.rules.GuardianFacingRules;
+import com.phian404.survivalpoints.entity.rules.GuardianMoveRules;
+import com.phian404.survivalpoints.entity.rules.GuardianShotRules;
 import com.phian404.survivalpoints.entity.role.SurvivorRole;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.damagesource.DamageSource;

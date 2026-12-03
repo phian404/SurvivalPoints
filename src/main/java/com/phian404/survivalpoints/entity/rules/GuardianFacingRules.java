@@ -1,4 +1,4 @@
-package com.phian404.survivalpoints.entity;
+package com.phian404.survivalpoints.entity.rules;
 
 import com.phian404.survivalpoints.config.GuardianTuning;
 

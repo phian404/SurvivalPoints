@@ -2,7 +2,6 @@ package com.phian404.survivalpoints.client.model;
 
 import com.phian404.survivalpoints.client.NativeGunAimPose;
 import com.phian404.survivalpoints.client.NpcReloadAnimation;
-import com.phian404.survivalpoints.client.SurvivorBodyModel;
 import com.phian404.survivalpoints.client.TaCZAimPose;
 import com.phian404.survivalpoints.config.GuardianTuning;
 import com.phian404.survivalpoints.entity.BaseGuardianEntity;
