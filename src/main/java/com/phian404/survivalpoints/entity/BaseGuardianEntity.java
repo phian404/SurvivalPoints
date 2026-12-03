@@ -2186,42 +2186,17 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         boolean headFirstTurn = GuardianFacingRules.headFirstTurn(this.bodyFacesTarget,
                 this.guardianMoveControl.isOurStepActive(), this.isRetreating(),
                 this.getDeltaMovement().horizontalDistanceSqr());
-        if (headFirstTurn) {
-            if (this.headLedTurnTarget == null || !this.headLedTurnTarget.equals(target.getUUID())) {
-                this.headLedTurnTarget = target.getUUID();
-                this.headLedBodyTurnActive = false;
-            }
-        } else {
-            this.headLedTurnTarget = null;
-            this.headLedBodyTurnActive = false;
-        }
 
-        if (headFirstTurn) {
-            // Этап 1: голова поворачивается к новой цели, пока корпус остаётся
-            // на месте. При отклонении около 40° включается этап 2, и корпус
-            // начинает сопровождать голову до совмещения с направлением цели.
-            this.advanceHeadYaw(desiredYaw);
-            float targetOffset = Mth.wrapDegrees(desiredYaw - this.bodyYaw);
-            float headOffset = GuardianFacingRules.headOffset(this.headYaw, this.bodyYaw,
-                    GuardianTuning.MAX_HEAD_YAW_OFFSET);
-            this.headYaw = Mth.wrapDegrees(this.bodyYaw + headOffset);
-
-            if (GuardianFacingRules.headReachedTurnStart(headOffset, targetOffset)
-                    && !this.headLedBodyTurnActive) {
-                this.headLedBodyTurnActive = true;
-            }
-
-            // Этап 2: корпус начинает прежний плавный доворот. Голова продолжает
-            // сопровождать цель и постепенно возвращается от предельного угла.
-            if (this.headLedBodyTurnActive && this.advanceBodyYaw(desiredYaw)) {
-                this.headLedBodyTurnActive = false;
-            }
-        } else {
-            // В движении и при отступлении оставляем прежнее одновременное
-            // наведение: это не меняет направление шага и механику стрельбы.
-            this.advanceBodyYaw(desiredYaw);
-            this.advanceHeadYaw(desiredYaw);
-        }
+        // Двухэтапный разворот «голова → корпус» целиком считает правило:
+        // смена цели, порог старта корпуса и возврат головы к корпусу.
+        GuardianFacingRules.HeadLedTurnResult turn = GuardianFacingRules.headLedTurn(
+                new GuardianFacingRules.HeadLedTurnState(this.bodyYaw, this.headYaw,
+                        this.headLedTurnTarget, this.headLedBodyTurnActive),
+                desiredYaw, target.getUUID(), headFirstTurn);
+        this.bodyYaw = turn.bodyYaw();
+        this.headYaw = turn.headYaw();
+        this.headLedTurnTarget = turn.targetId();
+        this.headLedBodyTurnActive = turn.bodyTurnActive();
 
         boolean gunAiming = NpcGuns.isGun(this.getMainHandItem())
                 && this.gunFacingGraceTicks > 0;

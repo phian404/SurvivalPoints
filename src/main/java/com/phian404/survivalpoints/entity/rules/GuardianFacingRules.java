@@ -2,6 +2,8 @@ package com.phian404.survivalpoints.entity.rules;
 
 import com.phian404.survivalpoints.config.GuardianTuning;
 
+import java.util.UUID;
+
 /**
  * Математика плавных поворотов стража — чистое правило без записи состояния.
  *
@@ -110,6 +112,90 @@ public final class GuardianFacingRules {
                 && Math.signum(headOffset) == Math.signum(targetOffset)
                 && Math.abs(headOffset) >= GuardianTuning.BODY_TURN_START_DEG
                         - GuardianTuning.FACE_SNAP_ANGLE;
+    }
+
+    /**
+     * Состояние последовательного разворота «голова → корпус» на входе тика.
+     *
+     * @param bodyYaw        курс корпуса, градусы
+     * @param headYaw        курс головы, градусы
+     * @param targetId       цель, ради которой идёт разворот, может быть {@code null}
+     * @param bodyTurnActive корпус уже догоняет голову
+     */
+    public record HeadLedTurnState(float bodyYaw, float headYaw, UUID targetId,
+            boolean bodyTurnActive) {
+    }
+
+    /**
+     * Состояние разворота после тика.
+     *
+     * @param bodyYaw        курс корпуса, градусы
+     * @param headYaw        курс головы, градусы
+     * @param targetId       цель, ради которой идёт разворот, может быть {@code null}
+     * @param bodyTurnActive корпус уже догоняет голову
+     */
+    public record HeadLedTurnResult(float bodyYaw, float headYaw, UUID targetId,
+            boolean bodyTurnActive) {
+    }
+
+    /**
+     * Один тик разворота к цели с последовательным ведением головы.
+     *
+     * <p>Пока {@code headFirstTurn} включён, работает двухэтапная схема: голова
+     * поворачивается к новой цели, корпус стоит; когда отклонение головы дошло
+     * до порога {@link GuardianTuning#BODY_TURN_START_DEG}, корпус начинает
+     * прежний плавный доворот, а голова продолжает сопровождать цель. Смена
+     * цели сбрасывает второй этап, чтобы корпус не догонял голову, повёрнутую
+     * к прежнему врагу.
+     *
+     * <p>Без последовательного ведения (в движении, при отступлении) корпус и
+     * голова доворачиваются одновременно — это не меняет направление шага.
+     *
+     * @param state        состояние на начало тика
+     * @param desiredYaw   курс на цель, градусы
+     * @param targetId     цель текущего тика
+     * @param headFirstTurn голова ведёт первой (см. {@link #headFirstTurn})
+     * @return состояние после тика
+     */
+    public static HeadLedTurnResult headLedTurn(HeadLedTurnState state, float desiredYaw,
+            UUID targetId, boolean headFirstTurn) {
+        float bodyYaw = state.bodyYaw();
+        float headYaw = state.headYaw();
+        UUID activeTarget = state.targetId();
+        boolean bodyTurnActive = state.bodyTurnActive();
+
+        if (headFirstTurn) {
+            if (activeTarget == null || !activeTarget.equals(targetId)) {
+                activeTarget = targetId;
+                bodyTurnActive = false;
+            }
+        } else {
+            activeTarget = null;
+            bodyTurnActive = false;
+        }
+
+        if (headFirstTurn) {
+            headYaw = advance(headYaw, desiredYaw, GuardianTuning.FACE_HEAD_SPEED_DEG).yaw();
+            float targetOffset = wrapDegrees(desiredYaw - bodyYaw);
+            float headOffset = headOffset(headYaw, bodyYaw, GuardianTuning.MAX_HEAD_YAW_OFFSET);
+            headYaw = wrapDegrees(bodyYaw + headOffset);
+
+            if (!bodyTurnActive && headReachedTurnStart(headOffset, targetOffset)) {
+                bodyTurnActive = true;
+            }
+            if (bodyTurnActive) {
+                YawStep step = advance(bodyYaw, desiredYaw, GuardianTuning.FACE_TURN_SPEED_DEG);
+                bodyYaw = step.yaw();
+                if (step.snapped()) {
+                    bodyTurnActive = false;
+                }
+            }
+        } else {
+            bodyYaw = advance(bodyYaw, desiredYaw, GuardianTuning.FACE_TURN_SPEED_DEG).yaw();
+            headYaw = advance(headYaw, desiredYaw, GuardianTuning.FACE_HEAD_SPEED_DEG).yaw();
+        }
+
+        return new HeadLedTurnResult(bodyYaw, headYaw, activeTarget, bodyTurnActive);
     }
 
     /**
