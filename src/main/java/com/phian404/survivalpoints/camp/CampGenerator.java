@@ -895,22 +895,23 @@ public class CampGenerator {
         for (int y = 0; y < 2; y++) {
             int worldY = floorY + y;
             for (int i = 0; i <= side; i++) {
-                if (isPostCell(i)) {
-                    continue;
-                }
                 // Северная стена — целиком.
-                if (!isWatchtowerCell(i, 0, side)) {
+                if (CampPerimeterLayout.isWallPanelCell(i, side,
+                        CampPerimeterLayout.Wall.NORTH)) {
                     fillSpan(level, plan, i, 0, worldY, Direction.Axis.X, y);
                 }
                 // Южная стена — с проёмом ворот и вышкой в углу.
-                if (!isGateSpan(i, side) && !isWatchtowerCell(i, side, side)) {
+                if (CampPerimeterLayout.isWallPanelCell(i, side,
+                        CampPerimeterLayout.Wall.SOUTH)) {
                     fillSpan(level, plan, i, side, worldY, Direction.Axis.X, y);
                 }
                 // Западная и восточная стены.
-                if (!isWatchtowerCell(0, i, side)) {
+                if (CampPerimeterLayout.isWallPanelCell(i, side,
+                        CampPerimeterLayout.Wall.WEST)) {
                     fillSpan(level, plan, 0, i, worldY, Direction.Axis.Z, y);
                 }
-                if (!isWatchtowerCell(side, i, side)) {
+                if (CampPerimeterLayout.isWallPanelCell(i, side,
+                        CampPerimeterLayout.Wall.EAST)) {
                     fillSpan(level, plan, side, i, worldY, Direction.Axis.Z, y);
                 }
             }
@@ -924,20 +925,19 @@ public class CampGenerator {
         Direction.Axis localX = Direction.Axis.X;
         Direction.Axis localZ = Direction.Axis.Z;
         for (int i = 0; i <= side; i++) {
-            if (!isWatchtowerCell(i, 0, side)) {
+            if (CampPerimeterLayout.isWallWireCell(i, side, CampPerimeterLayout.Wall.NORTH)) {
                 placeWire(level, plan.localToWorld(i, 0, wireY),
                         plan.worldAxis(localX));
             }
-            if (!isGateSpan(i, side) && !isGatePostCell(i, side)
-                    && !isWatchtowerCell(i, side, side)) {
+            if (CampPerimeterLayout.isWallWireCell(i, side, CampPerimeterLayout.Wall.SOUTH)) {
                 placeWire(level, plan.localToWorld(i, side, wireY),
                         plan.worldAxis(localX));
             }
-            if (!isWatchtowerCell(0, i, side)) {
+            if (CampPerimeterLayout.isWallWireCell(i, side, CampPerimeterLayout.Wall.WEST)) {
                 placeWire(level, plan.localToWorld(0, i, wireY),
                         plan.worldAxis(localZ));
             }
-            if (!isWatchtowerCell(side, i, side)) {
+            if (CampPerimeterLayout.isWallWireCell(i, side, CampPerimeterLayout.Wall.EAST)) {
                 placeWire(level, plan.localToWorld(side, i, wireY),
                         plan.worldAxis(localZ));
             }

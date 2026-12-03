@@ -145,4 +145,64 @@ public final class CampPerimeterLayout {
         int center = side / 2;
         return new int[]{center - 1, center, center + 1};
     }
+
+    /** Стена периметра в локальной сетке. */
+    public enum Wall {
+        /** Северная стена, {@code z = 0}. */
+        NORTH,
+        /** Южная стена с воротами, {@code z = side}. */
+        SOUTH,
+        /** Западная стена, {@code x = 0}. */
+        WEST,
+        /** Восточная стена, {@code x = side}. */
+        EAST
+    }
+
+    /**
+     * Клетка, в которой ставится панель стены.
+     *
+     * <p>Панели занимают ярусы 0 и 1 и пропускают опоры: опора — отдельный
+     * столб, панель поверх неё сломала бы венец стены. Южная стена
+     * дополнительно пропускает проём ворот и квадрат вышки, остальные —
+     * только квадрат вышки.
+     *
+     * @param index клетка вдоль стены
+     * @param side  сторона периметра в клетках
+     * @param wall  стена
+     * @return {@code true}, если на этой клетке стоит панель
+     */
+    public static boolean isWallPanelCell(int index, int side, Wall wall) {
+        if (isPostCell(index)) {
+            return false;
+        }
+        return switch (wall) {
+            case NORTH -> !isWatchtowerCell(index, 0, side);
+            case SOUTH -> !isGateSpan(index, side) && !isWatchtowerCell(index, side, side);
+            case WEST -> !isWatchtowerCell(0, index, side);
+            case EAST -> !isWatchtowerCell(side, index, side);
+        };
+    }
+
+    /**
+     * Клетка, в которой идёт проволока второго яруса.
+     *
+     * <p>У северной, западной и восточной стен проволока лежит на всех
+     * клетках, включая опоры. Южная стена пропускает проём и его опоры:
+     * опоры проёма подняты до яруса 3, и проволока заменила бы их верхний
+     * блок, а над клетками проёма проволока идёт на ярусе 3.
+     *
+     * @param index клетка вдоль стены
+     * @param side  сторона периметра в клетках
+     * @param wall  стена
+     * @return {@code true}, если на этой клетке идёт проволока
+     */
+    public static boolean isWallWireCell(int index, int side, Wall wall) {
+        return switch (wall) {
+            case NORTH -> !isWatchtowerCell(index, 0, side);
+            case SOUTH -> !isGateSpan(index, side) && !isGatePostCell(index, side)
+                    && !isWatchtowerCell(index, side, side);
+            case WEST -> !isWatchtowerCell(0, index, side);
+            case EAST -> !isWatchtowerCell(side, index, side);
+        };
+    }
 }
