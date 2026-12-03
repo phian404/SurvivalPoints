@@ -230,3 +230,33 @@ publishing {
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8' // Use the UTF-8 charset for Java compilation
 }
+
+// Быстрые тесты чистой логики: только классы без зависимостей от Minecraft
+// (раскладка периметра, правила рельефа, разбор дерева на подготовленных
+// блоках). Игровые сценарии остаются в GameTest: их поднимает
+// runGameTestServer, а здесь нужен только JUnit без загрузки игры.
+configurations {
+    // Только JUnit: тестовый прогон не должен тянуть Minecraft и моды.
+    fastTest {
+        canBeConsumed = false
+    }
+}
+
+dependencies {
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
+    fastTest 'org.junit.jupiter:junit-jupiter:5.10.2'
+    fastTest 'org.junit.platform:junit-platform-launcher'
+}
+
+tasks.named('test', Test).configure {
+    useJUnitPlatform()
+    // Тестовый classpath не тянет Minecraft и моды: чистые классы не
+    // импортируют net.minecraft, а клиентские runtime-моды (oculus,
+    // embeddium, tacz и другие) в облаке не резолвятся вовсе. Поэтому вместо
+    // testRuntimeClasspath берётся отдельная конфигурация только с JUnit.
+    classpath = files(sourceSets.test.output, sourceSets.main.output, configurations.fastTest)
+    testLogging {
+        events 'passed', 'failed', 'skipped'
+        exceptionFormat = 'full'
+    }
+}

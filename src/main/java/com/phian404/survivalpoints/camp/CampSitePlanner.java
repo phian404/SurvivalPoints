@@ -92,10 +92,10 @@ public final class CampSitePlanner {
      *
      * <p>Вышка занимает угловой квадрат периметра: её стены продолжают стены
      * лагеря, поэтому периметр пропускает эти клетки и примыкает к угловым
-     * опорам модуля. Число задано здесь, чтобы планировщик и генератор
-     * пользовались одним и тем же значением.
+     * опорам модуля. Число задано в {@link CampPerimeterLayout}, чтобы
+     * планировщик и раскладка периметра пользовались одним значением.
      */
-    public static final int WATCHTOWER_FOOTPRINT = 5;
+    public static final int WATCHTOWER_FOOTPRINT = CampPerimeterLayout.WATCHTOWER_FOOTPRINT;
 
     /** Маркер {@link #findGroundY}: в колонке встречена вода или лава. */
     public static final int FLUID_FOUND = Integer.MAX_VALUE;
