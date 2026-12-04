@@ -136,19 +136,31 @@ public class PostBeamGameTests {
         helper.assertTrue(eastBeam.getValue(PostBlock.END_NEG) == PostBlock.EndType.POST_NEG,
                 "брус вдоль X достраивает угол на север, где стоит второй брус: " + eastBeam);
         BlockState northBeam = level.getBlockState(north);
-        helper.assertTrue(northBeam.getValue(PostBlock.END_POS) == PostBlock.EndType.POST_POS,
-                "брус вдоль Z достраивает угол на восток: " + northBeam);
+        helper.assertTrue(northBeam.getValue(PostBlock.END_POS) == PostBlock.EndType.POST,
+                "брус вдоль Z углов не рисует — угол принадлежит брусу вдоль X: " + northBeam);
 
         AABB eastBox = eastBeam.getShape(level, east, null).bounds();
         helper.assertTrue(eastBox.minZ < 1.0E-4D, "угол восточного бруса доходит до северной грани: " + eastBox);
         helper.assertTrue(eastBox.maxZ < 13.0D / 16.0D, "угол есть только с одной стороны: " + eastBox);
         AABB northBox = northBeam.getShape(level, north, null).bounds();
-        helper.assertTrue(northBox.maxX > 0.999D, "угол северного бруса доходит до восточной грани: " + northBox);
+        helper.assertTrue(northBox.minX > 0.24D && northBox.maxX < 0.76D,
+                "у бруса вдоль Z остаётся обычный язык 8 px: " + northBox);
+
+        BlockPos south = postPos.south();
+        level.setBlock(south, post.setValue(PostBlock.AXIS, Direction.Axis.Z)
+                .setValue(PostBlock.END_NEG, PostBlock.EndType.POST), 3);
+        BlockState both = level.getBlockState(east);
+        helper.assertTrue(both.getValue(PostBlock.END_NEG) == PostBlock.EndType.POST_BOTH,
+                "брусы с обеих сторон столба дают двойной угол: " + both);
+        AABB bothBox = both.getShape(level, east, null).bounds();
+        helper.assertTrue(bothBox.minZ < 1.0E-4D && bothBox.maxZ > 0.999D,
+                "двойной угол накрывает всю ширину клетки: " + bothBox);
 
         level.destroyBlock(north, false);
+        level.destroyBlock(south, false);
         BlockState lonely = level.getBlockState(east);
         helper.assertTrue(lonely.getValue(PostBlock.END_NEG) == PostBlock.EndType.POST,
-                "без перпендикулярного бруса угол снимается: " + lonely);
+                "без перпендикулярных брусов угол снимается: " + lonely);
         helper.succeed();
     }
 

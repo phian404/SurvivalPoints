@@ -72,15 +72,17 @@ public class PostBlock extends Block implements SimpleWaterloggedBlock {
 
     /**
      * Тип торца бруса. {@code POST} — вертикальная опора, к которой брус
-     * приходит торцом; {@code POST_NEG}/{@code POST_POS} — то же, но сбоку
-     * стоит перпендикулярный брус, поэтому торец достраивает угол в его
-     * сторону. Остальные значения — полублок нужной половины.
+     * приходит торцом; {@code POST_NEG}/{@code POST_POS}/{@code POST_BOTH} —
+     * то же, но квадрат 4×4 у столба достраивается в сторону
+     * перпендикулярного бруса. Угол рисует только брус вдоль X, иначе два
+     * бруса в углу дают совпадающие грани и z-fighting.
      */
     public enum EndType implements StringRepresentable {
         NONE("none"),
         POST("post"),
         POST_NEG("post_neg"),
         POST_POS("post_pos"),
+        POST_BOTH("post_both"),
         SLAB_BOTTOM("slab_bottom"),
         SLAB_TOP("slab_top"),
         SLAB_DOUBLE("slab_double");
@@ -141,35 +143,33 @@ public class PostBlock extends Block implements SimpleWaterloggedBlock {
 
     /** Выступы к вертикальной опоре: 4 px наружу, сечение бруса. */
     /*
-     * Торец бруса в клетке столба: 4 px в глубину, 8 px по ширине грани.
-     * Вариант _NEG/_POS добавляет к нему квадрат 4×4 в ту сторону, где у
-     * столба стоит перпендикулярный брус: в углу рамки два бруса вместе
-     * закрывают внешний угол клетки столба. Без соседа выступа нет.
+     * Тоpцы бруса в клетке столба: 4 px в глубину, 8 px по ширине грани.
+     * Варианты _NEG/_POS/_BOTH добавляют квадрат 4×4 в ту сторону, где
+     * стоит перпендикулярный брус. Их рисует только брус вдоль X: в углу
+     * рамки угол строит одна сторона, иначе грани совпадают.
      */
     private static final VoxelShape TONGUE_NORTH =
             Block.box(4.0D, 8.0D, -4.0D, 12.0D, 16.0D, 0.0D);
-    private static final VoxelShape TONGUE_NORTH_NEG =
-            Block.box(0.0D, 8.0D, -4.0D, 12.0D, 16.0D, 0.0D);
-    private static final VoxelShape TONGUE_NORTH_POS =
-            Block.box(4.0D, 8.0D, -4.0D, 16.0D, 16.0D, 0.0D);
     private static final VoxelShape TONGUE_SOUTH =
             Block.box(4.0D, 8.0D, 16.0D, 12.0D, 16.0D, 20.0D);
-    private static final VoxelShape TONGUE_SOUTH_NEG =
-            Block.box(0.0D, 8.0D, 16.0D, 12.0D, 16.0D, 20.0D);
-    private static final VoxelShape TONGUE_SOUTH_POS =
-            Block.box(4.0D, 8.0D, 16.0D, 16.0D, 16.0D, 20.0D);
+
     private static final VoxelShape TONGUE_WEST =
             Block.box(-4.0D, 8.0D, 4.0D, 0.0D, 16.0D, 12.0D);
     private static final VoxelShape TONGUE_WEST_NEG =
             Block.box(-4.0D, 8.0D, 0.0D, 0.0D, 16.0D, 12.0D);
     private static final VoxelShape TONGUE_WEST_POS =
             Block.box(-4.0D, 8.0D, 4.0D, 0.0D, 16.0D, 16.0D);
+    private static final VoxelShape TONGUE_WEST_BOTH =
+            Block.box(-4.0D, 8.0D, 0.0D, 0.0D, 16.0D, 16.0D);
+
     private static final VoxelShape TONGUE_EAST =
             Block.box(16.0D, 8.0D, 4.0D, 20.0D, 16.0D, 12.0D);
     private static final VoxelShape TONGUE_EAST_NEG =
             Block.box(16.0D, 8.0D, 0.0D, 20.0D, 16.0D, 12.0D);
     private static final VoxelShape TONGUE_EAST_POS =
             Block.box(16.0D, 8.0D, 4.0D, 20.0D, 16.0D, 16.0D);
+    private static final VoxelShape TONGUE_EAST_BOTH =
+            Block.box(16.0D, 8.0D, 0.0D, 20.0D, 16.0D, 16.0D);
 
     /*
      * Продолжение полублока в клетку бруса: 4 px до торца бруса, во всю
@@ -311,24 +311,26 @@ public class PostBlock extends Block implements SimpleWaterloggedBlock {
     }
 
     /**
-     * Торец на конце бруса. Если за столбом с этой стороны стоит
-     * перпендикулярный брус, торец получает метку, в какую сторону
-     * достраивать угол: так в углу рамки появляется один квадрат 4×4,
-     * а у одиночного бруса у столба выступов нет.
+     * Торец на конце бруса. Квадрат 4×4 у столба достраивает только брус
+     * вдоль X: он проверяет перпендикулярные брусы с обеих сторон и ставит
+     * один или два угла. Брус вдоль Z углы не рисует никогда, поэтому в
+     * углу рамки грань строит ровно одна сторона и z-fighting невозможен.
      */
     private static EndType postAt(LevelReader level, BlockPos pos, Direction endDir, Direction perpDir) {
         EndType end = endAt(level, pos, endDir);
-        if (end != EndType.POST) {
+        if (end != EndType.POST || endDir.getAxis() != Direction.Axis.X) {
             return end;
         }
         BlockPos postPos = pos.relative(endDir);
-        if (isPerpendicularBeam(level, postPos.relative(perpDir), perpDir.getAxis())) {
+        boolean north = isPerpendicularBeam(level, postPos.relative(perpDir), perpDir.getAxis());
+        boolean south = isPerpendicularBeam(level, postPos.relative(perpDir.getOpposite()), perpDir.getAxis());
+        if (north && south) {
+            return EndType.POST_BOTH;
+        }
+        if (north) {
             return EndType.POST_NEG;
         }
-        if (isPerpendicularBeam(level, postPos.relative(perpDir.getOpposite()), perpDir.getAxis())) {
-            return EndType.POST_POS;
-        }
-        return EndType.POST;
+        return south ? EndType.POST_POS : EndType.POST;
     }
 
     private static boolean isPerpendicularBeam(LevelReader level, BlockPos pos, Direction.Axis axis) {
@@ -415,9 +417,9 @@ public class PostBlock extends Block implements SimpleWaterloggedBlock {
                 .setValue(SIDE_NEG, SideType.NONE)
                 .setValue(SIDE_POS, SideType.NONE);
         result = placeEnd(result, movedEndNeg, state.getValue(END_NEG),
-                movedAxis, cornerFor(state.getValue(END_NEG), axis, map));
+                cornerFor(state.getValue(END_NEG), axis, movedAxis, map));
         result = placeEnd(result, map.apply(endPos), state.getValue(END_POS),
-                movedAxis, cornerFor(state.getValue(END_POS), axis, map));
+                cornerFor(state.getValue(END_POS), axis, movedAxis, map));
         result = placeSide(result, movedAxis, movedSideNeg, state.getValue(SIDE_NEG));
         result = placeSide(result, movedAxis, map.apply(sideNeg.getOpposite()), state.getValue(SIDE_POS));
         return result;
@@ -429,7 +431,7 @@ public class PostBlock extends Block implements SimpleWaterloggedBlock {
      * может оказаться и слева, и справа от оси бруса.
      */
     private static BlockState placeEnd(BlockState state, Direction moved, EndType end,
-                                       Direction.Axis newAxis, EndType remapped) {
+                                       EndType remapped) {
         if (end == EndType.NONE) {
             return state;
         }
@@ -441,19 +443,19 @@ public class PostBlock extends Block implements SimpleWaterloggedBlock {
      * Новый тип торца после поворота/зеркала: угол остаётся у той же стороны
      * света, а признак NEG/POS считается уже от новой оси бруса.
      */
-    private static EndType cornerFor(EndType end, Direction.Axis oldAxis,
+    private static EndType cornerFor(EndType end, Direction.Axis oldAxis, Direction.Axis newAxis,
                                      java.util.function.UnaryOperator<Direction> map) {
-        if (end != EndType.POST_NEG && end != EndType.POST_POS) {
+        if (end != EndType.POST_NEG && end != EndType.POST_POS && end != EndType.POST_BOTH) {
             return end;
         }
+        if (newAxis != Direction.Axis.X) {
+            return EndType.POST;
+        }
+        if (end == EndType.POST_BOTH) {
+            return EndType.POST_BOTH;
+        }
         Direction corner = map.apply(cornerDir(end, oldAxis));
-        Direction.Axis newAxis = corner.getAxis().isVertical() ? oldAxis : perpendicularOf(corner);
         return corner == sideNegDir(newAxis) ? EndType.POST_NEG : EndType.POST_POS;
-    }
-
-    /** Горизонтальная ось, перпендикулярная направлению. */
-    private static Direction.Axis perpendicularOf(Direction dir) {
-        return dir.getAxis() == Direction.Axis.X ? Direction.Axis.Z : Direction.Axis.X;
     }
 
     /** Направление мира, куда смотрит квадрат 4×4 у торца: север/запад — NEG. */
@@ -623,10 +625,13 @@ public class PostBlock extends Block implements SimpleWaterloggedBlock {
                     : (negative ? TONGUE_NORTH : TONGUE_SOUTH);
             case POST_NEG -> alongX
                     ? (negative ? TONGUE_WEST_NEG : TONGUE_EAST_NEG)
-                    : (negative ? TONGUE_NORTH_NEG : TONGUE_SOUTH_NEG);
+                    : (negative ? TONGUE_NORTH : TONGUE_SOUTH);
             case POST_POS -> alongX
                     ? (negative ? TONGUE_WEST_POS : TONGUE_EAST_POS)
-                    : (negative ? TONGUE_NORTH_POS : TONGUE_SOUTH_POS);
+                    : (negative ? TONGUE_NORTH : TONGUE_SOUTH);
+            case POST_BOTH -> alongX
+                    ? (negative ? TONGUE_WEST_BOTH : TONGUE_EAST_BOTH)
+                    : (negative ? TONGUE_NORTH : TONGUE_SOUTH);
             case SLAB_BOTTOM -> PLATE_LOW[index];
             case SLAB_TOP -> PLATE_HIGH[index];
             case SLAB_DOUBLE -> PLATE_FULL[index];
