@@ -22,6 +22,7 @@ import com.phian404.survivalpoints.entity.BaseGuardianEntity;
 import com.phian404.survivalpoints.init.ModBlocks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
@@ -791,9 +792,44 @@ public class CampGenerator {
                 : CampWorkshopLayout.placements(workshopRooms(plan))) {
             BlockPos base = plan.localToWorld(placement.x(), placement.z(), plan.getFloorY() - 1);
             fillModuleBase(level, base, WORKSHOP_ID, plan.getWorkshopRotation());
-            CampStructurePlacer.placeModule(level, data, record,
-                    WORKSHOP_SLOT_PREFIX + index++, WORKSHOP_ID, 0, base,
+            CampStructurePlacer.PlacementResult result = CampStructurePlacer.placeModule(level, data,
+                    record, WORKSHOP_SLOT_PREFIX + index, WORKSHOP_ID, 0, base,
                     plan.getWorkshopRotation());
+            // Мастерская в лагере одна: верстаки остаются в первой комнате, из
+            // остальных снимаются. Иначе лагерь из двух-трёх комнат даёт столько
+            // же мастерских — по одному набору верстаков в каждой.
+            if (index > 0 && result.isSuccess()) {
+                clearWorkbenches(level, result.getBounds());
+            }
+            index++;
+        }
+    }
+
+    /**
+     * Убрать верстаки TaCZ из комнаты, оставив навес и фонарь.
+     *
+     * <p>Отбор по пространству имён {@code tacz}: в шаблоне мастерской это
+     * единственные блоки мода, а ссылаться на его классы из генератора нельзя —
+     * в облачных прогонах мод вырезан.
+     *
+     * @param level  серверный уровень
+     * @param bounds габарит поставленной комнаты
+     */
+    private static void clearWorkbenches(ServerLevel level, CampModuleSlot.SlotBounds bounds) {
+        for (int y = bounds.getMinY(); y <= bounds.getMaxY(); y++) {
+            for (int x = bounds.getMinX(); x <= bounds.getMaxX(); x++) {
+                for (int z = bounds.getMinZ(); z <= bounds.getMaxZ(); z++) {
+                    BlockPos pos = new BlockPos(x, y, z);
+                    BlockState state = level.getBlockState(pos);
+                    if (state.isAir()
+                            || !"tacz".equals(BuiltInRegistries.BLOCK.getKey(state.getBlock())
+                            .getNamespace())) {
+                        continue;
+                    }
+                    level.setBlock(pos, Blocks.AIR.defaultBlockState(),
+                            Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+                }
+            }
         }
     }
 
