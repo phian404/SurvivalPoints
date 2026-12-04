@@ -7,7 +7,9 @@ import com.phian404.survivalpoints.camp.model.CampPoi;
 import com.phian404.survivalpoints.camp.model.CampPost;
 import com.phian404.survivalpoints.camp.model.CampRecord;
 import com.phian404.survivalpoints.camp.site.CampSitePlanner;
+import com.phian404.survivalpoints.camp.site.CampSiteRequest;
 import com.phian404.survivalpoints.camp.blockentity.CampRadioBlockEntity;
+import com.phian404.survivalpoints.init.ModBlocks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -69,6 +71,58 @@ public class CampGenerationGameTests {
             expectRadioKnowsCamp(helper, level, plan, record);
             expectFarmPlotsPlaced(helper, record);
             expectGatePostExists(helper, record, plan);
+        } finally {
+            CampManager.data(level).removeCamp(record.getId());
+        }
+        helper.succeed();
+    }
+
+    /**
+     * Автоматический лагерь: радио-блока в нём нет, якорь записи — центр двора.
+     *
+     * <p>Автоматические лагеря независимы от игрока: радио ставится только
+     * ручным путём. Без блока-якоря распустить лагерь разрушением нечем,
+     * поэтому якорем служит центр, и запись не должна на него опираться.
+     */
+    @GameTest(template = "empty3x3x3", timeoutTicks = 600, batch = "campGenerationAuto")
+    public static void auto_camp_is_built_without_radio(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos origin = helper.absolutePos(new BlockPos(0, 0, 0));
+        int centerX = origin.getX() + 16;
+        int centerZ = origin.getZ() + 16;
+        buildFlatPlatform(level, centerX, centerZ);
+
+        BlockPos request = new BlockPos(centerX, PLATFORM_Y + 1, centerZ);
+        CampSitePlanner.Outcome outcome = CampSitePlanner.plan(level,
+                new CampSiteRequest(CampSiteRequest.Source.AUTO_CELL, request, RADIUS),
+                CampSitePlanner.SearchMode.BEST_EFFORT);
+        if (!outcome.isSuccess()) {
+            helper.fail("планировщик отказал: " + outcome.status() + " — " + outcome.getRefusal());
+            return;
+        }
+        CampSitePlanner.Plan plan = outcome.getPlan();
+        if (plan.hasRadioAnchor()) {
+            helper.fail("автоматический план требует радио-якорь");
+            return;
+        }
+
+        CampRecord record = new CampRecord("gametest_auto", plan.getRadioPos(), RADIUS, null);
+        record.setCenter(plan.getCenter());
+        CampGenerator.prepareTerrain(level, plan);
+        CampManager.data(level).addCamp(record);
+        try {
+            CampGenerator.generate(level, plan, record);
+            CampGenerator.createPostsFromPois(record, plan);
+
+            if (!record.getAnchor().equals(plan.getCenter())) {
+                helper.fail("якорь автолагеря " + record.getAnchor()
+                        + " вместо центра " + plan.getCenter());
+                return;
+            }
+            BlockState atRadio = level.getBlockState(plan.getRadioPos());
+            if (atRadio.is(ModBlocks.CAMP_RADIO.get())) {
+                helper.fail("в автолагере стоит радио-блок: " + plan.getRadioPos());
+            }
         } finally {
             CampManager.data(level).removeCamp(record.getId());
         }
