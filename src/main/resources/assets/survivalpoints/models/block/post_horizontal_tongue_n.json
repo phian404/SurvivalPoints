@@ -13,16 +13,7 @@
         0
       ],
       "faces": {
-        "north": {
-          "uv": [
-            0,
-            0,
-            16,
-            16
-          ],
-          "texture": "#side",
-          "rotation": 90
-        },
+        "north": { "uv": [4, 4, 12, 12], "texture": "#top" },
         "east": {
           "uv": [
             0,

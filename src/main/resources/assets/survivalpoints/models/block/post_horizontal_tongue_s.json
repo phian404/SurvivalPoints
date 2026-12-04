@@ -5,7 +5,7 @@
       "from": [4, 8, 16],
       "to": [12, 16, 20],
       "faces": {
-        "south": { "uv": [4, 8, 12, 16], "texture": "#top" },
+        "south": { "uv": [4, 4, 12, 12], "texture": "#top" },
         "east": { "uv": [0, 8, 4, 16], "texture": "#side" },
         "west": { "uv": [0, 8, 4, 16], "texture": "#side" },
         "up": { "uv": [4, 12, 12, 16], "texture": "#side" },
