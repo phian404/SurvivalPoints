@@ -49,23 +49,13 @@ import static com.phian404.survivalpoints.camp.CampTuning.WATCHTOWER_SLOT;
  *     <li>радио-вышка-якорь в центре;</li>
  *     <li>периметр из опор и секций по спеке v1.1.7-final, с воротами на юге;</li>
  *     <li>слот вышки ({@code watchtower}) в северо-западном углу;</li>
- *     <li>слот фермы ({@code farm}) на востоке двора, с резервом под {@code farm_lvl2}.</li>
+ *     <li>слот фермы ({@code farm}) — всегда, южнее склада, с резервом под {@code farm_lvl2}.</li>
  * </ol>
  *
  * <p>Вызывается строго после успешной проверки участка
  * ({@link CampSitePlanner#plan}): здесь уже нет причин отказа — только застройка.
  */
 public class CampGenerator {
-
-    /**
-     * Смещение конца дорожки от центра фермы (в локальных клетках).
-     *
-     * <p>Габарит фермы 9×9: от центра до стены — 4 клетки, плюс одна клетка
-     * снаружи. Дорожка должна упереться в землю перед входом, а не в пол
-     * постройки.
-     */
-    /** Сдвиг входа фермы от центра габарита — из {@link CampPathLayout}. */
-    private static final int FARM_ENTRANCE_OFFSET = CampPathLayout.FARM_ENTRANCE_OFFSET;
 
     /** Шаг опор периметра в локальных клетках — из {@link CampPerimeterLayout}. */
     private static final int POST_STEP = CampPerimeterLayout.POST_STEP;
@@ -77,18 +67,18 @@ public class CampGenerator {
      * воротами (3). Значение нужно только для области пересчёта форм: он
      * должен покрыть самый верхний блок застройки.
      */
+    private static final int PERIMETER_HEIGHT = 4;
+
     /** Сколько клеток наружу выкладывается подход к воротам. */
     private static final int APPROACH_LENGTH = 4;
-
-    private static final int PERIMETER_HEIGHT = 4;
 
     /** Вышка 5×8×5 — модуль в углу периметра. */
     private static final ResourceLocation WATCHTOWER_ID = ResourceLocation.parse(WATCHTOWER_MODULE);
 
-    /** Ферма lvl1: 9×5×9. */
+    /** Ферма lvl1: модуль 5×5×5. */
     private static final ResourceLocation FARM_LVL1_ID = ResourceLocation.parse(FARM_MODULE_LVL1);
 
-    /** Ферма lvl2: 9×5×9 — тот же габарит, резерв под неё совпадает с lvl1. */
+    /** Ферма lvl2: модуль 5×5×5 — тот же габарит, резерв под неё совпадает с lvl1. */
     private static final ResourceLocation FARM_LVL2_ID = ResourceLocation.parse(FARM_MODULE_LVL2);
 
     private CampGenerator() {
@@ -291,11 +281,11 @@ public class CampGenerator {
     }
 
     /**
-     * Дорожки двора: от ворот к центру и от центра к входу фермы.
+     * Дорожки двора: от ворот к центру и ответвление к входу фермы.
      *
-     * <p>Ширина 2 блока — как у тропинок в шаблонах модулей. Дорожка ведёт от
-     * ворот до радио и дальше на восток к северному входу фермы, чтобы маршрут
-     * «ворота → ферма» читался по земле, а не угадывался.
+     * <p>Ширина 1 блок — створка ворот тоже одна. Дорожка ведёт от ворот до
+     * радио, а от колонки ворот буквой Г уходит к южному входу фермы: так
+     * маршрут «ворота → ферма» читается по земле, а не угадывается.
      *
      * @param level  серверный уровень
      * @param plan   план
@@ -306,7 +296,6 @@ public class CampGenerator {
         int floorY = plan.getFloorY();
         int side = plan.getRadius() * 2;
         int gateLocalX = plan.getGateLocalX();
-        int radioLocalX = plan.getRadioLocalX();
         int radioLocalZ = plan.getRadioLocalZ();
         int farmLocalX = plan.getFarmLocalX();
         int farmLocalZ = plan.getFarmLocalZ();
@@ -331,19 +320,11 @@ public class CampGenerator {
             setPath(level, record, plan, cell.x(), cell.z(), floorY);
         }
 
-        // 2. Поворот к оси фермы: одна строка на уровне радио.
-        for (CampPathLayout.Cell cell : CampPathLayout.radioToFarm(radioLocalX, farmLocalX,
-                radioLocalZ)) {
-            setPath(level, record, plan, cell.x(), cell.z(), floorY);
-        }
-
-        // 3. Поворот к входу фермы. Габарит 9×9 с центром в
-        //    {@code farm}: вход после разворота на 180° смотрит наружу от
-        //    постройки, поэтому дорожка заканчивается на пять клеток дальше
-        //    центра. Строки радио уже проложены шагом 2, здесь идёт только
-        //    оставшийся отрезок.
-        for (CampPathLayout.Cell cell : CampPathLayout.radioToFarmEntrance(farmLocalX,
-                radioLocalZ, farmLocalZ)) {
+        // 2. Ответвление к ферме: по колонке ворот до строки перед входом,
+        //    затем по этой строке к оси фермы. Вход фермы смотрит на юг,
+        //    поэтому последняя клетка лежит снаружи габарита модуля.
+        for (CampPathLayout.Cell cell : CampPathLayout.gateToFarmEntrance(gateLocalX,
+                farmLocalX, side, farmLocalZ)) {
             setPath(level, record, plan, cell.x(), cell.z(), floorY);
         }
     }
@@ -762,7 +743,7 @@ public class CampGenerator {
      * Разместить ферму в слоте {@code farm} и выровнять грунт под ней.
      *
      * <p>Слот резервируется с максимальными габаритами: у {@code farm_lvl1} и
-     * {@code farm_lvl2} размер 9×5×9 совпадает, но расчёт идёт от фактического
+     * {@code farm_lvl2} размер 5×5×5 совпадает, но расчёт идёт от фактического
      * шаблона через {@link CampStructurePlacer} — если lvl2 когда-нибудь
      * вырастет, слот займёт его реальный габарит после той же вставки.
      *

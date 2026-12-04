@@ -52,9 +52,9 @@ public final class CampSitePlanner {
      * Сторона шаблона фермы, с которой у неё вход.
      *
      * <p>В {@code farm_lvl1}/{@code farm_lvl2} дорожка {@code dirt_path} лежит
-     * в ряду {@code z = 3}, а забор замкнут по {@code z = 7} и бокам: открыт
-     * именно север ({@code -Z}). Ориентация модуля считается от этой стороны,
-     * чтобы вход фермы смотрел во двор, а не в забор.
+     * в северном ряду ({@code z = 0}), грядки — южнее. Ферма стоит южнее
+     * склада, их общий ряд опор — северная стена модуля, поэтому вход
+     * разворачивается на юг: он должен смотреть наружу двора, а не в склад.
      */
     private static final Direction FARM_ENTRANCE = Direction.NORTH;
 
@@ -95,12 +95,6 @@ public final class CampSitePlanner {
      * среза или подсыпки, поэтому считается неудобной для подхода.
      */
     public static final int APPROACH_STEP_LIMIT = 1;
-
-    /** Отступ центра фермы от локального края по X (в клетках). */
-    private static final int FARM_INSET_X = 5;
-
-    /** Отступ центра фермы от локального края по Z (в клетках). */
-    private static final int FARM_INSET_Z = WATCHTOWER_FOOTPRINT;
 
     /** Сдвиг радио-якоря от центра к локальному югу (в клетках). */
     private static final int RADIO_OFFSET_Z = 2;
@@ -329,12 +323,19 @@ public final class CampSitePlanner {
 
         /** Локальная клетка центра фермы по X. */
         public int getFarmLocalX() {
-            return this.radius * 2 - FARM_INSET_X;
+            return farmCell().centerX();
         }
 
         /** Локальная клетка центра фермы по Z. */
         public int getFarmLocalZ() {
-            return FARM_INSET_Z;
+            return farmCell().centerZ();
+        }
+
+        private CampModuleGrid.ModuleCell farmCell() {
+            return this.layout.cells(getSide()).stream()
+                    .filter(cell -> cell.module().kind() == CampModuleGrid.Kind.FARM)
+                    .findFirst()
+                    .orElseThrow(() -> new IllegalStateException("в раскладке лагеря нет фермы"));
         }
 
         /**
@@ -709,13 +710,17 @@ public final class CampSitePlanner {
                                   int[] surfaceAirY, BlockState[] surfaceStates,
                                   CampModuleGrid.Layout layout) {
         int side = radius * 2;
+        CampModuleGrid.ModuleCell farmCell = layout.cells(side).stream()
+                .filter(cell -> cell.module().kind() == CampModuleGrid.Kind.FARM)
+                .findFirst()
+                .orElseThrow(() -> new IllegalStateException("в раскладке лагеря нет фермы"));
         BlockPos gatePos = worldFromLocal(center, radius, layoutRotation, radius, side, floorY);
         int watchtowerCenterLocalX = WATCHTOWER_FOOTPRINT / 2;
         int watchtowerCenterLocalZ = side - WATCHTOWER_FOOTPRINT / 2;
         BlockPos watchtowerPos = worldFromLocal(center, radius, layoutRotation,
                 watchtowerCenterLocalX, watchtowerCenterLocalZ, floorY);
         BlockPos farmPos = worldFromLocal(center, radius, layoutRotation,
-                side - FARM_INSET_X, FARM_INSET_Z, floorY - 1);
+                farmCell.centerX(), farmCell.centerZ(), floorY - 1);
         BlockPos radioPos = worldFromLocal(center, radius, layoutRotation,
                 radius, radius + RADIO_OFFSET_Z, floorY);
 

@@ -435,10 +435,10 @@ public class FarmerSessionGameTests {
         camp.replacePois(PLOT_SLOT_PREFIX, pois);
         CampSavedData.get(level).addCamp(camp);
 
-        // Вход — проём в заборе: дорожка снаружи ведёт к нему с севера шаблона.
+        // Вход — северный ряд шаблона 5×5: две клетки от центра грядок.
         // Грядки вкопаны в землю, поэтому дорожка и рабочая позиция — на
         // уровень выше самой грядки.
-        BlockPos entrance = center.offset(0, 1, -4);
+        BlockPos entrance = center.offset(0, 1, -2);
         BaseSurvivorNpcEntity farmer = spawnFarmerAt(helper, entrance);
         linkFarmer(farmer, camp);
 
