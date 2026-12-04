@@ -23,10 +23,8 @@ public final class CampTuning {
     public static final String FARM_MODULE_LVL2 = "survivalpoints:farm_lvl2";
     /** Модуль склада: боковая секция фермы с бочками и верстаком. */
     public static final String STORAGE_MODULE = "survivalpoints:storage_lvl1";
-    /** Модуль мастерской: открытый навес на одну комнату. */
+    /** Модуль мастерской: открытый навес 5×5 с верстаками TaCZ. */
     public static final String WORKSHOP_MODULE = "survivalpoints:workshop_lvl1";
-    /** Модуль угловой мастерской: три комнаты буквой Г, юго-восточная с верстаками. */
-    public static final String WORKSHOP_CORNER_MODULE = "survivalpoints:workshop_corner";
     /** Префикс id слота комнаты: {@code workshop0}, {@code workshop1}… */
     public static final String WORKSHOP_SLOT_PREFIX = "workshop";
     /** Id слота вышки. */

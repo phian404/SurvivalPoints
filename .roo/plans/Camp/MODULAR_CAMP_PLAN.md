@@ -31,8 +31,9 @@
 
 ## Открыто
 
-1. `CampModuleGrid.Kind.WORKSHOP` есть в раскладке, но шаблона и внутреннего наполнения у него нет —
-   комнаты стоят пустыми. Заготовки владельца лежат в `structures/Examples/`:
+1. `CampModuleGrid.Kind.WORKSHOP` есть в раскладке, и в каждую комнату ставится
+   `workshop_lvl1.nbt` (комната 5×5 из `cornervariant.nbt`: верстаки TaCZ, навес,
+   фонарь). Остальные заготовки владельца лежат в `structures/Examples/`:
    `solomodule.nbt`, `cornervariant.nbt`, `towernew.nbt`, `farmwithsectionstorageforfarm.nbt`.
 2. Вышка в заборе: вставить её в линию периметра в случайном месте (вопрос владельца), сейчас
    вышка — обычная клетка модуля за рядом комнат.

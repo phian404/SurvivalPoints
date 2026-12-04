@@ -9,7 +9,6 @@ import com.phian404.survivalpoints.camp.layout.CampModuleFootprint;
 import com.phian404.survivalpoints.camp.layout.CampModuleGrid;
 import com.phian404.survivalpoints.camp.layout.CampPathLayout;
 import com.phian404.survivalpoints.camp.layout.CampPerimeterLayout;
-import com.phian404.survivalpoints.camp.layout.CampWorkshopLayout;
 import com.phian404.survivalpoints.camp.model.CampModuleSlot;
 import com.phian404.survivalpoints.camp.model.CampPoi;
 import com.phian404.survivalpoints.camp.model.CampPost;
@@ -45,7 +44,6 @@ import static com.phian404.survivalpoints.camp.CampTuning.STORAGE_MODULE;
 import static com.phian404.survivalpoints.camp.CampTuning.STORAGE_SLOT;
 import static com.phian404.survivalpoints.camp.CampTuning.WATCHTOWER_MODULE;
 import static com.phian404.survivalpoints.camp.CampTuning.WATCHTOWER_SLOT;
-import static com.phian404.survivalpoints.camp.CampTuning.WORKSHOP_CORNER_MODULE;
 import static com.phian404.survivalpoints.camp.CampTuning.WORKSHOP_MODULE;
 import static com.phian404.survivalpoints.camp.CampTuning.WORKSHOP_SLOT_PREFIX;
 
@@ -94,10 +92,6 @@ public class CampGenerator {
 
     /** Мастерская: одиночная комната 5×5. */
     private static final ResourceLocation WORKSHOP_ID = ResourceLocation.parse(WORKSHOP_MODULE);
-
-    /** Мастерская угловая: три комнаты 9×9, юго-восточная с верстаками. */
-    private static final ResourceLocation WORKSHOP_CORNER_ID =
-            ResourceLocation.parse(WORKSHOP_CORNER_MODULE);
 
     private CampGenerator() {
     }
@@ -778,10 +772,9 @@ public class CampGenerator {
     /**
      * Поставить комнаты мастерской.
      *
-     * <p>Буква Г из трёх комнат встаёт одним угловым шаблоном: в нём все три
-     * навеса и верстаки юго-восточной комнаты. Одиночная и прямая пара комнат
-     * набираются из шаблона на одну комнату — соседи стыкуются через общую
-     * опору.
+     * <p>Каждая комната получает один шаблон 5×5 с мастерской: верстаки TaCZ
+     * у южной стороны, навес и фонарь. Соседние комнаты стыкуются через общую
+     * опору — шаблон не несёт стен, поэтому стык остаётся открытым.
      *
      * @param level  серверный уровень
      * @param data   хранилище
@@ -790,17 +783,15 @@ public class CampGenerator {
      */
     private static void placeWorkshops(ServerLevel level, CampSavedData data, CampRecord record,
                                        CampSitePlanner.Plan plan) {
-        List<CampModuleGrid.ModuleCell> rooms = plan.getModules().stream()
-                .filter(room -> room.module().kind() == CampModuleGrid.Kind.WORKSHOP)
-                .toList();
-        List<CampWorkshopLayout.Piece> pieces = CampWorkshopLayout.pieces(rooms);
-        for (int i = 0; i < pieces.size(); i++) {
-            CampWorkshopLayout.Piece piece = pieces.get(i);
-            ResourceLocation moduleId = piece.corner() ? WORKSHOP_CORNER_ID : WORKSHOP_ID;
-            BlockPos base = plan.localToWorld(piece.centerX(), piece.centerZ(), plan.getFloorY() - 1);
-            fillModuleBase(level, base, moduleId, plan.getLayoutRotation());
+        int index = 0;
+        for (CampModuleGrid.ModuleCell room : plan.getModules()) {
+            if (room.module().kind() != CampModuleGrid.Kind.WORKSHOP) {
+                continue;
+            }
+            BlockPos base = plan.localToWorld(room.centerX(), room.centerZ(), plan.getFloorY() - 1);
+            fillModuleBase(level, base, WORKSHOP_ID, plan.getLayoutRotation());
             CampStructurePlacer.placeModule(level, data, record,
-                    WORKSHOP_SLOT_PREFIX + i, moduleId, 0, base, plan.getLayoutRotation());
+                    WORKSHOP_SLOT_PREFIX + index++, WORKSHOP_ID, 0, base, plan.getLayoutRotation());
         }
     }
 
