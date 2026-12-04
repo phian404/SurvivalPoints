@@ -49,8 +49,8 @@ public class PostBeamGameTests {
         helper.assertTrue(Math.abs(beamBox.minY - 0.5D) < 1.0E-4D, "брус в верхней половине: " + beamBox);
         helper.assertTrue(Math.abs(beamBox.maxY - 1.0D) < 1.0E-4D, "верх бруса по потолку клетки: " + beamBox);
         helper.assertTrue(beamBox.minX < 0.0D, "выступ уходит в клетку колонны: " + beamBox);
-        helper.assertTrue(beamBox.minZ < 1.0E-4D && beamBox.maxZ > 0.999D,
-                "выступ у колонны во всю ширину, иначе в углу дыра 4×4: " + beamBox);
+        helper.assertTrue(beamBox.minZ > 0.24D && beamBox.maxZ < 0.76D,
+                "у одиночного бруса у столба выступ 8 px, без квадратов 4×4 по бокам: " + beamBox);
 
         AABB collision = beam.getCollisionShape(level, beamPos).bounds();
         helper.assertTrue(collision.minY > 0.49D && collision.maxY < 1.01D,
@@ -113,6 +113,42 @@ public class PostBeamGameTests {
         level.destroyBlock(postPos, false);
         helper.assertTrue(level.getBlockState(beamPos).isAir(),
                 "без колонны на торце брус должен исчезнуть: " + level.getBlockState(beamPos));
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty3x3x3", timeoutTicks = 100, batch = "postBeam")
+    public static void two_perpendicular_beams_fill_only_their_corner(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos ground = new BlockPos(1, 0, 1);
+        helper.setBlock(ground, Blocks.STONE);
+        BlockPos postPos = helper.absolutePos(ground.above());
+        BlockState post = ModBlocks.POST.get().defaultBlockState();
+        level.setBlock(postPos, post, 3);
+
+        BlockPos east = postPos.east();
+        BlockPos north = postPos.north();
+        level.setBlock(east, post.setValue(PostBlock.AXIS, Direction.Axis.X)
+                .setValue(PostBlock.END_NEG, PostBlock.EndType.POST), 3);
+        level.setBlock(north, post.setValue(PostBlock.AXIS, Direction.Axis.Z)
+                .setValue(PostBlock.END_POS, PostBlock.EndType.POST), 3);
+
+        BlockState eastBeam = level.getBlockState(east);
+        helper.assertTrue(eastBeam.getValue(PostBlock.END_NEG) == PostBlock.EndType.POST_NEG,
+                "брус вдоль X достраивает угол на север, где стоит второй брус: " + eastBeam);
+        BlockState northBeam = level.getBlockState(north);
+        helper.assertTrue(northBeam.getValue(PostBlock.END_POS) == PostBlock.EndType.POST_POS,
+                "брус вдоль Z достраивает угол на восток: " + northBeam);
+
+        AABB eastBox = eastBeam.getShape(level, east, null).bounds();
+        helper.assertTrue(eastBox.minZ < 1.0E-4D, "угол восточного бруса доходит до северной грани: " + eastBox);
+        helper.assertTrue(eastBox.maxZ < 13.0D / 16.0D, "угол есть только с одной стороны: " + eastBox);
+        AABB northBox = northBeam.getShape(level, north, null).bounds();
+        helper.assertTrue(northBox.maxX > 0.999D, "угол северного бруса доходит до восточной грани: " + northBox);
+
+        level.destroyBlock(north, false);
+        BlockState lonely = level.getBlockState(east);
+        helper.assertTrue(lonely.getValue(PostBlock.END_NEG) == PostBlock.EndType.POST,
+                "без перпендикулярного бруса угол снимается: " + lonely);
         helper.succeed();
     }
 
