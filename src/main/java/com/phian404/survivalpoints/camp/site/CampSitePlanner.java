@@ -710,7 +710,9 @@ public final class CampSitePlanner {
                                   int[] surfaceAirY, BlockState[] surfaceStates,
                                   CampModuleGrid.Layout layout) {
         int side = radius * 2;
-        CampModuleGrid.ModuleCell farmCell = layout.cells(side).stream()
+        // Двор занимает 2r+1 клетку (0..side): раскладка центруется по стороне,
+        // а не по номеру последней строки, иначе модули уезжают на клетку.
+        CampModuleGrid.ModuleCell farmCell = layout.cells(side + 1).stream()
                 .filter(cell -> cell.module().kind() == CampModuleGrid.Kind.FARM)
                 .findFirst()
                 .orElseThrow(() -> new IllegalStateException("в раскладке лагеря нет фермы"));
