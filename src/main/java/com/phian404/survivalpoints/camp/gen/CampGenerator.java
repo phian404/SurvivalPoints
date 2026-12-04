@@ -44,6 +44,8 @@ import static com.phian404.survivalpoints.camp.CampTuning.FARM_MODULE_LVL2;
 import static com.phian404.survivalpoints.camp.CampTuning.FARM_SLOT;
 import static com.phian404.survivalpoints.camp.CampTuning.STORAGE_MODULE;
 import static com.phian404.survivalpoints.camp.CampTuning.STORAGE_SLOT;
+import static com.phian404.survivalpoints.camp.CampTuning.WAREHOUSE_MODULE;
+import static com.phian404.survivalpoints.camp.CampTuning.WAREHOUSE_SLOT;
 import static com.phian404.survivalpoints.camp.CampTuning.WATCHTOWER_MODULE;
 import static com.phian404.survivalpoints.camp.CampTuning.WATCHTOWER_SLOT;
 import static com.phian404.survivalpoints.camp.CampTuning.WORKSHOP_MODULE;
@@ -91,6 +93,7 @@ public class CampGenerator {
 
     /** Склад: боковая секция фермы 5×5×5 с бочками и верстаком. */
     private static final ResourceLocation STORAGE_ID = ResourceLocation.parse(STORAGE_MODULE);
+    private static final ResourceLocation WAREHOUSE_ID = ResourceLocation.parse(WAREHOUSE_MODULE);
 
     /** Мастерская: одиночная комната 5×5. */
     private static final ResourceLocation WORKSHOP_ID = ResourceLocation.parse(WORKSHOP_MODULE);
@@ -606,6 +609,11 @@ public class CampGenerator {
      */
     private static void placeGate(ServerLevel level, CampSitePlanner.Plan plan,
                                   int side, int floorY) {
+        // Порог под створкой — тропинка, а не камень: дорожка двора не должна
+        // обрываться у ворот. Кладётся до створки, иначе дверь уже стоит на
+        // неподходящем блоке и сломалась бы при проверке опоры.
+        level.setBlock(plan.getGatePos().below(), Blocks.DIRT_PATH.defaultBlockState(),
+                Block.UPDATE_ALL);
         // Одна створка ровно в центре пролёта (клетка 10). Соседние клетки
         // 9 и 11 обшиты панелями до яруса 2, поэтому створка стоит в раме.
         placeGateLeaf(level, plan.getGatePos(), plan.getGateFacing(), DoorHingeSide.LEFT);
@@ -761,6 +769,9 @@ public class CampGenerator {
         // Комнаты первыми: пара ферма-склад пристраивается к крайней комнате
         // через общую опору и перекрывает её колонку своими стенами.
         placeWorkshops(level, data, record, plan);
+        // Склад-ангар пристраивается к мастерской с другой стороны, чем пара
+        // «склад + ферма»: он тоже делит с ней общую опору.
+        placeWarehouse(level, data, record, plan);
         // Ферма первой, склад второй: у склада общая с фермой опора несёт полку
         // и край навеса, а в шаблоне фермы в этой колонке воздух. Обратный
         // порядок стёр бы полку и вырезал бы угол крыши склада.
@@ -831,6 +842,28 @@ public class CampGenerator {
 
         CampStructurePlacer.placeModule(level, data, record, STORAGE_SLOT, STORAGE_ID,
                 0, base, plan.getStorageRotation());
+    }
+
+    /**
+     * Разместить склад-ангар у мастерской.
+     *
+     * <p>Шаблон {@code warehouse_lvl1} — угловая заготовка, вырезанная до 5×5:
+     * бочки, печь, верстак и патронный ящик у южной стены, открытая сторона
+     * к двору. Ставится на ярус {@code floorY - 1}, как и прочие модули.
+     *
+     * @param level  серверный уровень
+     * @param data   хранилище
+     * @param record лагерь
+     * @param plan   план
+     */
+    private static void placeWarehouse(ServerLevel level, CampSavedData data, CampRecord record,
+                                      CampSitePlanner.Plan plan) {
+        BlockPos base = plan.getWarehousePos();
+
+        fillModuleBase(level, base, WAREHOUSE_ID, plan.getWarehouseRotation());
+
+        CampStructurePlacer.placeModule(level, data, record, WAREHOUSE_SLOT, WAREHOUSE_ID,
+                0, base, plan.getWarehouseRotation());
     }
 
     /**

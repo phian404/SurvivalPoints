@@ -241,10 +241,16 @@ public class CampGenerationGameTests {
         int floorY = plan.getFloorY();
         int side = plan.getSide();
         // Застройка прижата к северному краю, поэтому свободный плац — южная
-        // половина двора; вышка занимает юго-западный угол, её клетки не берём.
+        // половина двора. Вышка может врезаться в любую стену, поэтому её
+        // клетки не берём.
         int[][] samples = {{side / 2, side - 4}, {6, side - 4}, {side - 4, side - 4},
                 {side / 2, side - 6}};
+        int checked = 0;
         for (int[] sample : samples) {
+            if (plan.getWatchtowerLayout().covers(sample[0], sample[1])) {
+                continue;
+            }
+            checked++;
             BlockPos surface = plan.localToWorld(sample[0], sample[1], floorY - 1);
             BlockState floor = level.getBlockState(surface);
             if (!floor.blocksMotion()) {
@@ -258,6 +264,9 @@ public class CampGenerationGameTests {
                     return;
                 }
             }
+        }
+        if (checked == 0) {
+            helper.fail("все пробы двора накрыты вышкой — плац не проверить");
         }
     }
 

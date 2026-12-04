@@ -31,8 +31,12 @@ public final class CampTuning {
     public static final String WATCHTOWER_SLOT = "watchtower";
     /** Id слота фермы. */
     public static final String FARM_SLOT = "farm";
-    /** Id слота склада. */
+    /** Id слота склада у фермы (мини-склад для культур). */
     public static final String STORAGE_SLOT = "storage";
+    /** Модуль склада-ангара у мастерской: бочки, верстак, печь, патронный ящик. */
+    public static final String WAREHOUSE_MODULE = "survivalpoints:warehouse_lvl1";
+    /** Id слота склада-ангара. */
+    public static final String WAREHOUSE_SLOT = "warehouse";
     /** Насколько за периметром лагеря проверяется ровная земля под дорожки. */
     public static final int EDGE_PROBE_STEPS = 3;
 
