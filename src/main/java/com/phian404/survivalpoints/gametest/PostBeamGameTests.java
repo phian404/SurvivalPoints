@@ -165,6 +165,44 @@ public class PostBeamGameTests {
     }
 
     @GameTest(template = "empty3x3x3", timeoutTicks = 100, batch = "postBeam")
+    public static void slab_between_beams_leaves_only_the_tongue(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos ground = new BlockPos(1, 0, 1);
+        helper.setBlock(ground, Blocks.STONE);
+        BlockPos postPos = helper.absolutePos(ground.above());
+        BlockState post = ModBlocks.POST.get().defaultBlockState();
+        level.setBlock(postPos, post, 3);
+
+        BlockPos east = postPos.east();
+        BlockPos north = postPos.north();
+        level.setBlock(east, post.setValue(PostBlock.AXIS, Direction.Axis.X)
+                .setValue(PostBlock.END_NEG, PostBlock.EndType.POST), 3);
+        level.setBlock(north, post.setValue(PostBlock.AXIS, Direction.Axis.Z)
+                .setValue(PostBlock.END_POS, PostBlock.EndType.POST), 3);
+        helper.assertTrue(level.getBlockState(east).getValue(PostBlock.END_NEG) == PostBlock.EndType.POST_NEG,
+                "без полублока брус достраивает угол");
+
+        BlockPos slabPos = east.north();
+        level.setBlock(slabPos, Blocks.STONE_SLAB.defaultBlockState(), 3);
+        BlockState trimmed = level.getBlockState(east);
+        helper.assertTrue(trimmed.getValue(PostBlock.END_NEG) == PostBlock.EndType.POST,
+                "полублок между брусами оставляет только торец: " + trimmed);
+        AABB corner = new AABB(-0.25D, 0.5D, 0.0D, 0.0D, 1.0D, 0.25D);
+        helper.assertTrue(trimmed.getShape(level, east, null).toAabbs().stream()
+                        .noneMatch(box -> box.intersects(corner)),
+                "квадрата 4×4 в углу нет: " + trimmed.getShape(level, east, null).bounds());
+
+        level.setBlock(slabPos, Blocks.AIR.defaultBlockState(), 3);
+        BlockState restored = level.getBlockState(east);
+        helper.assertTrue(restored.getValue(PostBlock.END_NEG) == PostBlock.EndType.POST_NEG,
+                "полублок убрали — угол вернулся");
+        helper.assertTrue(restored.getShape(level, east, null).toAabbs().stream()
+                        .anyMatch(box -> box.intersects(corner)),
+                "угол снова достраивает грань до северной полосы");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty3x3x3", timeoutTicks = 100, batch = "postBeam")
     public static void beam_reaches_slab_standing_at_its_side(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos ground = new BlockPos(1, 0, 1);
