@@ -1,10 +1,30 @@
 {
   "variants": {
-    "axis=x,waterlogged=false": { "model": "survivalpoints:block/post_horizontal", "y": 90 },
-    "axis=x,waterlogged=true": { "model": "survivalpoints:block/post_horizontal", "y": 90 },
-    "axis=z,waterlogged=false": { "model": "survivalpoints:block/post_horizontal" },
-    "axis=z,waterlogged=true": { "model": "survivalpoints:block/post_horizontal" },
-    "axis=y,waterlogged=false": { "model": "survivalpoints:block/post_core" },
-    "axis=y,waterlogged=true": { "model": "survivalpoints:block/post_core" }
+    "axis=y,neg=false,pos=false,waterlogged=false": { "model": "survivalpoints:block/post_core" },
+    "axis=y,neg=false,pos=false,waterlogged=true": { "model": "survivalpoints:block/post_core" },
+    "axis=y,neg=false,pos=true,waterlogged=false": { "model": "survivalpoints:block/post_core" },
+    "axis=y,neg=false,pos=true,waterlogged=true": { "model": "survivalpoints:block/post_core" },
+    "axis=y,neg=true,pos=false,waterlogged=false": { "model": "survivalpoints:block/post_core" },
+    "axis=y,neg=true,pos=false,waterlogged=true": { "model": "survivalpoints:block/post_core" },
+    "axis=y,neg=true,pos=true,waterlogged=false": { "model": "survivalpoints:block/post_core" },
+    "axis=y,neg=true,pos=true,waterlogged=true": { "model": "survivalpoints:block/post_core" },
+
+    "axis=z,neg=false,pos=false,waterlogged=false": { "model": "survivalpoints:block/post_horizontal" },
+    "axis=z,neg=false,pos=false,waterlogged=true": { "model": "survivalpoints:block/post_horizontal" },
+    "axis=z,neg=true,pos=false,waterlogged=false": { "model": "survivalpoints:block/post_horizontal_mn" },
+    "axis=z,neg=true,pos=false,waterlogged=true": { "model": "survivalpoints:block/post_horizontal_mn" },
+    "axis=z,neg=false,pos=true,waterlogged=false": { "model": "survivalpoints:block/post_horizontal_mp" },
+    "axis=z,neg=false,pos=true,waterlogged=true": { "model": "survivalpoints:block/post_horizontal_mp" },
+    "axis=z,neg=true,pos=true,waterlogged=false": { "model": "survivalpoints:block/post_horizontal_mnmp" },
+    "axis=z,neg=true,pos=true,waterlogged=true": { "model": "survivalpoints:block/post_horizontal_mnmp" },
+
+    "axis=x,neg=false,pos=false,waterlogged=false": { "model": "survivalpoints:block/post_horizontal", "y": 90 },
+    "axis=x,neg=false,pos=false,waterlogged=true": { "model": "survivalpoints:block/post_horizontal", "y": 90 },
+    "axis=x,neg=true,pos=false,waterlogged=false": { "model": "survivalpoints:block/post_horizontal_mp", "y": 90 },
+    "axis=x,neg=true,pos=false,waterlogged=true": { "model": "survivalpoints:block/post_horizontal_mp", "y": 90 },
+    "axis=x,neg=false,pos=true,waterlogged=false": { "model": "survivalpoints:block/post_horizontal_mn", "y": 90 },
+    "axis=x,neg=false,pos=true,waterlogged=true": { "model": "survivalpoints:block/post_horizontal_mn", "y": 90 },
+    "axis=x,neg=true,pos=true,waterlogged=false": { "model": "survivalpoints:block/post_horizontal_mnmp", "y": 90 },
+    "axis=x,neg=true,pos=true,waterlogged=true": { "model": "survivalpoints:block/post_horizontal_mnmp", "y": 90 }
   }
 }
