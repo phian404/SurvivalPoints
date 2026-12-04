@@ -8,7 +8,9 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.SlabType;
 import net.minecraft.world.phys.AABB;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
@@ -52,33 +54,51 @@ public class PostBeamGameTests {
         helper.assertTrue(collision.minY > 0.49D && collision.maxY < 1.01D,
                 "коллизия не должна занимать всю высоту клетки: " + collision);
 
-        // Полублок на другом конце: накладка во всю грань клетки, без выступа наружу.
+        // Полублок на конце: его силуэт продолжается в клетку бруса.
         BlockPos slabPos = beamPos.east();
         helper.setBlock(ground.east().east(), Blocks.STONE);
         AABB beamOnly = beam.getShape(level, beamPos, null).bounds();
         helper.assertTrue(beamOnly.minZ > 0.24D && beamOnly.maxZ < 0.76D,
                 "без полублока брус узкий по поперечной оси: " + beamOnly);
+
         level.setBlock(slabPos, Blocks.STONE_SLAB.defaultBlockState(), 3);
         beam = level.getBlockState(beamPos);
-        helper.assertTrue(beam.getValue(PostBlock.END_POS) == PostBlock.EndType.SLAB,
-                "полублок на конце должен давать накладку");
-        AABB withSlab = beam.getShape(level, beamPos, null).bounds();
-        helper.assertTrue(withSlab.minZ < 1.0E-4D && withSlab.maxZ > 0.999D,
-                "накладка накрывает всю ширину клетки: " + withSlab);
-        helper.assertTrue(withSlab.maxX < 1.0D + 1.0E-4D, "накладка не выходит за клетку: " + withSlab);
-        helper.assertTrue(withSlab.minY < 1.0E-4D && withSlab.maxY > 0.999D,
-                "накладка идёт во всю высоту клетки, чтобы достать нижний полублок: " + withSlab);
+        helper.assertTrue(beam.getValue(PostBlock.END_POS) == PostBlock.EndType.SLAB_BOTTOM,
+                "нижний полублок на конце даёт продолжение в нижней половине");
+        AABB lowSlab = beam.getShape(level, beamPos, null).bounds();
+        helper.assertTrue(lowSlab.minZ < 1.0E-4D && lowSlab.maxZ > 0.999D,
+                "продолжение накрывает всю ширину клетки: " + lowSlab);
+        helper.assertTrue(lowSlab.minY < 1.0E-4D, "продолжение идёт от пола: " + lowSlab);
+        helper.assertTrue(lowSlab.maxX < 1.0D + 1.0E-4D, "продолжение не выходит за клетку: " + lowSlab);
 
-        // Угловой случай: второй брус подходит к тому же полублоку с другой стороны.
+        level.setBlock(slabPos, Blocks.STONE_SLAB.defaultBlockState()
+                .setValue(SlabBlock.TYPE, SlabType.TOP), 3);
+        beam = level.getBlockState(beamPos);
+        helper.assertTrue(beam.getValue(PostBlock.END_POS) == PostBlock.EndType.SLAB_TOP,
+                "верхний полублок даёт продолжение в верхней половине");
+        AABB topSlab = beam.getShape(level, beamPos, null).bounds();
+        helper.assertTrue(topSlab.minY > 0.49D && topSlab.maxY < 1.01D,
+                "продолжение верхнего полублока не спускается вниз: " + topSlab);
+
+        level.setBlock(slabPos, Blocks.STONE_SLAB.defaultBlockState()
+                .setValue(SlabBlock.TYPE, SlabType.DOUBLE), 3);
+        beam = level.getBlockState(beamPos);
+        helper.assertTrue(beam.getValue(PostBlock.END_POS) == PostBlock.EndType.SLAB_DOUBLE,
+                "двойной полублок даёт продолжение во всю высоту");
+
+        level.setBlock(slabPos, Blocks.STONE_SLAB.defaultBlockState(), 3);
+        beam = level.getBlockState(beamPos);
+
+        // Окружение: второй брус подходит к тому же полублоку с другой стороны.
         BlockPos cornerPos = slabPos.north();
         level.setBlock(cornerPos, post.setValue(PostBlock.AXIS, Direction.Axis.Z)
-                .setValue(PostBlock.END_POS, PostBlock.EndType.SLAB), 3);
+                .setValue(PostBlock.END_POS, PostBlock.EndType.SLAB_BOTTOM), 3);
         BlockState corner = level.getBlockState(cornerPos);
-        helper.assertTrue(corner.getValue(PostBlock.END_POS) == PostBlock.EndType.SLAB,
-                "второй брус у того же полублока тоже получает накладку");
+        helper.assertTrue(corner.getValue(PostBlock.END_POS) == PostBlock.EndType.SLAB_BOTTOM,
+                "второй брус у того же полублока тоже получает продолжение");
         AABB cornerBox = corner.getShape(level, cornerPos, null).bounds();
         helper.assertTrue(cornerBox.minX < 1.0E-4D && cornerBox.maxX > 0.999D,
-                "накладка второго бруса накрывает всю ширину клетки: " + cornerBox);
+                "продолжение второго бруса накрывает всю ширину клетки: " + cornerBox);
 
         level.destroyBlock(slabPos, false);
         helper.assertTrue(level.getBlockState(beamPos).getValue(PostBlock.END_POS) == PostBlock.EndType.NONE,
