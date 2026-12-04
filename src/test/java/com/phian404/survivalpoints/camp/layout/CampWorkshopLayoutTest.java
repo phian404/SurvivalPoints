@@ -17,7 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 class CampWorkshopLayoutTest {
 
     private static final CampModuleGrid.Module ROOM = new CampModuleGrid.Module(
-            CampModuleGrid.Kind.WORKSHOP, 0, 0, false);
+            CampModuleGrid.Kind.WORKSHOP, 0, 0);
 
     @Test
     void single_room_gets_one_module_at_its_centre() {
@@ -34,7 +34,7 @@ class CampWorkshopLayoutTest {
     void straight_pair_gets_one_module_per_room() {
         CampModuleGrid.ModuleCell second = new CampModuleGrid.ModuleCell(
                 new CampModuleGrid.Module(CampModuleGrid.Kind.WORKSHOP,
-                        CampModuleGrid.PITCH, 0, false),
+                        CampModuleGrid.PITCH, 0),
                 CampModuleGrid.PITCH, 0);
 
         List<CampWorkshopLayout.Placement> placements = CampWorkshopLayout.placements(

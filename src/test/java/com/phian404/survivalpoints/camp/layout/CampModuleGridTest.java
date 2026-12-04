@@ -165,15 +165,4 @@ class CampModuleGridTest {
         }
         assertEquals(Set.of(true, false), sides, "пара должна вставать по обе стороны лагеря");
     }
-
-    @Test
-    void storage_mirrors_both_ways() {
-        Set<Boolean> seen = new HashSet<>();
-        for (long seed = 0; seed < 200; seed++) {
-            CampModuleGrid.Module storage = CampModuleGrid.compose(seed)
-                    .ofKind(CampModuleGrid.Kind.STORAGE);
-            seen.add(storage.mirrored());
-        }
-        assertEquals(Set.of(true, false), seen, "склад должен встречаться в обоих вариантах");
-    }
 }

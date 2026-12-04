@@ -22,23 +22,23 @@ class CampPathLayoutTest {
     private static final int RADIUS = 8;
     private static final int SIDE = RADIUS * 2;
     private static final int GATE_X = RADIUS;
-    private static final int RADIO_Z = RADIUS + 2;
+    private static final int HEART_Z = RADIUS + 1;
     private static final int FARM_X = RADIUS + 1;
     private static final int FARM_Z = 11;
 
     @Test
-    void gate_segment_reaches_radio_without_gaps() {
-        List<CampPathLayout.Cell> cells = CampPathLayout.gateToRadio(GATE_X, SIDE, RADIO_Z);
-        assertEquals(SIDE - RADIO_Z + 1, cells.size(),
+    void gate_segment_reaches_heart_ring_without_gaps() {
+        List<CampPathLayout.Cell> cells = CampPathLayout.gateToHeart(GATE_X, SIDE, HEART_Z);
+        assertEquals(SIDE - HEART_Z + 1, cells.size(),
                 "дорожка в одну клетку: по клетке на строку, начиная со строки ворот");
         Set<Integer> rows = new HashSet<>();
         for (CampPathLayout.Cell cell : cells) {
             assertEquals(GATE_X, cell.x(), "дорожка ушла с оси ворот: " + cell);
             rows.add(cell.z());
         }
-        assertEquals(SIDE - RADIO_Z + 1, rows.size(), "в отрезке не должно быть пропущенных строк");
+        assertEquals(SIDE - HEART_Z + 1, rows.size(), "в отрезке не должно быть пропущенных строк");
         assertTrue(rows.contains(SIDE), "дорожка должна начинаться под створкой калитки");
-        assertTrue(rows.contains(RADIO_Z), "дорожка должна доходить до строки радио");
+        assertTrue(rows.contains(HEART_Z), "дорожка должна доходить до строки радио");
     }
 
     @Test
@@ -87,7 +87,7 @@ class CampPathLayoutTest {
             assertFalse(inside, "дорожка не должна заходить в слот фермы 5×5: " + cell);
         }
         Set<String> gateCells = new HashSet<>();
-        for (CampPathLayout.Cell cell : CampPathLayout.gateToRadio(GATE_X, SIDE, RADIO_Z)) {
+        for (CampPathLayout.Cell cell : CampPathLayout.gateToHeart(GATE_X, SIDE, HEART_Z)) {
             gateCells.add(cell.x() + "," + cell.z());
         }
         boolean joined = false;
