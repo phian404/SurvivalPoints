@@ -111,4 +111,41 @@ public class PostBeamGameTests {
                 "без колонны на торце брус должен исчезнуть: " + level.getBlockState(beamPos));
         helper.succeed();
     }
+
+    @GameTest(template = "empty3x3x3", timeoutTicks = 100, batch = "postBeam")
+    public static void beam_reaches_slab_standing_at_its_side(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos ground = new BlockPos(1, 0, 1);
+        helper.setBlock(ground, Blocks.STONE);
+        helper.setBlock(ground.east(), Blocks.STONE);
+        helper.setBlock(ground.east().north(), Blocks.STONE);
+        BlockPos postPos = helper.absolutePos(ground.above());
+        BlockPos beamPos = postPos.east();
+
+        BlockState post = ModBlocks.POST.get().defaultBlockState();
+        level.setBlock(postPos, post, 3);
+        level.setBlock(beamPos, post.setValue(PostBlock.AXIS, Direction.Axis.X)
+                .setValue(PostBlock.END_NEG, PostBlock.EndType.POST), 3);
+        helper.assertTrue(level.getBlockState(beamPos).getValue(PostBlock.SIDE_NEG) == PostBlock.SideType.NONE,
+                "без полублока сбоку накладки нет");
+
+        BlockPos slabPos = beamPos.north();
+        level.setBlock(slabPos, Blocks.STONE_SLAB.defaultBlockState(), 3);
+        BlockState beam = level.getBlockState(beamPos);
+        helper.assertTrue(beam.getValue(PostBlock.SIDE_NEG) == PostBlock.SideType.SLAB_BOTTOM,
+                "полублок сбоку бруса даёт накладку: " + beam);
+        AABB box = beam.getShape(level, beamPos, null).bounds();
+        helper.assertTrue(box.minZ < 1.0E-4D, "накладка доходит до грани клетки: " + box);
+        helper.assertTrue(box.minY < 1.0E-4D, "накладка идёт по уровню нижнего полублока: " + box);
+
+        level.setBlock(slabPos, Blocks.STONE_SLAB.defaultBlockState()
+                .setValue(SlabBlock.TYPE, SlabType.TOP), 3);
+        helper.assertTrue(level.getBlockState(beamPos).getValue(PostBlock.SIDE_NEG) == PostBlock.SideType.SLAB_TOP,
+                "верхний полублок сбоку переключает уровень накладки");
+
+        level.setBlock(slabPos, Blocks.AIR.defaultBlockState(), 3);
+        helper.assertTrue(level.getBlockState(beamPos).getValue(PostBlock.SIDE_NEG) == PostBlock.SideType.NONE,
+                "полублок убрали — накладка снялась");
+        helper.succeed();
+    }
 }

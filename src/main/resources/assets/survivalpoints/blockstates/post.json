@@ -20,6 +20,20 @@
     { "when": { "axis": "x", "end_pos": "slab_top" }, "apply": { "model": "survivalpoints:block/post_horizontal_slab_high_n", "y": 90 } },
     { "when": { "axis": "x", "end_neg": "slab_top" }, "apply": { "model": "survivalpoints:block/post_horizontal_slab_high_s", "y": 90 } },
     { "when": { "axis": "x", "end_pos": "slab_double" }, "apply": { "model": "survivalpoints:block/post_horizontal_slab_full_n", "y": 90 } },
-    { "when": { "axis": "x", "end_neg": "slab_double" }, "apply": { "model": "survivalpoints:block/post_horizontal_slab_full_s", "y": 90 } }
+    { "when": { "axis": "x", "end_neg": "slab_double" }, "apply": { "model": "survivalpoints:block/post_horizontal_slab_full_s", "y": 90 } },
+
+    { "when": { "axis": "z", "side_neg": "slab_bottom" }, "apply": { "model": "survivalpoints:block/post_horizontal_slab_low_s", "y": 90 } },
+    { "when": { "axis": "z", "side_pos": "slab_bottom" }, "apply": { "model": "survivalpoints:block/post_horizontal_slab_low_n", "y": 90 } },
+    { "when": { "axis": "z", "side_neg": "slab_top" }, "apply": { "model": "survivalpoints:block/post_horizontal_slab_high_s", "y": 90 } },
+    { "when": { "axis": "z", "side_pos": "slab_top" }, "apply": { "model": "survivalpoints:block/post_horizontal_slab_high_n", "y": 90 } },
+    { "when": { "axis": "z", "side_neg": "slab_double" }, "apply": { "model": "survivalpoints:block/post_horizontal_slab_full_s", "y": 90 } },
+    { "when": { "axis": "z", "side_pos": "slab_double" }, "apply": { "model": "survivalpoints:block/post_horizontal_slab_full_n", "y": 90 } },
+
+    { "when": { "axis": "x", "side_neg": "slab_bottom" }, "apply": { "model": "survivalpoints:block/post_horizontal_slab_low_n" } },
+    { "when": { "axis": "x", "side_pos": "slab_bottom" }, "apply": { "model": "survivalpoints:block/post_horizontal_slab_low_s" } },
+    { "when": { "axis": "x", "side_neg": "slab_top" }, "apply": { "model": "survivalpoints:block/post_horizontal_slab_high_n" } },
+    { "when": { "axis": "x", "side_pos": "slab_top" }, "apply": { "model": "survivalpoints:block/post_horizontal_slab_high_s" } },
+    { "when": { "axis": "x", "side_neg": "slab_double" }, "apply": { "model": "survivalpoints:block/post_horizontal_slab_full_n" } },
+    { "when": { "axis": "x", "side_pos": "slab_double" }, "apply": { "model": "survivalpoints:block/post_horizontal_slab_full_s" } }
   ]
 }

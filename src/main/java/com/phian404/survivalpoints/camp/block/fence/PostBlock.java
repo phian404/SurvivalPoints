@@ -90,6 +90,25 @@ public class PostBlock extends Block implements SimpleWaterloggedBlock {
         }
     }
 
+    /** Бок бруса: рядом может стоять полублок, к которому идёт накладка. */
+    public enum SideType implements StringRepresentable {
+        NONE("none"),
+        SLAB_BOTTOM("slab_bottom"),
+        SLAB_TOP("slab_top"),
+        SLAB_DOUBLE("slab_double");
+
+        private final String name;
+
+        SideType(String name) {
+            this.name = name;
+        }
+
+        @Override
+        public String getSerializedName() {
+            return this.name;
+        }
+    }
+
     public static final BooleanProperty WATERLOGGED = BlockStateProperties.WATERLOGGED;
 
     /** Ось опоры: {@code Y} — колонна, {@code X}/{@code Z} — горизонтальный брус. */
@@ -99,6 +118,11 @@ public class PostBlock extends Block implements SimpleWaterloggedBlock {
     public static final EnumProperty<EndType> END_NEG = EnumProperty.create("end_neg", EndType.class);
     /** Торец в положительную сторону оси (восток для X, юг для Z). */
     public static final EnumProperty<EndType> END_POS = EnumProperty.create("end_pos", EndType.class);
+
+    /** Бок в отрицательную сторону второй горизонтальной оси (север для X, запад для Z). */
+    public static final EnumProperty<SideType> SIDE_NEG = EnumProperty.create("side_neg", SideType.class);
+    /** Бок в положительную сторону второй горизонтальной оси (юг для X, восток для Z). */
+    public static final EnumProperty<SideType> SIDE_POS = EnumProperty.create("side_pos", SideType.class);
 
     /** Колонна 8×8 px полной высоты. */
     private static final VoxelShape SHAPE = Block.box(4.0D, 0.0D, 4.0D, 12.0D, 16.0D, 12.0D);
@@ -150,6 +174,14 @@ public class PostBlock extends Block implements SimpleWaterloggedBlock {
     private static final VoxelShape PLATE_FULL_EAST =
             Block.box(12.0D, 0.0D, 0.0D, 16.0D, 16.0D, 16.0D);
 
+    /** Накладки по индексу {@link Direction#get2DDataValue()}: юг, запад, север, восток. */
+    private static final VoxelShape[] PLATE_LOW =
+            {PLATE_LOW_SOUTH, PLATE_LOW_WEST, PLATE_LOW_NORTH, PLATE_LOW_EAST};
+    private static final VoxelShape[] PLATE_HIGH =
+            {PLATE_HIGH_SOUTH, PLATE_HIGH_WEST, PLATE_HIGH_NORTH, PLATE_HIGH_EAST};
+    private static final VoxelShape[] PLATE_FULL =
+            {PLATE_FULL_SOUTH, PLATE_FULL_WEST, PLATE_FULL_NORTH, PLATE_FULL_EAST};
+
     /*
      * Крылья коллизии вертикальной колонны: полоса от границы блока до
      * колонны, толщиной 6 px — вровень с полотном секции, чтобы на стыке
@@ -186,12 +218,14 @@ public class PostBlock extends Block implements SimpleWaterloggedBlock {
                 .setValue(AXIS, Direction.Axis.Y)
                 .setValue(WATERLOGGED, false)
                 .setValue(END_NEG, EndType.NONE)
-                .setValue(END_POS, EndType.NONE));
+                .setValue(END_POS, EndType.NONE)
+                .setValue(SIDE_NEG, SideType.NONE)
+                .setValue(SIDE_POS, SideType.NONE));
     }
 
     @Override
     protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
-        builder.add(AXIS, WATERLOGGED, END_NEG, END_POS);
+        builder.add(AXIS, WATERLOGGED, END_NEG, END_POS, SIDE_NEG, SIDE_POS);
     }
 
     /**
@@ -234,13 +268,22 @@ public class PostBlock extends Block implements SimpleWaterloggedBlock {
     private static BlockState applyEnds(BlockState state, LevelReader level, BlockPos pos) {
         Direction.Axis axis = state.getValue(AXIS);
         if (axis == Direction.Axis.Y) {
-            return state.setValue(END_NEG, EndType.NONE).setValue(END_POS, EndType.NONE);
+            return state.setValue(END_NEG, EndType.NONE).setValue(END_POS, EndType.NONE)
+                    .setValue(SIDE_NEG, SideType.NONE).setValue(SIDE_POS, SideType.NONE);
         }
+        Direction sideNeg = sideNegDir(axis);
         return state
                 .setValue(END_NEG, endAt(level, pos,
                         Direction.fromAxisAndDirection(axis, Direction.AxisDirection.NEGATIVE)))
                 .setValue(END_POS, endAt(level, pos,
-                        Direction.fromAxisAndDirection(axis, Direction.AxisDirection.POSITIVE)));
+                        Direction.fromAxisAndDirection(axis, Direction.AxisDirection.POSITIVE)))
+                .setValue(SIDE_NEG, sideAt(level, pos, sideNeg))
+                .setValue(SIDE_POS, sideAt(level, pos, sideNeg.getOpposite()));
+    }
+
+    /** Бок с отрицательной стороны второй горизонтальной оси бруса. */
+    private static Direction sideNegDir(Direction.Axis axis) {
+        return axis == Direction.Axis.X ? Direction.NORTH : Direction.WEST;
     }
 
     /** Что стоит в соседней клетке на конце бруса. */
@@ -258,6 +301,19 @@ public class PostBlock extends Block implements SimpleWaterloggedBlock {
             };
         }
         return EndType.NONE;
+    }
+
+    /** Что стоит в соседней клетке сбоку от бруса. */
+    private static SideType sideAt(LevelReader level, BlockPos pos, Direction dir) {
+        BlockState neighbor = level.getBlockState(pos.relative(dir));
+        if (neighbor.getBlock() instanceof SlabBlock) {
+            return switch (neighbor.getValue(SlabBlock.TYPE)) {
+                case BOTTOM -> SideType.SLAB_BOTTOM;
+                case TOP -> SideType.SLAB_TOP;
+                default -> SideType.SLAB_DOUBLE;
+            };
+        }
+        return SideType.NONE;
     }
 
     /** Есть ли вдоль оси сосед, на котором брус держится. */
@@ -290,22 +346,41 @@ public class PostBlock extends Block implements SimpleWaterloggedBlock {
         if (axis == Direction.Axis.Y) {
             return state;
         }
-        Direction negDir = map.apply(Direction.fromAxisAndDirection(axis, Direction.AxisDirection.NEGATIVE));
-        Direction posDir = map.apply(Direction.fromAxisAndDirection(axis, Direction.AxisDirection.POSITIVE));
-        BlockState result = state.setValue(AXIS, negDir.getAxis())
+        Direction endNeg = Direction.fromAxisAndDirection(axis, Direction.AxisDirection.NEGATIVE);
+        Direction endPos = Direction.fromAxisAndDirection(axis, Direction.AxisDirection.POSITIVE);
+        Direction sideNeg = sideNegDir(axis);
+
+        Direction movedEndNeg = map.apply(endNeg);
+        Direction movedSideNeg = map.apply(sideNeg);
+        Direction.Axis movedAxis = movedEndNeg.getAxis();
+
+        BlockState result = state.setValue(AXIS, movedAxis)
                 .setValue(END_NEG, EndType.NONE)
-                .setValue(END_POS, EndType.NONE);
-        // Торец идёт за своей стороной мира: после поворота конец может
-        // сменить плюс на минус относительно оси.
-        if (state.getValue(END_NEG) != EndType.NONE) {
-            result = result.setValue(negDir.getAxisDirection() == Direction.AxisDirection.NEGATIVE
-                    ? END_NEG : END_POS, state.getValue(END_NEG));
-        }
-        if (state.getValue(END_POS) != EndType.NONE) {
-            result = result.setValue(posDir.getAxisDirection() == Direction.AxisDirection.NEGATIVE
-                    ? END_NEG : END_POS, state.getValue(END_POS));
-        }
+                .setValue(END_POS, EndType.NONE)
+                .setValue(SIDE_NEG, SideType.NONE)
+                .setValue(SIDE_POS, SideType.NONE);
+        result = placeEnd(result, movedEndNeg, state.getValue(END_NEG));
+        result = placeEnd(result, map.apply(endPos), state.getValue(END_POS));
+        result = placeSide(result, movedAxis, movedSideNeg, state.getValue(SIDE_NEG));
+        result = placeSide(result, movedAxis, map.apply(sideNeg.getOpposite()), state.getValue(SIDE_POS));
         return result;
+    }
+
+    /** Кладёт торец в тот конец, куда после поворота пришла его сторона мира. */
+    private static BlockState placeEnd(BlockState state, Direction moved, EndType end) {
+        if (end == EndType.NONE) {
+            return state;
+        }
+        boolean negative = moved.getAxisDirection() == Direction.AxisDirection.NEGATIVE;
+        return state.setValue(negative ? END_NEG : END_POS, end);
+    }
+
+    /** Кладёт бок в ту сторону, куда после поворота пришла его сторона мира. */
+    private static BlockState placeSide(BlockState state, Direction.Axis axis, Direction moved, SideType side) {
+        if (side == SideType.NONE) {
+            return state;
+        }
+        return state.setValue(moved == sideNegDir(axis) ? SIDE_NEG : SIDE_POS, side);
     }
 
     /**
@@ -351,11 +426,19 @@ public class PostBlock extends Block implements SimpleWaterloggedBlock {
             level.scheduleTick(pos, Fluids.WATER, Fluids.WATER.getTickDelay(level));
         }
         BlockState updated = state;
-        if (state.getValue(AXIS) != Direction.Axis.Y && direction.getAxis() == state.getValue(AXIS)) {
-            EndType end = endAt(level, pos, direction);
-            updated = direction.getAxisDirection() == Direction.AxisDirection.NEGATIVE
-                    ? state.setValue(END_NEG, end)
-                    : state.setValue(END_POS, end);
+        Direction.Axis axis = state.getValue(AXIS);
+        if (axis != Direction.Axis.Y && direction.getAxis().isHorizontal()) {
+            if (direction.getAxis() == axis) {
+                EndType end = endAt(level, pos, direction);
+                updated = direction.getAxisDirection() == Direction.AxisDirection.NEGATIVE
+                        ? state.setValue(END_NEG, end)
+                        : state.setValue(END_POS, end);
+            } else {
+                SideType side = sideAt(level, pos, direction);
+                updated = direction == sideNegDir(axis)
+                        ? state.setValue(SIDE_NEG, side)
+                        : state.setValue(SIDE_POS, side);
+            }
         }
         return super.updateShape(updated, direction, neighborState, level, pos, neighborPos);
     }
@@ -375,26 +458,41 @@ public class PostBlock extends Block implements SimpleWaterloggedBlock {
         VoxelShape shape = axis == Direction.Axis.X ? BEAM_X : BEAM_Z;
         shape = Shapes.or(shape, endShape(axis, Direction.AxisDirection.NEGATIVE, state.getValue(END_NEG)));
         shape = Shapes.or(shape, endShape(axis, Direction.AxisDirection.POSITIVE, state.getValue(END_POS)));
+        shape = Shapes.or(shape, sideShape(sideNegDir(axis), state.getValue(SIDE_NEG)));
+        shape = Shapes.or(shape, sideShape(sideNegDir(axis).getOpposite(), state.getValue(SIDE_POS)));
         return shape;
     }
 
+    /** Накладка к полублоку с указанной стороны клетки, по уровню полублока. */
+    private static VoxelShape sideShape(Direction dir, SideType side) {
+        if (side == SideType.NONE) {
+            return Shapes.empty();
+        }
+        int index = dir.get2DDataValue();
+        return switch (side) {
+            case NONE -> Shapes.empty();
+            case SLAB_BOTTOM -> PLATE_LOW[index];
+            case SLAB_TOP -> PLATE_HIGH[index];
+            case SLAB_DOUBLE -> PLATE_FULL[index];
+        };
+    }
+
     private static VoxelShape endShape(Direction.Axis axis, Direction.AxisDirection side, EndType end) {
+        if (end == EndType.NONE) {
+            return Shapes.empty();
+        }
+        Direction dir = Direction.fromAxisAndDirection(axis, side);
         boolean negative = side == Direction.AxisDirection.NEGATIVE;
         boolean alongX = axis == Direction.Axis.X;
+        int index = dir.get2DDataValue();
         return switch (end) {
             case NONE -> Shapes.empty();
             case POST -> alongX
                     ? (negative ? TONGUE_WEST : TONGUE_EAST)
                     : (negative ? TONGUE_NORTH : TONGUE_SOUTH);
-            case SLAB_BOTTOM -> alongX
-                    ? (negative ? PLATE_LOW_WEST : PLATE_LOW_EAST)
-                    : (negative ? PLATE_LOW_NORTH : PLATE_LOW_SOUTH);
-            case SLAB_TOP -> alongX
-                    ? (negative ? PLATE_HIGH_WEST : PLATE_HIGH_EAST)
-                    : (negative ? PLATE_HIGH_NORTH : PLATE_HIGH_SOUTH);
-            case SLAB_DOUBLE -> alongX
-                    ? (negative ? PLATE_FULL_WEST : PLATE_FULL_EAST)
-                    : (negative ? PLATE_FULL_NORTH : PLATE_FULL_SOUTH);
+            case SLAB_BOTTOM -> PLATE_LOW[index];
+            case SLAB_TOP -> PLATE_HIGH[index];
+            case SLAB_DOUBLE -> PLATE_FULL[index];
         };
     }
 
