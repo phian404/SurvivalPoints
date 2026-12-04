@@ -30,12 +30,11 @@ class CampPathLayoutTest {
     @Test
     void gate_segment_reaches_radio_without_gaps() {
         List<CampPathLayout.Cell> cells = CampPathLayout.gateToRadio(GATE_X, SIDE, RADIO_Z);
-        assertEquals((SIDE - RADIO_Z) * 2, cells.size(),
-                "отрезок должен покрывать каждую строку двумя клетками");
+        assertEquals(SIDE - RADIO_Z, cells.size(),
+                "дорожка в одну клетку: по клетке на строку");
         Set<Integer> rows = new HashSet<>();
         for (CampPathLayout.Cell cell : cells) {
-            assertTrue(cell.x() == GATE_X || cell.x() == GATE_X - 1,
-                    "дорожка ушла с оси ворот: " + cell);
+            assertEquals(GATE_X, cell.x(), "дорожка ушла с оси ворот: " + cell);
             rows.add(cell.z());
         }
         assertEquals(SIDE - RADIO_Z, rows.size(), "в отрезке не должно быть пропущенных строк");
@@ -44,16 +43,29 @@ class CampPathLayoutTest {
     }
 
     @Test
-    void turn_segment_is_two_rows_wide() {
+    void turn_segment_is_one_row_wide() {
         List<CampPathLayout.Cell> cells = CampPathLayout.radioToFarm(RADIO_X, FARM_X, RADIO_Z);
-        assertEquals((FARM_X - RADIO_X + 1) * 2, cells.size(),
-                "поворот должен идти двумя строками на всю длину");
+        assertEquals(FARM_X - RADIO_X + 1, cells.size(),
+                "поворот должен идти одной строкой на всю длину");
         for (CampPathLayout.Cell cell : cells) {
-            assertTrue(cell.z() == RADIO_Z || cell.z() == RADIO_Z + 1,
-                    "клетка поворота вышла за две строки: " + cell);
+            assertEquals(RADIO_Z, cell.z(), "клетка поворота вышла на другую строку: " + cell);
             assertTrue(cell.x() >= RADIO_X && cell.x() <= FARM_X,
                     "клетка поворота вышла за пределы оси: " + cell);
         }
+    }
+
+    @Test
+    void approach_outside_is_three_wide_and_starts_behind_the_gate() {
+        List<CampPathLayout.Cell> cells = CampPathLayout.approachOutside(GATE_X, SIDE, 3);
+        assertEquals(3 * 3, cells.size(), "подход: три клетки в ширину на три строки");
+        Set<Integer> rows = new HashSet<>();
+        for (CampPathLayout.Cell cell : cells) {
+            assertTrue(cell.x() >= GATE_X - 1 && cell.x() <= GATE_X + 1,
+                    "подход шире трёх клеток: " + cell);
+            assertTrue(cell.z() > SIDE, "подход должен лежать снаружи двора: " + cell);
+            rows.add(cell.z());
+        }
+        assertEquals(3, rows.size(), "подход должен занимать ровно три строки");
     }
 
     @Test

@@ -77,6 +77,9 @@ public class CampGenerator {
      * воротами (3). Значение нужно только для области пересчёта форм: он
      * должен покрыть самый верхний блок застройки.
      */
+    /** Сколько клеток наружу выкладывается подход к воротам. */
+    private static final int APPROACH_LENGTH = 4;
+
     private static final int PERIMETER_HEIGHT = 4;
 
     /** Вышка 5×8×5 — модуль в углу периметра. */
@@ -305,13 +308,23 @@ public class CampGenerator {
         // поворотом, что и вся геометрия. Поэтому рисунок двора при любой
         // ориентации остаётся тем же относительно ворот.
 
-        // 1. От ворот внутрь двора. Ширина 2 блока — как у тропинок в
-        //    шаблонах модулей: колонка створки и клетка рядом с ней.
+        // 1. От ворот внутрь двора. Ширина 1 блок — створка ворот тоже одна,
+        //    и дорожка в 2 блока упиралась бы в косяк.
         for (CampPathLayout.Cell cell : CampPathLayout.gateToRadio(gateLocalX, side, radioLocalZ)) {
             setPath(level, record, plan, cell.x(), cell.z(), floorY);
         }
 
-        // 2. Поворот к оси фермы: две строки на уровне радио.
+        // 1б. Подход снаружи: три клетки шириной, иначе вход в одну створку
+        //     читается как щель. Кладётся первым, чтобы не перекрыть двор.
+        for (CampPathLayout.Cell cell : CampPathLayout.approachOutside(gateLocalX, side,
+                APPROACH_LENGTH)) {
+            if (cell.z() >= 0 && cell.z() <= side && cell.x() >= 0 && cell.x() <= side) {
+                continue;
+            }
+            setPath(level, record, plan, cell.x(), cell.z(), floorY);
+        }
+
+        // 2. Поворот к оси фермы: одна строка на уровне радио.
         for (CampPathLayout.Cell cell : CampPathLayout.radioToFarm(radioLocalX, farmLocalX,
                 radioLocalZ)) {
             setPath(level, record, plan, cell.x(), cell.z(), floorY);
