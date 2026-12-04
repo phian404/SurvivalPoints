@@ -1,6 +1,10 @@
 {
   "variants": {
-    "waterlogged=false": { "model": "survivalpoints:block/post_core" },
-    "waterlogged=true": { "model": "survivalpoints:block/post_core" }
+    "axis=x,waterlogged=false": { "model": "survivalpoints:block/post_horizontal", "y": 90 },
+    "axis=x,waterlogged=true": { "model": "survivalpoints:block/post_horizontal", "y": 90 },
+    "axis=z,waterlogged=false": { "model": "survivalpoints:block/post_horizontal" },
+    "axis=z,waterlogged=true": { "model": "survivalpoints:block/post_horizontal" },
+    "axis=y,waterlogged=false": { "model": "survivalpoints:block/post_core" },
+    "axis=y,waterlogged=true": { "model": "survivalpoints:block/post_core" }
   }
 }
