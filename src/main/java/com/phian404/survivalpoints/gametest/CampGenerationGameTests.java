@@ -72,12 +72,44 @@ public class CampGenerationGameTests {
             expectGateThreshold(helper, level, plan);
             expectRadioKnowsCamp(helper, level, plan, record);
             expectFarmPlotsPlaced(helper, record);
+            expectStoragePlaced(helper, level, plan);
             expectFarmEntrancePath(helper, level, plan);
             expectGatePostExists(helper, record, plan);
         } finally {
             CampManager.data(level).removeCamp(record.getId());
         }
         helper.succeed();
+    }
+
+    /**
+     * Склад встал из шаблона парной секцией фермы.
+     *
+     * <p>{@code storage_lvl1} — это левая секция фермы с бочками, верстаком
+     * и полкой у общей с фермой опоры. Проверяются именно её блоки: склад,
+     * собранный кодом, их не даёт, и неприехавший шаблон тоже. Габарит 5×5
+     * вокруг точки размещения читается при любом повороте планировки.
+     */
+    private static void expectStoragePlaced(GameTestHelper helper, ServerLevel level,
+                                            CampSitePlanner.Plan plan) {
+        BlockPos base = plan.getStoragePos();
+        int barrels = 0;
+        boolean craftingTable = false;
+        for (int dx = -2; dx <= 2; dx++) {
+            for (int dz = -2; dz <= 2; dz++) {
+                for (int dy = 0; dy < 5; dy++) {
+                    BlockState state = level.getBlockState(base.offset(dx, dy, dz));
+                    if (state.is(Blocks.BARREL)) {
+                        barrels++;
+                    } else if (state.is(Blocks.CRAFTING_TABLE)) {
+                        craftingTable = true;
+                    }
+                }
+            }
+        }
+        if (barrels < 2 || !craftingTable) {
+            helper.fail("склад не встал из шаблона: бочек " + barrels
+                    + ", верстак " + (craftingTable ? "есть" : "нет"));
+        }
     }
 
     /**

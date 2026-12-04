@@ -21,10 +21,14 @@ public final class CampTuning {
     public static final String FARM_MODULE_LVL1 = "survivalpoints:farm_lvl1";
     /** Модуль фермы второго уровня (апгрейд). */
     public static final String FARM_MODULE_LVL2 = "survivalpoints:farm_lvl2";
+    /** Модуль склада: боковая секция фермы с бочками и верстаком. */
+    public static final String STORAGE_MODULE = "survivalpoints:storage_lvl1";
     /** Id слота вышки. */
     public static final String WATCHTOWER_SLOT = "watchtower";
     /** Id слота фермы. */
     public static final String FARM_SLOT = "farm";
+    /** Id слота склада. */
+    public static final String STORAGE_SLOT = "storage";
     /** Насколько за периметром лагеря проверяется ровная земля под дорожки. */
     public static final int EDGE_PROBE_STEPS = 3;
 
