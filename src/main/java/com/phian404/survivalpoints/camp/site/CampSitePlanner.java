@@ -6,6 +6,7 @@ import com.phian404.survivalpoints.camp.gen.CampGenerator;
 import com.phian404.survivalpoints.camp.layout.CampModuleGrid;
 import com.phian404.survivalpoints.camp.layout.CampPerimeterLayout;
 import com.phian404.survivalpoints.camp.layout.CampSpanLayout;
+import com.phian404.survivalpoints.camp.layout.CampWatchtowerLayout;
 import com.phian404.survivalpoints.camp.model.CampRecord;
 import com.phian404.survivalpoints.camp.model.CampSavedData;
 import com.phian404.survivalpoints.camp.terrain.CampTerrainEditor;
@@ -18,8 +19,10 @@ import net.minecraft.world.level.block.state.BlockState;
 
 import javax.annotation.Nullable;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Random;
+import java.util.Set;
 
 /**
  * План лагеря и оценка участка.
@@ -89,7 +92,7 @@ public final class CampSitePlanner {
      * опорам модуля. Число задано в {@link CampPerimeterLayout}, чтобы
      * планировщик и раскладка периметра пользовались одним значением.
      */
-    public static final int WATCHTOWER_FOOTPRINT = CampPerimeterLayout.WATCHTOWER_FOOTPRINT;
+    public static final int WATCHTOWER_FOOTPRINT = CampWatchtowerLayout.FOOTPRINT;
 
     /**
      * Ширина коридора подхода к воротам в блоках.
@@ -107,9 +110,6 @@ public final class CampSitePlanner {
      * среза или подсыпки, поэтому считается неудобной для подхода.
      */
     public static final int APPROACH_STEP_LIMIT = 1;
-
-    /** Сдвиг радио-якоря от центра к локальному югу (в клетках). */
-    private static final int RADIO_OFFSET_Z = 2;
 
     /**
      * Порядок перебора ориентаций лагеря.
@@ -159,8 +159,7 @@ public final class CampSitePlanner {
         private final BlockPos watchtowerPos;
         private final BlockPos farmPos;
         private final BlockPos storagePos;
-        private final BlockPos radioPos;
-        private final boolean radioAnchor;
+        private final CampWatchtowerLayout watchtower;
         private final int[] surfaceAirY;
         private final BlockState[] surfaceStates;
         private final CampSpanLayout.Spans spans;
@@ -170,8 +169,8 @@ public final class CampSitePlanner {
                      Rotation layoutRotation, Rotation watchtowerRotation, Rotation farmRotation,
                      Rotation storageRotation, Rotation workshopRotation, BlockPos gatePos,
                      BlockPos watchtowerPos,
-                     BlockPos farmPos, BlockPos storagePos, BlockPos radioPos,
-                     boolean radioAnchor, int[] surfaceAirY, BlockState[] surfaceStates,
+                     BlockPos farmPos, BlockPos storagePos, CampWatchtowerLayout watchtower,
+                     int[] surfaceAirY, BlockState[] surfaceStates,
                      CampSpanLayout.Spans spans, CampModuleGrid.Layout layout) {
             this.requestPos = requestPos;
             this.center = center;
@@ -187,8 +186,7 @@ public final class CampSitePlanner {
             this.watchtowerPos = watchtowerPos;
             this.farmPos = farmPos;
             this.storagePos = storagePos;
-            this.radioPos = radioPos;
-            this.radioAnchor = radioAnchor;
+            this.watchtower = watchtower;
             this.surfaceAirY = surfaceAirY;
             this.surfaceStates = surfaceStates;
             this.spans = spans;
@@ -235,10 +233,8 @@ public final class CampSitePlanner {
         /**
          * Центр лагеря — геометрический центр двора.
          *
-         * <p>Не путать с {@link #getRadioPos()}: радио-якорь стоит ближе к
-         * дорожке, чтобы не занимать середину двора, где проходит развязка
-         * дорожек. Центр нужен для поиска лагеря по точке и для расчёта
-         * локальной сетки.
+         * <p>Здесь стоит костёр: он же точка развязки дорожек и якорь записи
+         * лагеря. Отдельного блока-якоря в лагере нет.
          */
         public BlockPos getCenter() {
             return this.center;
@@ -331,14 +327,25 @@ public final class CampSitePlanner {
             return this.radius;
         }
 
-        /** Локальная клетка радио-якоря по X. */
-        public int getRadioLocalX() {
+        /** Локальная клетка костра по X — центр двора. */
+        public int getCampfireLocalX() {
             return this.radius;
         }
 
-        /** Локальная клетка радио-якоря по Z. */
-        public int getRadioLocalZ() {
-            return this.radius + RADIO_OFFSET_Z;
+        /** Локальная клетка костра по Z — центр двора. */
+        public int getCampfireLocalZ() {
+            return this.radius;
+        }
+
+        /**
+         * Локальная клетка конца дорожки от ворот.
+         *
+         * <p>Дорожка подходит к южной клетке кольца вокруг костра: само
+         * кольцо уже выложено тропинкой, поэтому последний шаг дорожки
+         * смыкается с ним.
+         */
+        public int getHeartPathLocalZ() {
+            return this.radius + 1;
         }
 
         /** Локальная клетка центра фермы по X. */
@@ -416,21 +423,9 @@ public final class CampSitePlanner {
             return this.storagePos;
         }
 
-        /** Точка размещения радио-якоря. */
-        public BlockPos getRadioPos() {
-            return this.radioPos;
-        }
-
-        /**
-         * Нужен ли радио-блок в этом лагере.
-         *
-         * <p>Ручной лагерь ставится игроком через радио, поэтому блок
-         * переносится на {@link #getRadioPos()} и остаётся якорем лагеря.
-         * Автоматические лагеря независимы от игрока: радио в них не
-         * ставится, а якорем записи служит {@link #getCenter()}.
-         */
-        public boolean hasRadioAnchor() {
-            return this.radioAnchor;
+        /** Место вышки в линии забора. */
+        public CampWatchtowerLayout getWatchtowerLayout() {
+            return this.watchtower;
         }
 
         /**
@@ -768,19 +763,16 @@ public final class CampSitePlanner {
                 .findFirst()
                 .orElseThrow(() -> new IllegalStateException("в раскладке лагеря нет склада"));
         BlockPos gatePos = worldFromLocal(center, radius, layoutRotation, radius, side, floorY);
-        int watchtowerCenterLocalX = WATCHTOWER_FOOTPRINT / 2;
-        int watchtowerCenterLocalZ = side - WATCHTOWER_FOOTPRINT / 2;
+        CampWatchtowerLayout watchtower = watchtowerFor(side, radius, layout, center);
         BlockPos watchtowerPos = worldFromLocal(center, radius, layoutRotation,
-                watchtowerCenterLocalX, watchtowerCenterLocalZ, floorY);
+                watchtower.centerX(), watchtower.centerZ(), floorY);
         BlockPos farmPos = worldFromLocal(center, radius, layoutRotation,
                 farmCell.centerX(), farmCell.centerZ(), floorY - 1);
         BlockPos storagePos = worldFromLocal(center, radius, layoutRotation,
                 storageCell.centerX(), storageCell.centerZ(), floorY - 1);
-        BlockPos radioPos = worldFromLocal(center, radius, layoutRotation,
-                radius, radius + RADIO_OFFSET_Z, floorY);
 
         Rotation watchtowerRotation = rotationForFacing(
-                layoutRotation.rotate(Direction.NORTH), WATCHTOWER_ENTRANCE);
+                layoutRotation.rotate(intoCamp(watchtower.wall())), WATCHTOWER_ENTRANCE);
         Rotation farmRotation = rotationForFacing(
                 layoutRotation.rotate(Direction.SOUTH), FARM_ENTRANCE);
         Rotation storageRotation = rotationForFacing(
@@ -791,8 +783,46 @@ public final class CampSitePlanner {
         return new Plan(requestPos, center, radius, floorY, medianY, layoutRotation,
                 watchtowerRotation, farmRotation, storageRotation, workshopRotation,
                 gatePos, watchtowerPos,
-                farmPos, storagePos, radioPos,
-                radioAnchor, surfaceAirY, surfaceStates, spansFor(side, radius, center), layout);
+                farmPos, storagePos, watchtower,
+                surfaceAirY, surfaceStates, spansFor(side, radius, center), layout);
+    }
+
+    /**
+     * Место вышки: свободный участок стены.
+     *
+     * <p>Заняты клетки модулей, резерв костра в центре двора и рама ворот:
+     * вышка не должна резать комнаты, костёр и опоры створок. Сид — от центра
+     * площадки, как у пролётов, поэтому рисунок лагеря воспроизводим.
+     */
+    private static CampWatchtowerLayout watchtowerFor(int last, int radius,
+                                                      CampModuleGrid.Layout layout, BlockPos center) {
+        Set<Long> blocked = new HashSet<>();
+        for (CampModuleGrid.ModuleCell cell : layout.cells(last + 1)) {
+            for (int dx = 0; dx < CampModuleGrid.MODULE_WIDTH; dx++) {
+                for (int dz = 0; dz < CampModuleGrid.MODULE_WIDTH; dz++) {
+                    blocked.add(CampWatchtowerLayout.cellKey(cell.x() + dx, cell.z() + dz));
+                }
+            }
+        }
+        for (int dx = -CampModuleGrid.CAMPFIRE_HALF; dx <= CampModuleGrid.CAMPFIRE_HALF; dx++) {
+            for (int dz = -CampModuleGrid.CAMPFIRE_HALF; dz <= CampModuleGrid.CAMPFIRE_HALF; dz++) {
+                blocked.add(CampWatchtowerLayout.cellKey(radius + dx, radius + dz));
+            }
+        }
+        for (int x = radius - 2; x <= radius + 2; x++) {
+            blocked.add(CampWatchtowerLayout.cellKey(x, last));
+        }
+        return CampWatchtowerLayout.choose(last, blocked, center.asLong());
+    }
+
+    /** Направление от стены внутрь двора — туда смотрит вход вышки. */
+    private static Direction intoCamp(CampPerimeterLayout.Wall wall) {
+        return switch (wall) {
+            case NORTH -> Direction.SOUTH;
+            case SOUTH -> Direction.NORTH;
+            case WEST -> Direction.EAST;
+            case EAST -> Direction.WEST;
+        };
     }
 
     /**

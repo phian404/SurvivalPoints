@@ -4,13 +4,14 @@ import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Раскладка периметра: опоры, проём ворот и квадрат вышки.
+ * Раскладка периметра: опоры, проём ворот и квадрат вышки в стене.
  *
  * <p>Числа берутся из констант раскладки, поэтому тест не разойдётся с кодом,
  * если шаг опор или габарит вышки поменяются.
@@ -75,21 +76,25 @@ class CampPerimeterLayoutTest {
     }
 
     @Test
-    void watchtower_square_sits_in_the_corner() {
-        int footprint = CampPerimeterLayout.WATCHTOWER_FOOTPRINT;
+    void watchtower_square_stands_in_a_wall_line() {
+        CampWatchtowerLayout tower = CampWatchtowerLayout.choose(SIDE, Set.of(), 3L);
         int inside = 0;
         for (int lx = 0; lx <= SIDE; lx++) {
             for (int lz = 0; lz <= SIDE; lz++) {
-                if (CampPerimeterLayout.isWatchtowerCell(lx, lz, SIDE)) {
+                if (tower.covers(lx, lz)) {
                     inside++;
                 }
             }
         }
-        assertEquals(footprint * footprint, inside, "вышка должна занимать ровно свой квадрат");
-        assertTrue(CampPerimeterLayout.isWatchtowerCell(0, SIDE, SIDE), "угол двора принадлежит вышке");
-        assertFalse(CampPerimeterLayout.isWatchtowerCell(footprint, SIDE, SIDE),
-                "клетка сразу за габаритом вышки уже не её");
-        assertFalse(CampPerimeterLayout.isWatchtowerCell(0, SIDE - footprint, SIDE),
-                "клетка на блок выше габарита уже не её");
+        assertEquals(CampWatchtowerLayout.FOOTPRINT * CampWatchtowerLayout.FOOTPRINT, inside,
+                "вышка занимает ровно свой квадрат внутри двора");
+        int covered = 0;
+        for (int i = 0; i <= SIDE; i++) {
+            if (tower.onWall(tower.wall(), i)) {
+                covered++;
+            }
+        }
+        assertEquals(CampWatchtowerLayout.FOOTPRINT, covered,
+                "в своей стене вышка закрывает ровно пять клеток забора");
     }
 }

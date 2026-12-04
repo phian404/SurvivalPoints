@@ -56,7 +56,7 @@ public class CampGenerationGameTests {
             return;
         }
         CampSitePlanner.Plan plan = outcome.getPlan();
-        CampRecord record = new CampRecord("gametest_generation", plan.getRadioPos(), RADIUS, null);
+        CampRecord record = new CampRecord("gametest_generation", plan.getCenter(), RADIUS, null);
         record.setCenter(plan.getCenter());
 
         // Порядок как в CampManager.createCamp: запись в CampSavedData идёт до
@@ -71,7 +71,7 @@ public class CampGenerationGameTests {
             expectCourtyardFloor(helper, level, plan);
             expectGateIsClosed(helper, level, plan);
             expectGateThreshold(helper, level, plan);
-            expectRadioKnowsCamp(helper, level, plan, record);
+            expectCampfireAtCenter(helper, level, plan);
             expectFarmPlotsPlaced(helper, record);
             expectWorkshopsPlaced(helper, level, plan);
             expectStoragePlaced(helper, level, plan);
@@ -184,12 +184,7 @@ public class CampGenerationGameTests {
             return;
         }
         CampSitePlanner.Plan plan = outcome.getPlan();
-        if (plan.hasRadioAnchor()) {
-            helper.fail("автоматический план требует радио-якорь");
-            return;
-        }
-
-        CampRecord record = new CampRecord("gametest_auto", plan.getRadioPos(), RADIUS, null);
+        CampRecord record = new CampRecord("gametest_auto", plan.getCenter(), RADIUS, null);
         record.setCenter(plan.getCenter());
         CampGenerator.prepareTerrain(level, plan);
         CampManager.data(level).addCamp(record);
@@ -201,10 +196,6 @@ public class CampGenerationGameTests {
                 helper.fail("якорь автолагеря " + record.getAnchor()
                         + " вместо центра " + plan.getCenter());
                 return;
-            }
-            BlockState atRadio = level.getBlockState(plan.getRadioPos());
-            if (atRadio.is(ModBlocks.CAMP_RADIO.get())) {
-                helper.fail("в автолагере стоит радио-блок: " + plan.getRadioPos());
             }
         } finally {
             CampManager.data(level).removeCamp(record.getId());
@@ -294,16 +285,36 @@ public class CampGenerationGameTests {
     }
 
     /**
-     * Радио-якорь знает свой лагерь, иначе жители не найдут посты и склад.
+     * В центре двора стоит костёр на траве, вокруг — восемь тропинок.
+     *
+     * <p>Блока-якоря в лагере нет: якорь записи — сам центр, а его метка на
+     * земле — костёр.
      */
-    private static void expectRadioKnowsCamp(GameTestHelper helper, ServerLevel level,
-                                             CampSitePlanner.Plan plan, CampRecord record) {
-        if (!(level.getBlockEntity(plan.getRadioPos()) instanceof CampRadioBlockEntity radio)) {
-            helper.fail("нет блока-якоря в " + plan.getRadioPos());
+    private static void expectCampfireAtCenter(GameTestHelper helper, ServerLevel level,
+                                               CampSitePlanner.Plan plan) {
+        int floorY = plan.getFloorY();
+        int centerX = plan.getCampfireLocalX();
+        int centerZ = plan.getCampfireLocalZ();
+        BlockPos fire = plan.localToWorld(centerX, centerZ, floorY);
+        if (!level.getBlockState(fire).is(Blocks.CAMPFIRE)) {
+            helper.fail("в центре двора нет костра: " + fire);
             return;
         }
-        if (!record.getId().equals(radio.getCampId())) {
-            helper.fail("якорь ссылается на " + radio.getCampId() + " вместо " + record.getId());
+        if (!level.getBlockState(fire.below()).is(Blocks.GRASS_BLOCK)) {
+            helper.fail("под костром не трава: " + fire.below());
+            return;
+        }
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                if (dx == 0 && dz == 0) {
+                    continue;
+                }
+                BlockPos ring = plan.localToWorld(centerX + dx, centerZ + dz, floorY - 1);
+                if (!level.getBlockState(ring).is(Blocks.DIRT_PATH)) {
+                    helper.fail("вокруг костра не тропинка: " + ring);
+                    return;
+                }
+            }
         }
     }
 

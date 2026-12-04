@@ -130,7 +130,7 @@ public final class CampManager {
         // выравнивание не удалось, в CampSavedData не остаётся следа.
         CampGenerator.prepareTerrain(level, plan);
 
-        CampRecord record = new CampRecord(name, plan.getRadioPos(), plan.getRadius(), owner);
+        CampRecord record = new CampRecord(name, plan.getCenter(), plan.getRadius(), owner);
         record.setCenter(plan.getCenter());
         data(level).addCamp(record);
         CampGenerator.generate(level, plan, record);
@@ -209,7 +209,7 @@ public final class CampManager {
 
         CampGenerator.prepareTerrain(level, plan);
 
-        CampRecord record = new CampRecord(name, plan.getRadioPos(), plan.getRadius(), owner);
+        CampRecord record = new CampRecord(name, plan.getCenter(), plan.getRadius(), owner);
         record.setCenter(plan.getCenter());
         data(level).addCamp(record);
         CampGenerator.generate(level, plan, record);

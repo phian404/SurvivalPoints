@@ -15,9 +15,6 @@ public final class CampPerimeterLayout {
     /** Шаг опор вдоль стены: каждая четвёртая клетка. */
     public static final int POST_STEP = 4;
 
-    /** Сторона квадрата, который занимает вышка в углу. */
-    public static final int WATCHTOWER_FOOTPRINT = 5;
-
     private CampPerimeterLayout() {
     }
 
@@ -47,19 +44,6 @@ public final class CampPerimeterLayout {
     public static boolean isGateSpan(int index, int side) {
         int center = side / 2;
         return index >= center - 1 && index <= center + 1;
-    }
-
-    /**
-     * Клетка углового квадрата, занятого вышкой.
-     *
-     * <p>Вышка стоит в юго-западном углу и занимает квадрат
-     * {@code 0..WATCHTOWER_FOOTPRINT-1} по X и
-     * {@code side-WATCHTOWER_FOOTPRINT+1..side} по Z. Её собственные стены
-     * продолжают стены лагеря, поэтому периметр эти клетки пропускает.
-     */
-    public static boolean isWatchtowerCell(int lx, int lz, int side) {
-        int max = WATCHTOWER_FOOTPRINT - 1;
-        return lx <= max && lz >= side - max;
     }
 
     /**
@@ -163,24 +147,24 @@ public final class CampPerimeterLayout {
      *
      * <p>Панели занимают ярусы 0 и 1 и пропускают опоры: опора — отдельный
      * столб, панель поверх неё сломала бы венец стены. Южная стена
-     * дополнительно пропускает проём ворот и квадрат вышки, остальные —
-     * только квадрат вышки.
+     * дополнительно пропускает проём ворот, а все стены — квадрат вышки:
+     * там стоят её собственные стены.
      *
      * @param index клетка вдоль стены
      * @param side  сторона периметра в клетках
      * @param wall  стена
+     * @param tower место вышки
      * @return {@code true}, если на этой клетке стоит панель
      */
-    public static boolean isWallPanelCell(int index, int side, Wall wall, CampSpanLayout.Spans spans) {
+    public static boolean isWallPanelCell(int index, int side, Wall wall, CampSpanLayout.Spans spans,
+                                          CampWatchtowerLayout tower) {
         if (spans.isPost(index)) {
             return false;
         }
-        return switch (wall) {
-            case NORTH -> !isWatchtowerCell(index, 0, side);
-            case SOUTH -> !isGateSpan(index, side) && !isWatchtowerCell(index, side, side);
-            case WEST -> !isWatchtowerCell(0, index, side);
-            case EAST -> !isWatchtowerCell(side, index, side);
-        };
+        if (wall == Wall.SOUTH && isGateSpan(index, side)) {
+            return false;
+        }
+        return !tower.onWall(wall, index);
     }
 
     /** Опоры стены по расстановке пролётов: углы и всё, что между ними. */
@@ -199,30 +183,27 @@ public final class CampPerimeterLayout {
     /**
      * Клетка, в которой идёт проволока второго яруса, по расстановке пролётов.
      *
-     * <p>Отличие от {@link #isWallPanelCell(int, int, Wall, CampSpanLayout.Spans)}
-     * только в южной стене: проволока идёт и над опорами пролётов.
+     * <p>Отличие от {@link #isWallPanelCell(int, int, Wall, CampSpanLayout.Spans,
+     * CampWatchtowerLayout)} только в южной стене: проволока идёт и над опорами
+     * пролётов.
      */
-    public static boolean isWallWireCell(int index, int side, Wall wall, CampSpanLayout.Spans spans) {
-        return switch (wall) {
-            case NORTH -> !isWatchtowerCell(index, 0, side);
-            case SOUTH -> !isGateSpan(index, side) && !isGatePostCell(index, side)
-                    && !isWatchtowerCell(index, side, side);
-            case WEST -> !isWatchtowerCell(0, index, side);
-            case EAST -> !isWatchtowerCell(side, index, side);
-        };
+    public static boolean isWallWireCell(int index, int side, Wall wall, CampSpanLayout.Spans spans,
+                                         CampWatchtowerLayout tower) {
+        if (wall == Wall.SOUTH && (isGateSpan(index, side) || isGatePostCell(index, side))) {
+            return false;
+        }
+        return !tower.onWall(wall, index);
     }
 
     /** Панель стены при равномерном шаге опор — прежнее поведение. */
-    public static boolean isWallPanelCell(int index, int side, Wall wall) {
+    public static boolean isWallPanelCell(int index, int side, Wall wall, CampWatchtowerLayout tower) {
         if (isPostCell(index)) {
             return false;
         }
-        return switch (wall) {
-            case NORTH -> !isWatchtowerCell(index, 0, side);
-            case SOUTH -> !isGateSpan(index, side) && !isWatchtowerCell(index, side, side);
-            case WEST -> !isWatchtowerCell(0, index, side);
-            case EAST -> !isWatchtowerCell(side, index, side);
-        };
+        if (wall == Wall.SOUTH && isGateSpan(index, side)) {
+            return false;
+        }
+        return !tower.onWall(wall, index);
     }
 
     /**
@@ -236,15 +217,13 @@ public final class CampPerimeterLayout {
      * @param index клетка вдоль стены
      * @param side  сторона периметра в клетках
      * @param wall  стена
+     * @param tower место вышки
      * @return {@code true}, если на этой клетке идёт проволока
      */
-    public static boolean isWallWireCell(int index, int side, Wall wall) {
-        return switch (wall) {
-            case NORTH -> !isWatchtowerCell(index, 0, side);
-            case SOUTH -> !isGateSpan(index, side) && !isGatePostCell(index, side)
-                    && !isWatchtowerCell(index, side, side);
-            case WEST -> !isWatchtowerCell(0, index, side);
-            case EAST -> !isWatchtowerCell(side, index, side);
-        };
+    public static boolean isWallWireCell(int index, int side, Wall wall, CampWatchtowerLayout tower) {
+        if (wall == Wall.SOUTH && (isGateSpan(index, side) || isGatePostCell(index, side))) {
+            return false;
+        }
+        return !tower.onWall(wall, index);
     }
 }

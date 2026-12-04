@@ -2,6 +2,8 @@ package com.phian404.survivalpoints.camp.layout;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.Set;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -17,11 +19,14 @@ class CampWallCellsTest {
 
     private static final int SIDE = 20;
 
+    private static final CampWatchtowerLayout TOWER =
+            CampWatchtowerLayout.choose(SIDE, Set.of(), 7L);
+
     @Test
     void panels_never_cover_posts() {
         for (CampPerimeterLayout.Wall wall : CampPerimeterLayout.Wall.values()) {
             for (int i = 0; i <= SIDE; i++) {
-                if (CampPerimeterLayout.isWallPanelCell(i, SIDE, wall)) {
+                if (CampPerimeterLayout.isWallPanelCell(i, SIDE, wall, TOWER)) {
                     assertFalse(CampPerimeterLayout.isPostCell(i),
                             "панель на опоре: стена " + wall + ", клетка " + i);
                 }
@@ -31,18 +36,16 @@ class CampWallCellsTest {
 
     @Test
     void panels_skip_watchtower_and_gate() {
-        for (int i = 0; i <= SIDE; i++) {
-            if (CampPerimeterLayout.isWatchtowerCell(i, 0, SIDE)) {
-                assertFalse(CampPerimeterLayout.isWallPanelCell(i, SIDE,
-                        CampPerimeterLayout.Wall.NORTH), "панель внутри вышки: " + i);
-            }
-            if (CampPerimeterLayout.isWatchtowerCell(i, SIDE, SIDE)) {
-                assertFalse(CampPerimeterLayout.isWallPanelCell(i, SIDE,
-                        CampPerimeterLayout.Wall.SOUTH), "панель внутри вышки у ворот: " + i);
-            }
-            if (CampPerimeterLayout.isGateSpan(i, SIDE)) {
-                assertFalse(CampPerimeterLayout.isWallPanelCell(i, SIDE,
-                        CampPerimeterLayout.Wall.SOUTH), "панель в проёме ворот: " + i);
+        for (CampPerimeterLayout.Wall wall : CampPerimeterLayout.Wall.values()) {
+            for (int i = 0; i <= SIDE; i++) {
+                if (TOWER.onWall(wall, i)) {
+                    assertFalse(CampPerimeterLayout.isWallPanelCell(i, SIDE, wall, TOWER),
+                            "панель внутри вышки: стена " + wall + ", клетка " + i);
+                }
+                if (wall == CampPerimeterLayout.Wall.SOUTH && CampPerimeterLayout.isGateSpan(i, SIDE)) {
+                    assertFalse(CampPerimeterLayout.isWallPanelCell(i, SIDE, wall, TOWER),
+                            "панель в проёме ворот: " + i);
+                }
             }
         }
     }
@@ -53,24 +56,30 @@ class CampWallCellsTest {
             if (CampPerimeterLayout.isGateSpan(i, SIDE)
                     || CampPerimeterLayout.isGatePostCell(i, SIDE)) {
                 assertFalse(CampPerimeterLayout.isWallWireCell(i, SIDE,
-                        CampPerimeterLayout.Wall.SOUTH),
+                        CampPerimeterLayout.Wall.SOUTH, TOWER),
                         "проволока на клетке ворот: " + i);
             }
         }
         int center = SIDE / 2;
         assertTrue(CampPerimeterLayout.isWallWireCell(center - 3, SIDE,
-                CampPerimeterLayout.Wall.SOUTH), "рядом с воротами проволока должна идти");
+                CampPerimeterLayout.Wall.SOUTH, TOWER), "рядом с воротами проволока должна идти");
     }
 
     @Test
     void north_wire_runs_over_posts_but_not_over_watchtower() {
         for (int i = 0; i <= SIDE; i++) {
-            assertEquals(!CampPerimeterLayout.isWatchtowerCell(i, 0, SIDE),
-                    CampPerimeterLayout.isWallWireCell(i, SIDE, CampPerimeterLayout.Wall.NORTH),
+            assertEquals(!TOWER.onWall(CampPerimeterLayout.Wall.NORTH, i),
+                    CampPerimeterLayout.isWallWireCell(i, SIDE, CampPerimeterLayout.Wall.NORTH, TOWER),
                     "северная проволока должна идти по всем клеткам, кроме вышки: " + i);
         }
-        assertTrue(CampPerimeterLayout.isWallWireCell(0, SIDE, CampPerimeterLayout.Wall.NORTH),
-                "проволока замыкается на угловой опоре");
+        int free = 0;
+        while (free <= SIDE && TOWER.onWall(CampPerimeterLayout.Wall.NORTH, free)) {
+            free++;
+        }
+        assertTrue(free <= SIDE, "северная стена вся занята вышкой");
+        assertTrue(CampPerimeterLayout.isWallWireCell(free, SIDE,
+                        CampPerimeterLayout.Wall.NORTH, TOWER),
+                "проволока идёт вне вышки: клетка " + free);
     }
 
     @Test
@@ -78,7 +87,7 @@ class CampWallCellsTest {
         for (CampPerimeterLayout.Wall wall : CampPerimeterLayout.Wall.values()) {
             boolean any = false;
             for (int i = 0; i <= SIDE; i++) {
-                if (CampPerimeterLayout.isWallPanelCell(i, SIDE, wall)) {
+                if (CampPerimeterLayout.isWallPanelCell(i, SIDE, wall, TOWER)) {
                     any = true;
                     break;
                 }

@@ -9,6 +9,7 @@ import com.phian404.survivalpoints.camp.layout.CampModuleFootprint;
 import com.phian404.survivalpoints.camp.layout.CampModuleGrid;
 import com.phian404.survivalpoints.camp.layout.CampPathLayout;
 import com.phian404.survivalpoints.camp.layout.CampPerimeterLayout;
+import com.phian404.survivalpoints.camp.layout.CampWatchtowerLayout;
 import com.phian404.survivalpoints.camp.layout.CampWorkshopLayout;
 import com.phian404.survivalpoints.camp.model.CampModuleSlot;
 import com.phian404.survivalpoints.camp.model.CampPoi;
@@ -207,10 +208,10 @@ public class CampGenerator {
      * @param record лагерь, уже добавленный в {@link CampSavedData}
      */
     public static void generate(ServerLevel level, CampSitePlanner.Plan plan, CampRecord record) {
-        // Автоматические лагеря независимы от игрока: радио-блока в них нет,
-        // а якорем записи служит центр двора. Ручной лагерь держит якорь на
-        // перенесённом радио, иначе его нельзя было бы распустить по блоку.
-        record.setAnchor(plan.hasRadioAnchor() ? plan.getRadioPos() : plan.getCenter());
+        // Отдельного блока-якоря в лагере нет: якорь записи — центр двора,
+        // где стоит костёр. Радио-блок, которым игрок основал лагерь, снят
+        // ещё в prepareTerrain, чтобы не мешать выравниванию площадки.
+        record.setAnchor(plan.getCenter());
         record.setCenter(plan.getCenter());
         record.setGatePos(plan.getGatePos());
 
@@ -226,10 +227,7 @@ public class CampGenerator {
         refreshAllShapes(level, plan);
 
         generatePaths(level, plan, record);
-
-        if (plan.hasRadioAnchor()) {
-            placeRadio(level, plan, record);
-        }
+        placeCampfire(level, plan);
     }
 
     /**
@@ -270,35 +268,40 @@ public class CampGenerator {
     }
 
     /**
-     * Радио-якорь лагеря.
+     * Костёр в центре двора.
      *
-     * <p>Ставится после периметра и модулей: генератор вертикали вышки идёт
-     * вплотную к дорожке, и якорь не должен оказаться внутри постройки.
-     * Только для ручных лагерей ({@link CampSitePlanner.Plan#hasRadioAnchor()}):
-     * автоматические лагеря живут без радио-блока.
+     * <p>Костёр стоит на блоке травы, вокруг него восемь тропинок — площадка
+     * 3×3, к которой подходит дорожка от ворот. Остальной резерв модуля
+     * ({@link CampModuleGrid#CAMPFIRE_SIZE} клеток) пока пуст: у костра
+     * владелец лагеря выставит своё.
      *
-     * @param level  серверный уровень
-     * @param plan   план
-     * @param record лагерь
+     * @param level серверный уровень
+     * @param plan  план
      */
-    private static void placeRadio(ServerLevel level, CampSitePlanner.Plan plan, CampRecord record) {
-        BlockPos radio = plan.getRadioPos();
-        level.setBlock(radio, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
-        level.setBlock(radio, ModBlocks.CAMP_RADIO.get().defaultBlockState(), Block.UPDATE_ALL);
-        if (level.getBlockEntity(radio) instanceof CampRadioBlockEntity radioBe) {
-            radioBe.setCampId(record.getId());
+    private static void placeCampfire(ServerLevel level, CampSitePlanner.Plan plan) {
+        int floorY = plan.getFloorY();
+        int centerX = plan.getCampfireLocalX();
+        int centerZ = plan.getCampfireLocalZ();
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                BlockPos ground = plan.localToWorld(centerX + dx, centerZ + dz, floorY - 1);
+                BlockState state = dx == 0 && dz == 0
+                        ? Blocks.GRASS_BLOCK.defaultBlockState()
+                        : Blocks.DIRT_PATH.defaultBlockState();
+                level.setBlock(ground, state, Block.UPDATE_ALL);
+            }
         }
-        // Исходный якорь уже снят в prepareTerrain: там он мешал выравниванию
-        // двора и мог оказаться внутри подсыпки. Запись лагеря создаётся
-        // позже, поэтому удаление блока лагерь не распускает.
+        BlockPos fire = plan.localToWorld(centerX, centerZ, floorY);
+        level.setBlock(fire, Blocks.CAMPFIRE.defaultBlockState(), Block.UPDATE_ALL);
     }
 
     /**
-     * Дорожки двора: от ворот к центру и ответвление к входу фермы.
+     * Дорожки двора: от ворот к костру и ответвление к входу фермы.
      *
      * <p>Ширина 1 блок — створка ворот тоже одна. Дорожка ведёт от ворот до
-     * радио, а от колонки ворот буквой Г уходит к южному входу фермы: так
-     * маршрут «ворота → ферма» читается по земле, а не угадывается.
+     * южной клетки кольца вокруг костра, а от колонки ворот буквой Г уходит
+     * к южному входу фермы: так маршрут «ворота → ферма» читается по земле,
+     * а не угадывается.
      *
      * @param level  серверный уровень
      * @param plan   план
@@ -309,7 +312,7 @@ public class CampGenerator {
         int floorY = plan.getFloorY();
         int side = plan.getRadius() * 2;
         int gateLocalX = plan.getGateLocalX();
-        int radioLocalZ = plan.getRadioLocalZ();
+        int heartLocalZ = plan.getHeartPathLocalZ();
         int farmLocalX = plan.getFarmLocalX();
         int farmLocalZ = plan.getFarmLocalZ();
 
@@ -321,7 +324,7 @@ public class CampGenerator {
         //    и дорожка в 2 блока упиралась бы в косяк. Под полотном калитки
         //    тропинка идёт так же, как по двору: ванильная дверь на 15/16 блока
         //    не стоит, поэтому поддержку под ней разрешает CampGateBlock.
-        for (CampPathLayout.Cell cell : CampPathLayout.gateToRadio(gateLocalX, side, radioLocalZ)) {
+        for (CampPathLayout.Cell cell : CampPathLayout.gateToHeart(gateLocalX, side, heartLocalZ)) {
             setPath(level, record, plan, cell.x(), cell.z(), floorY);
         }
 
@@ -474,19 +477,20 @@ public class CampGenerator {
         //
         // Опоры внутри квадрата вышки пропускаются: там стоят её собственные
         // угловые столбы, и вторая колонна в той же клетке заменила бы их.
+        CampWatchtowerLayout tower = plan.getWatchtowerLayout();
         for (int i : CampPerimeterLayout.outerPostIndices(plan.getSpans())) {
-            if (!CampPerimeterLayout.isWatchtowerCell(i, 0, side)) {
+            if (!tower.onWall(CampPerimeterLayout.Wall.NORTH, i)) {
                 placePostColumn(level, plan, i, 0, floorY, 2);
             }
-            if (!CampPerimeterLayout.isWatchtowerCell(i, side, side)) {
+            if (!tower.onWall(CampPerimeterLayout.Wall.SOUTH, i)) {
                 placePostColumn(level, plan, i, side, floorY, 2);
             }
         }
         for (int i : CampPerimeterLayout.innerPostIndices(plan.getSpans())) {
-            if (!CampPerimeterLayout.isWatchtowerCell(0, i, side)) {
+            if (!tower.onWall(CampPerimeterLayout.Wall.WEST, i)) {
                 placePostColumn(level, plan, 0, i, floorY, 2);
             }
-            if (!CampPerimeterLayout.isWatchtowerCell(side, i, side)) {
+            if (!tower.onWall(CampPerimeterLayout.Wall.EAST, i)) {
                 placePostColumn(level, plan, side, i, floorY, 2);
             }
         }
@@ -496,7 +500,7 @@ public class CampGenerator {
         // над воротами поверх панелей. Нижние два яруса уже поставлены общим
         // циклом опор.
         for (int x : CampPerimeterLayout.gatePostIndices(side)) {
-            if (!CampPerimeterLayout.isWatchtowerCell(x, side, side)) {
+            if (!tower.onWall(CampPerimeterLayout.Wall.SOUTH, x)) {
                 placePost(level, plan.localToWorld(x, side, floorY + 2));
                 placePost(level, plan.localToWorld(x, side, floorY + 3));
             }
@@ -530,21 +534,21 @@ public class CampGenerator {
             for (int i = 0; i <= side; i++) {
                 // Северная стена — целиком.
                 if (CampPerimeterLayout.isWallPanelCell(i, side,
-                        CampPerimeterLayout.Wall.NORTH, plan.getSpans())) {
+                        CampPerimeterLayout.Wall.NORTH, plan.getSpans(), plan.getWatchtowerLayout())) {
                     fillSpan(level, plan, i, 0, worldY, Direction.Axis.X, y);
                 }
                 // Южная стена — с проёмом ворот и вышкой в углу.
                 if (CampPerimeterLayout.isWallPanelCell(i, side,
-                        CampPerimeterLayout.Wall.SOUTH, plan.getSpans())) {
+                        CampPerimeterLayout.Wall.SOUTH, plan.getSpans(), plan.getWatchtowerLayout())) {
                     fillSpan(level, plan, i, side, worldY, Direction.Axis.X, y);
                 }
                 // Западная и восточная стены.
                 if (CampPerimeterLayout.isWallPanelCell(i, side,
-                        CampPerimeterLayout.Wall.WEST, plan.getSpans())) {
+                        CampPerimeterLayout.Wall.WEST, plan.getSpans(), plan.getWatchtowerLayout())) {
                     fillSpan(level, plan, 0, i, worldY, Direction.Axis.Z, y);
                 }
                 if (CampPerimeterLayout.isWallPanelCell(i, side,
-                        CampPerimeterLayout.Wall.EAST, plan.getSpans())) {
+                        CampPerimeterLayout.Wall.EAST, plan.getSpans(), plan.getWatchtowerLayout())) {
                     fillSpan(level, plan, side, i, worldY, Direction.Axis.Z, y);
                 }
             }
@@ -570,22 +574,22 @@ public class CampGenerator {
         Direction.Axis localZ = Direction.Axis.Z;
         for (int i = 0; i <= side; i++) {
             if (CampPerimeterLayout.isWallWireCell(i, side,
-                    CampPerimeterLayout.Wall.NORTH, plan.getSpans())) {
+                    CampPerimeterLayout.Wall.NORTH, plan.getSpans(), plan.getWatchtowerLayout())) {
                 placeWire(level, plan.localToWorld(i, 0, wireY),
                         plan.worldAxis(localX));
             }
             if (CampPerimeterLayout.isWallWireCell(i, side,
-                    CampPerimeterLayout.Wall.SOUTH, plan.getSpans())) {
+                    CampPerimeterLayout.Wall.SOUTH, plan.getSpans(), plan.getWatchtowerLayout())) {
                 placeWire(level, plan.localToWorld(i, side, wireY),
                         plan.worldAxis(localX));
             }
             if (CampPerimeterLayout.isWallWireCell(i, side,
-                    CampPerimeterLayout.Wall.WEST, plan.getSpans())) {
+                    CampPerimeterLayout.Wall.WEST, plan.getSpans(), plan.getWatchtowerLayout())) {
                 placeWire(level, plan.localToWorld(0, i, wireY),
                         plan.worldAxis(localZ));
             }
             if (CampPerimeterLayout.isWallWireCell(i, side,
-                    CampPerimeterLayout.Wall.EAST, plan.getSpans())) {
+                    CampPerimeterLayout.Wall.EAST, plan.getSpans(), plan.getWatchtowerLayout())) {
                 placeWire(level, plan.localToWorld(side, i, wireY),
                         plan.worldAxis(localZ));
             }

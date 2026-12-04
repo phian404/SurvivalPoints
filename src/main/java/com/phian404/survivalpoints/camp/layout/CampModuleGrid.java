@@ -26,31 +26,35 @@ public final class CampModuleGrid {
     /** Отступ от построек до забора в клетках. */
     public static final int FENCE_GAP = 1;
 
+    /** Сторона модуля костра в центре двора. */
+    public static final int CAMPFIRE_SIZE = 7;
+
+    /** Половина модуля костра: от центра до края резерва. */
+    public static final int CAMPFIRE_HALF = CAMPFIRE_SIZE / 2;
+
     private CampModuleGrid() {
     }
 
     /**
      * Что стоит в модуле.
      *
-     * <p>{@code TOWER} — вышка: она выше прочих модулей, но занимает ту же
-     * клетку сетки, что и комната.
+     * <p>Вышки здесь нет: она врезана в забор и занимает место на любой
+     * стене, а не клетку сетки (см. {@code CampWatchtowerLayout}).
      */
     public enum Kind {
         WORKSHOP,
         STORAGE,
-        FARM,
-        TOWER
+        FARM
     }
 
     /**
      * Модуль на сетке.
      *
-     * @param kind     содержимое
-     * @param gridX    колонка сетки
-     * @param gridZ    строка сетки
-     * @param mirrored зеркальный вариант (склад слева или справа)
+     * @param kind  содержимое
+     * @param gridX колонка сетки
+     * @param gridZ строка сетки
      */
-    public record Module(Kind kind, int gridX, int gridZ, boolean mirrored) {
+    public record Module(Kind kind, int gridX, int gridZ) {
 
         /** Локальная клетка северо-западного угла модуля по X. */
         public int originX() {
@@ -156,8 +160,21 @@ public final class CampModuleGrid {
          * @param requested запрошенный радиус лагеря
          * @return радиус не меньше запрошенного
          */
+        /**
+         * Радиус двора, при котором постройки и костёр помещаются с проходом.
+         *
+         * <p>Двор радиуса {@code r} занимает {@code 2r+1} клетку, поэтому
+         * запрошенный радиус поднимается до ближайшего, при котором в него
+         * входит {@link #requiredSide()}. Отдельно проверяется костёр в центре:
+         * его резерв не должен наезжать на ряд комнат.
+         *
+         * @param requested запрошенный радиус лагеря
+         * @return радиус не меньше запрошенного
+         */
         public int requiredRadius(int requested) {
-            return Math.max(requested, (requiredSide() + 1) / 2);
+            int forModules = (requiredSide() + 1) / 2;
+            int forCampfire = depth() + FENCE_GAP + CAMPFIRE_HALF;
+            return Math.max(requested, Math.max(forModules, forCampfire));
         }
 
         /**
@@ -166,9 +183,8 @@ public final class CampModuleGrid {
          * <p>Застройка прижата к северному краю двора и к одной из боковых
          * сторон, а не стоит по центру: перед воротами остаётся свободный
          * плац, а вход не упирается в стену первого же модуля. От забора
-         * постройки отделяет {@link CampModuleGrid#FENCE_GAP}. Смещение
-         * считается от минимальной колонки сетки, поэтому отрицательные
-         * индексы (вышка к северу от комнаты) не уводят раскладку за край.
+         * постройки отделяет {@link CampModuleGrid#FENCE_GAP}, а от костра
+         * в центре — {@link CampModuleGrid#CAMPFIRE_HALF}.
          *
          * @param side сторона двора в клетках (чётная, не меньше
          *             {@link #requiredSide()})
@@ -221,10 +237,10 @@ public final class CampModuleGrid {
      * Собрать лагерь по сиду.
      *
      * <p>Мастерская — одна комната у северного края двора. Сбоку к её ряду
-     * добавляется пара «склад (возможно зеркальный) + ферма» — два модуля
-     * вплотную, входами на юг, в свободный двор, — а иногда ещё и вышка
-     * с северного края. Сторона двора, к которой прижата застройка, тоже
-     * выбирается сидом.
+     * добавляется пара «склад + ферма» — два модуля вплотную, входами на юг,
+     * в свободный двор. Вышка клетки сетки не занимает: её место выбирается
+     * по свободному участку стены (см. {@code CampWatchtowerLayout}). Сторона
+     * двора, к которой прижата застройка, тоже выбирается сидом.
      *
      * @param seed сид лагеря (обычно от позиции)
      * @return раскладка, у которой {@link Layout#isConnected()} истинно
@@ -234,17 +250,15 @@ public final class CampModuleGrid {
         List<Module> modules = new ArrayList<>();
         // Мастерская одна: вторая-третья комната давала бы столько же наборов
         // верстаков, а пустые навесы без них смотрелись провалом.
-        modules.add(new Module(Kind.WORKSHOP, 0, 0, false));
+        modules.add(new Module(Kind.WORKSHOP, 0, 0));
         // Пара «склад + ферма» стоит вплотную, в южном ряду застройки: так у
         // обоих входов с юга остаётся свободная строка двора, а дорожка от
         // ворот идёт по ней и не режет комнаты. Якорь — крайняя комната этого
         // ряда, поэтому пара пристраивается сбоку, а не к середине.
-        // Сторона двора и зеркальность склада — из одного перемешанного числа:
-        // у свежего Random на малых сидах старший бит первого вызова постоянен,
-        // и двухфлаговый nextBoolean всегда дал бы одно и то же.
-        int roll = random.nextInt(6);
-        boolean westSide = roll % 2 == 0;
-        boolean storageMirrored = (roll / 2) % 2 == 0;
+        // Сторона двора — из перемешанного числа, а не из nextBoolean: у
+        // свежего Random на соседних сидах старший бит первого вызова
+        // постоянен, и сторона не менялась бы.
+        boolean westSide = random.nextInt(6) % 2 == 0;
         Module anchor = modules.get(0);
         for (Module module : modules) {
             boolean furtherX = westSide ? module.gridX() < anchor.gridX() : module.gridX() > anchor.gridX();
@@ -254,12 +268,8 @@ public final class CampModuleGrid {
             }
         }
         int pairStep = westSide ? -1 : 1;
-        modules.add(new Module(Kind.STORAGE, anchor.gridX() + pairStep, anchor.gridZ(), storageMirrored));
-        modules.add(new Module(Kind.FARM, anchor.gridX() + 2 * pairStep, anchor.gridZ(), false));
-        if (random.nextBoolean()) {
-            Module first = modules.get(0);
-            modules.add(new Module(Kind.TOWER, first.gridX(), first.gridZ() - 1, false));
-        }
+        modules.add(new Module(Kind.STORAGE, anchor.gridX() + pairStep, anchor.gridZ()));
+        modules.add(new Module(Kind.FARM, anchor.gridX() + 2 * pairStep, anchor.gridZ()));
         return new Layout(modules, westSide);
     }
 }

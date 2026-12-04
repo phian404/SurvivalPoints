@@ -44,12 +44,12 @@ public final class CampPathLayout {
      *
      * @param gateX  колонка ворот
      * @param side   сторона двора в клетках (строка ворот)
-     * @param radioZ строка радио-якоря, до которой идёт отрезок
+     * @param heartZ строка, до которой идёт отрезок — южная клетка кольца костра
      * @return клетки от ворот к центру
      */
-    public static List<Cell> gateToRadio(int gateX, int side, int radioZ) {
+    public static List<Cell> gateToHeart(int gateX, int side, int heartZ) {
         List<Cell> cells = new ArrayList<>();
-        for (int z = side; z >= radioZ; z--) {
+        for (int z = side; z >= heartZ; z--) {
             cells.add(new Cell(gateX, z));
         }
         return cells;
