@@ -2,14 +2,63 @@
   "parent": "survivalpoints:block/post_horizontal",
   "elements": [
     {
-      "from": [4, 8, -4],
-      "to": [16, 16, 0],
+      "from": [
+        4,
+        8,
+        -4
+      ],
+      "to": [
+        16,
+        16,
+        0
+      ],
       "faces": {
-        "north": { "uv": [4, 8, 16, 16], "texture": "#top" },
-        "east": { "uv": [0, 8, 4, 16], "texture": "#side" },
-        "west": { "uv": [0, 8, 4, 16], "texture": "#side" },
-        "up": { "uv": [4, 0, 16, 4], "texture": "#side" },
-        "down": { "uv": [4, 12, 16, 16], "texture": "#side" }
+        "north": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": "#side",
+          "rotation": 90
+        },
+        "east": {
+          "uv": [
+            0,
+            8,
+            4,
+            16
+          ],
+          "texture": "#side"
+        },
+        "west": {
+          "uv": [
+            0,
+            8,
+            4,
+            16
+          ],
+          "texture": "#side"
+        },
+        "up": {
+          "uv": [
+            4,
+            0,
+            16,
+            4
+          ],
+          "texture": "#side"
+        },
+        "down": {
+          "uv": [
+            4,
+            12,
+            16,
+            16
+          ],
+          "texture": "#side"
+        }
       }
     }
   ]

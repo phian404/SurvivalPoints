@@ -1,0 +1,193 @@
+package com.phian404.survivalpoints.camp.layout;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Random;
+
+/**
+ * Раскладка модулей лагеря на сетке.
+ *
+ * <p>Только арифметика в клетках: ни блоков, ни уровня, ни шаблонов. Модуль
+ * занимает {@link #MODULE_WIDTH} клеток и стоит на сетке с шагом
+ * {@link #PITCH}: соседние модули делят клетку опоры, поэтому стык между
+ * ними всегда собран из тех же опор, что и забор.
+ *
+ * <p>Состав лагеря выбирается сидом позиции лагеря, поэтому один и тот же
+ * лагерь при повторной генерации собирается тем же.
+ */
+public final class CampModuleGrid {
+
+    /** Ширина модуля в клетках: 4k+1, опоры по углам. */
+    public static final int MODULE_WIDTH = 5;
+
+    /** Шаг сетки: модуль минус общая опора, через которую стыкуются соседи. */
+    public static final int PITCH = MODULE_WIDTH - 1;
+
+    /** Отступ от построек до забора в клетках. */
+    public static final int FENCE_GAP = 1;
+
+    private CampModuleGrid() {
+    }
+
+    /**
+     * Что стоит в модуле.
+     *
+     * <p>{@code TOWER} — вышка: она выше прочих модулей, но занимает ту же
+     * клетку сетки, что и комната.
+     */
+    public enum Kind {
+        WORKSHOP,
+        STORAGE,
+        FARM,
+        TOWER
+    }
+
+    /**
+     * Модуль на сетке.
+     *
+     * @param kind     содержимое
+     * @param gridX    колонка сетки
+     * @param gridZ    строка сетки
+     * @param mirrored зеркальный вариант (склад слева или справа)
+     */
+    public record Module(Kind kind, int gridX, int gridZ, boolean mirrored) {
+
+        /** Локальная клетка северо-западного угла модуля по X. */
+        public int originX() {
+            return gridX * PITCH;
+        }
+
+        /** Локальная клетка северо-западного угла модуля по Z. */
+        public int originZ() {
+            return gridZ * PITCH;
+        }
+
+        /** Стыкуется ли модуль с соседом по сетке через общую опору. */
+        public boolean sharesPostWith(Module other) {
+            return Math.abs(gridX - other.gridX) + Math.abs(gridZ - other.gridZ) == 1;
+        }
+    }
+
+    /**
+     * Готовый лагерь: список модулей на сетке.
+     *
+     * @param modules модули в порядке постановки
+     */
+    public record Layout(List<Module> modules) {
+
+        public Layout {
+            modules = List.copyOf(modules);
+        }
+
+        public boolean isEmpty() {
+            return modules.isEmpty();
+        }
+
+        public int minGridX() {
+            return modules.stream().mapToInt(Module::gridX).min().orElse(0);
+        }
+
+        public int minGridZ() {
+            return modules.stream().mapToInt(Module::gridZ).min().orElse(0);
+        }
+
+        public int maxGridX() {
+            return modules.stream().mapToInt(Module::gridX).max().orElse(0);
+        }
+
+        public int maxGridZ() {
+            return modules.stream().mapToInt(Module::gridZ).max().orElse(0);
+        }
+
+        /** Габарит построек по X в клетках. */
+        public int width() {
+            return MODULE_WIDTH + PITCH * (maxGridX() - minGridX());
+        }
+
+        /** Габарит построек по Z в клетках. */
+        public int depth() {
+            return MODULE_WIDTH + PITCH * (maxGridZ() - minGridZ());
+        }
+
+        /**
+         * Минимальная сторона двора: габарит плюс отступ до забора, округлённый
+         * вверх до чётного — сторона периметра всегда чётная.
+         */
+        public int requiredSide() {
+            int raw = Math.max(width(), depth()) + FENCE_GAP * 2;
+            return raw + (raw & 1);
+        }
+
+        /** Каждый модуль стыкуется с лагерем хотя бы через одного соседа. */
+        public boolean isConnected() {
+            if (modules.size() <= 1) {
+                return true;
+            }
+            List<Module> reached = new ArrayList<>();
+            reached.add(modules.get(0));
+            boolean grown = true;
+            while (grown) {
+                grown = false;
+                for (Module candidate : modules) {
+                    if (reached.contains(candidate)) {
+                        continue;
+                    }
+                    if (reached.stream().anyMatch(module -> module.sharesPostWith(candidate))) {
+                        reached.add(candidate);
+                        grown = true;
+                    }
+                }
+            }
+            return reached.size() == modules.size();
+        }
+
+        public Module ofKind(Kind kind) {
+            return modules.stream().filter(module -> module.kind() == kind).findFirst().orElse(null);
+        }
+    }
+
+    /**
+     * Собрать лагерь по сиду.
+     *
+     * <p>Основа — цепочка комнат: одна, две встык или три буквой Г. К комнатам
+     * добавляются склад (возможно зеркальный), иногда ферма и вышка.
+     *
+     * @param seed сид лагеря (обычно от позиции)
+     * @return раскладка, у которой {@link Layout#isConnected()} истинно
+     */
+    public static Layout compose(long seed) {
+        Random random = new Random(seed);
+        int rooms = 1 + random.nextInt(3);
+        List<Module> modules = new ArrayList<>();
+        int gridX = 0;
+        int gridZ = 0;
+        boolean alongX = random.nextBoolean();
+        for (int i = 0; i < rooms; i++) {
+            modules.add(new Module(Kind.WORKSHOP, gridX, gridZ, false));
+            if (i + 1 < rooms) {
+                if (alongX) {
+                    gridX++;
+                } else {
+                    gridZ++;
+                }
+                alongX = !alongX;
+            }
+        }
+        Module last = modules.get(modules.size() - 1);
+        boolean storageMirrored = random.nextBoolean();
+        if (random.nextBoolean()) {
+            modules.add(new Module(Kind.STORAGE, last.gridX(), last.gridZ() + 1, storageMirrored));
+        } else {
+            modules.add(new Module(Kind.STORAGE, last.gridX() + 1, last.gridZ(), storageMirrored));
+        }
+        if (random.nextBoolean()) {
+            Module storage = modules.get(modules.size() - 1);
+            modules.add(new Module(Kind.FARM, storage.gridX(), storage.gridZ() + 1, false));
+        }
+        if (random.nextBoolean()) {
+            Module first = modules.get(0);
+            modules.add(new Module(Kind.TOWER, first.gridX(), first.gridZ() - 1, false));
+        }
+        return new Layout(modules);
+    }
+}
