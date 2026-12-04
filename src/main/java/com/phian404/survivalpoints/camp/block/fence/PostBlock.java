@@ -2,6 +2,7 @@ package com.phian404.survivalpoints.camp.block.fence;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.util.StringRepresentable;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
@@ -11,6 +12,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.SimpleWaterloggedBlock;
+import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
@@ -43,32 +45,57 @@ import net.minecraft.world.phys.shapes.VoxelShape;
  * колонна. Поэтому колонну рядом с колонной ставят на верхнюю грань
  * основания, а наращивание вверх идёт по верхней грани опоры.
  *
- * <p><b>Стык торцом.</b> Как и у секции, у бруса есть свойства концов
- * {@code pos}/{@code neg}: они включаются, когда с этой стороны вдоль оси
- * стоит вертикальная опора, и рисуют выступ {@code 4 px} за границу клетки —
- * он закрывает зазор до поверхности колонны ({@code 4..12}).
+ * <p><b>Торцы.</b> У бруса два конца вдоль оси, каждый — свойство
+ * {@link EndType}:
+ * <ul>
+ *   <li>{@code POST} — рядом вертикальная опора: выступ 4 px <i>наружу</i>
+ *       в её клетку, сечением 8×8, как язык у секции;</li>
+ *   <li>{@code SLAB} — рядом полублок на том же уровне: накладка 4 px
+ *       <i>внутри</i> своей клетки во всю ширину (16 px), поэтому торец
+ *       бруса доходит до грани полублока и зазор 4 px закрыт;</li>
+ *   <li>{@code NONE} — конца нет.</li>
+ * </ul>
+ * Если полублок стоит углом и к нему подходят два бруса с разных сторон,
+ * каждый брус получает свою накладку — полублок оказывается охвачен
+ * опорой с двух сторон.
  *
  * <p><b>Коллизия и рамка совпадают с моделью.</b> У вертикальной колонны
  * коллизия шире визуала: крылья в стороны секций закрывают тот же зазор
  * {@code 4 px}, а при пустом верхе колонна поднимается до 1.5 блока, чтобы
  * угол забора нельзя было перепрыгнуть. У горизонтального бруса коллизия
- * ровно по модели (брус плюс выступы), высота не поднимается.
- *
- * <p>Каскад разрушения опор в текущей волне не реализован.
+ * ровно по модели (брус с торцами), высота не поднимается.
  *
  * <p>Waterlog — стандартный паттерн {@link SimpleWaterloggedBlock}.
  */
 public class PostBlock extends Block implements SimpleWaterloggedBlock {
+
+    /** Тип торца бруса: пусто, вертикальная опора или полублок. */
+    public enum EndType implements StringRepresentable {
+        NONE("none"),
+        POST("post"),
+        SLAB("slab");
+
+        private final String name;
+
+        EndType(String name) {
+            this.name = name;
+        }
+
+        @Override
+        public String getSerializedName() {
+            return this.name;
+        }
+    }
 
     public static final BooleanProperty WATERLOGGED = BlockStateProperties.WATERLOGGED;
 
     /** Ось опоры: {@code Y} — колонна, {@code X}/{@code Z} — горизонтальный брус. */
     public static final EnumProperty<Direction.Axis> AXIS = BlockStateProperties.AXIS;
 
-    /** Выступ бруса в отрицательную сторону оси (запад для X, север для Z). */
-    public static final BooleanProperty NEG = BooleanProperty.create("neg");
-    /** Выступ бруса в положительную сторону оси (восток для X, юг для Z). */
-    public static final BooleanProperty POS = BooleanProperty.create("pos");
+    /** Торец в отрицательную сторону оси (запад для X, север для Z). */
+    public static final EnumProperty<EndType> END_NEG = EnumProperty.create("end_neg", EndType.class);
+    /** Торец в положительную сторону оси (восток для X, юг для Z). */
+    public static final EnumProperty<EndType> END_POS = EnumProperty.create("end_pos", EndType.class);
 
     /** Колонна 8×8 px полной высоты. */
     private static final VoxelShape SHAPE = Block.box(4.0D, 0.0D, 4.0D, 12.0D, 16.0D, 12.0D);
@@ -78,7 +105,7 @@ public class PostBlock extends Block implements SimpleWaterloggedBlock {
     /** Брус вдоль X: тот же брус, повёрнутый на 90°. */
     private static final VoxelShape BEAM_X = Block.box(0.0D, 8.0D, 4.0D, 16.0D, 16.0D, 12.0D);
 
-    /** Выступы бруса: 4 px в клетку вертикальной опоры, вровень с брусом. */
+    /** Выступы к вертикальной опоре: 4 px наружу, сечение бруса. */
     private static final VoxelShape TONGUE_NORTH =
             Block.box(4.0D, 8.0D, -4.0D, 12.0D, 16.0D, 0.0D);
     private static final VoxelShape TONGUE_SOUTH =
@@ -87,6 +114,16 @@ public class PostBlock extends Block implements SimpleWaterloggedBlock {
             Block.box(-4.0D, 8.0D, 4.0D, 0.0D, 16.0D, 12.0D);
     private static final VoxelShape TONGUE_EAST =
             Block.box(16.0D, 8.0D, 4.0D, 20.0D, 16.0D, 12.0D);
+
+    /** Накладки к полублоку: 4 px внутри клетки во всю ширину, вровень с брусом. */
+    private static final VoxelShape PLATE_NORTH =
+            Block.box(0.0D, 8.0D, 0.0D, 16.0D, 16.0D, 4.0D);
+    private static final VoxelShape PLATE_SOUTH =
+            Block.box(0.0D, 8.0D, 12.0D, 16.0D, 16.0D, 16.0D);
+    private static final VoxelShape PLATE_WEST =
+            Block.box(0.0D, 8.0D, 0.0D, 4.0D, 16.0D, 16.0D);
+    private static final VoxelShape PLATE_EAST =
+            Block.box(12.0D, 8.0D, 0.0D, 16.0D, 16.0D, 16.0D);
 
     /*
      * Крылья коллизии вертикальной колонны: полоса от границы блока до
@@ -123,13 +160,13 @@ public class PostBlock extends Block implements SimpleWaterloggedBlock {
         this.registerDefaultState(this.stateDefinition.any()
                 .setValue(AXIS, Direction.Axis.Y)
                 .setValue(WATERLOGGED, false)
-                .setValue(NEG, false)
-                .setValue(POS, false));
+                .setValue(END_NEG, EndType.NONE)
+                .setValue(END_POS, EndType.NONE));
     }
 
     @Override
     protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
-        builder.add(AXIS, WATERLOGGED, NEG, POS);
+        builder.add(AXIS, WATERLOGGED, END_NEG, END_POS);
     }
 
     /**
@@ -166,35 +203,42 @@ public class PostBlock extends Block implements SimpleWaterloggedBlock {
     }
 
     /**
-     * Выставить выступы по фактическим вертикальным опорам на концах бруса.
-     * У вертикальной колонны выступов нет: к ней примыкают секции по своим
-     * правилам.
+     * Выставить торцы по соседям на концах бруса. У вертикальной колонны
+     * торцов нет: к ней примыкают секции по своим правилам.
      */
     private static BlockState applyEnds(BlockState state, LevelReader level, BlockPos pos) {
         Direction.Axis axis = state.getValue(AXIS);
         if (axis == Direction.Axis.Y) {
-            return state.setValue(NEG, false).setValue(POS, false);
+            return state.setValue(END_NEG, EndType.NONE).setValue(END_POS, EndType.NONE);
         }
-        Direction.AxisDirection negDir = Direction.AxisDirection.NEGATIVE;
-        Direction.AxisDirection posDir = Direction.AxisDirection.POSITIVE;
         return state
-                .setValue(NEG, isVerticalPostAt(level, pos, Direction.fromAxisAndDirection(axis, negDir)))
-                .setValue(POS, isVerticalPostAt(level, pos, Direction.fromAxisAndDirection(axis, posDir)));
+                .setValue(END_NEG, endAt(level, pos,
+                        Direction.fromAxisAndDirection(axis, Direction.AxisDirection.NEGATIVE)))
+                .setValue(END_POS, endAt(level, pos,
+                        Direction.fromAxisAndDirection(axis, Direction.AxisDirection.POSITIVE)));
     }
 
-    private static boolean isVerticalPostAt(LevelReader level, BlockPos pos, Direction dir) {
+    /** Что стоит в соседней клетке на конце бруса. */
+    private static EndType endAt(LevelReader level, BlockPos pos, Direction dir) {
         BlockState neighbor = level.getBlockState(pos.relative(dir));
-        return neighbor.getBlock() instanceof PostBlock
-                && neighbor.getValue(AXIS) == Direction.Axis.Y;
+        if (neighbor.getBlock() instanceof PostBlock
+                && neighbor.getValue(AXIS) == Direction.Axis.Y) {
+            return EndType.POST;
+        }
+        if (neighbor.getBlock() instanceof SlabBlock) {
+            return EndType.SLAB;
+        }
+        return EndType.NONE;
     }
 
-    /** Есть ли вдоль оси сосед, с которым брус соединяется. */
+    /** Есть ли вдоль оси сосед, на котором брус держится. */
     private static boolean connectsAlong(LevelReader level, BlockPos pos, Direction.Axis axis) {
         for (Direction.AxisDirection side : Direction.AxisDirection.values()) {
             BlockState neighbor = level.getBlockState(
                     pos.relative(Direction.fromAxisAndDirection(axis, side)));
             if (neighbor.getBlock() instanceof PostBlock
-                    || neighbor.getBlock() instanceof SectionBlock) {
+                    || neighbor.getBlock() instanceof SectionBlock
+                    || neighbor.getBlock() instanceof SlabBlock) {
                 return true;
             }
         }
@@ -220,17 +264,17 @@ public class PostBlock extends Block implements SimpleWaterloggedBlock {
         Direction negDir = map.apply(Direction.fromAxisAndDirection(axis, Direction.AxisDirection.NEGATIVE));
         Direction posDir = map.apply(Direction.fromAxisAndDirection(axis, Direction.AxisDirection.POSITIVE));
         BlockState result = state.setValue(AXIS, negDir.getAxis())
-                .setValue(NEG, false)
-                .setValue(POS, false);
-        // Выступ идёт за своей стороной мира: после поворота конец может
+                .setValue(END_NEG, EndType.NONE)
+                .setValue(END_POS, EndType.NONE);
+        // Торец идёт за своей стороной мира: после поворота конец может
         // сменить плюс на минус относительно оси.
-        if (state.getValue(NEG)) {
+        if (state.getValue(END_NEG) != EndType.NONE) {
             result = result.setValue(negDir.getAxisDirection() == Direction.AxisDirection.NEGATIVE
-                    ? NEG : POS, true);
+                    ? END_NEG : END_POS, state.getValue(END_NEG));
         }
-        if (state.getValue(POS)) {
+        if (state.getValue(END_POS) != EndType.NONE) {
             result = result.setValue(posDir.getAxisDirection() == Direction.AxisDirection.NEGATIVE
-                    ? NEG : POS, true);
+                    ? END_NEG : END_POS, state.getValue(END_POS));
         }
         return result;
     }
@@ -238,7 +282,7 @@ public class PostBlock extends Block implements SimpleWaterloggedBlock {
     /**
      * Колонна ставится на твёрдую поверхность или на другую опору, установка
      * на секцию запрещена (D-04). Брус существует, пока вдоль его оси есть
-     * хоть одна опора или секция, — как у секции.
+     * хоть одна опора, секция или полублок, — как у секции.
      */
     @Override
     public boolean canSurvive(BlockState state, LevelReader level, BlockPos pos) {
@@ -255,8 +299,8 @@ public class PostBlock extends Block implements SimpleWaterloggedBlock {
     }
 
     /**
-     * Опора не переживает потерю основания; брус — потерю обоих торцов.
-     * Удаление с дропом, как у секции (D-06).
+     * Опора не переживает потерю основания; брус — потерю опор на обоих
+     * торцах. Удаление с дропом, как у секции (D-06).
      */
     @Override
     public void neighborChanged(BlockState state, Level level, BlockPos pos, Block block,
@@ -267,8 +311,8 @@ public class PostBlock extends Block implements SimpleWaterloggedBlock {
     }
 
     /**
-     * Смена соседа пересчитывает выступ: брус, поставленный к колонне,
-     * получает торец, а после снятия колонны теряет его (и сам удаляется,
+     * Смена соседа пересчитывает торец: брус у колонны или полублока
+     * получает выступ/накладку, а после их снятия теряет (и сам удаляется,
      * если опор на концах не осталось).
      */
     @Override
@@ -277,17 +321,17 @@ public class PostBlock extends Block implements SimpleWaterloggedBlock {
         if (state.getValue(WATERLOGGED)) {
             level.scheduleTick(pos, Fluids.WATER, Fluids.WATER.getTickDelay(level));
         }
+        BlockState updated = state;
         if (state.getValue(AXIS) != Direction.Axis.Y && direction.getAxis() == state.getValue(AXIS)) {
-            boolean post = neighborState.getBlock() instanceof PostBlock
-                    && neighborState.getValue(AXIS) == Direction.Axis.Y;
-            return direction.getAxisDirection() == Direction.AxisDirection.NEGATIVE
-                    ? state.setValue(NEG, post)
-                    : state.setValue(POS, post);
+            EndType end = endAt(level, pos, direction);
+            updated = direction.getAxisDirection() == Direction.AxisDirection.NEGATIVE
+                    ? state.setValue(END_NEG, end)
+                    : state.setValue(END_POS, end);
         }
-        return super.updateShape(state, direction, neighborState, level, pos, neighborPos);
+        return super.updateShape(updated, direction, neighborState, level, pos, neighborPos);
     }
 
-    /** Рамка выделения: колонна или брус с выступами — ровно то, что в модели. */
+    /** Рамка выделения: колонна или брус с торцами — ровно то, что в модели. */
     @Override
     public VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos,
                                CollisionContext context) {
@@ -300,13 +344,26 @@ public class PostBlock extends Block implements SimpleWaterloggedBlock {
             return SHAPE;
         }
         VoxelShape shape = axis == Direction.Axis.X ? BEAM_X : BEAM_Z;
-        if (state.getValue(NEG)) {
-            shape = Shapes.or(shape, axis == Direction.Axis.X ? TONGUE_WEST : TONGUE_NORTH);
-        }
-        if (state.getValue(POS)) {
-            shape = Shapes.or(shape, axis == Direction.Axis.X ? TONGUE_EAST : TONGUE_SOUTH);
-        }
+        shape = Shapes.or(shape, endShape(axis, Direction.AxisDirection.NEGATIVE, state.getValue(END_NEG)));
+        shape = Shapes.or(shape, endShape(axis, Direction.AxisDirection.POSITIVE, state.getValue(END_POS)));
         return shape;
+    }
+
+    private static VoxelShape endShape(Direction.Axis axis, Direction.AxisDirection side, EndType end) {
+        if (end == EndType.NONE) {
+            return Shapes.empty();
+        }
+        boolean negative = side == Direction.AxisDirection.NEGATIVE;
+        if (axis == Direction.Axis.X) {
+            if (end == EndType.POST) {
+                return negative ? TONGUE_WEST : TONGUE_EAST;
+            }
+            return negative ? PLATE_WEST : PLATE_EAST;
+        }
+        if (end == EndType.POST) {
+            return negative ? TONGUE_NORTH : TONGUE_SOUTH;
+        }
+        return negative ? PLATE_NORTH : PLATE_SOUTH;
     }
 
     /**
