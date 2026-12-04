@@ -45,7 +45,28 @@ public final class CampPathLayout {
         List<Cell> cells = new ArrayList<>();
         for (int z = side - 1; z >= radioZ; z--) {
             cells.add(new Cell(gateX, z));
-            cells.add(new Cell(gateX - 1, z));
+        }
+        return cells;
+    }
+
+    /**
+     * Подход к воротам снаружи, шириной в три клетки.
+     *
+     * <p>Ворота в одну створку, поэтому внутри двора дорожка идёт одной
+     * клеткой; снаружи она расширяется до трёх — так вход читается как
+     * тропа, а не как щель в стене.
+     *
+     * @param gateX  колонка ворот
+     * @param side   сторона двора в клетках (первая клетка снаружи — {@code side + 1})
+     * @param length сколько клеток наружу выложить
+     * @return клетки подхода по строкам от ворот наружу
+     */
+    public static List<Cell> approachOutside(int gateX, int side, int length) {
+        List<Cell> cells = new ArrayList<>();
+        for (int i = 1; i <= length; i++) {
+            for (int dx = -1; dx <= 1; dx++) {
+                cells.add(new Cell(gateX + dx, side + i));
+            }
         }
         return cells;
     }
@@ -62,7 +83,6 @@ public final class CampPathLayout {
         List<Cell> cells = new ArrayList<>();
         for (int x = radioX; x <= farmX; x++) {
             cells.add(new Cell(x, radioZ));
-            cells.add(new Cell(x, radioZ + 1));
         }
         return cells;
     }
@@ -82,7 +102,6 @@ public final class CampPathLayout {
         List<Cell> cells = new ArrayList<>();
         int entranceZ = farmZ + FARM_ENTRANCE_OFFSET;
         for (int z = radioZ - 1; z >= entranceZ; z--) {
-            cells.add(new Cell(farmX - 1, z));
             cells.add(new Cell(farmX, z));
         }
         return cells;
