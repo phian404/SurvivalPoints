@@ -70,10 +70,17 @@ import net.minecraft.world.phys.shapes.VoxelShape;
  */
 public class PostBlock extends Block implements SimpleWaterloggedBlock {
 
-    /** Тип торца бруса: пусто, вертикальная опора или полублок нужной половины. */
+    /**
+     * Тип торца бруса. {@code POST} — вертикальная опора, к которой брус
+     * приходит торцом; {@code POST_NEG}/{@code POST_POS} — то же, но сбоку
+     * стоит перпендикулярный брус, поэтому торец достраивает угол в его
+     * сторону. Остальные значения — полублок нужной половины.
+     */
     public enum EndType implements StringRepresentable {
         NONE("none"),
         POST("post"),
+        POST_NEG("post_neg"),
+        POST_POS("post_pos"),
         SLAB_BOTTOM("slab_bottom"),
         SLAB_TOP("slab_top"),
         SLAB_DOUBLE("slab_double");
@@ -134,18 +141,35 @@ public class PostBlock extends Block implements SimpleWaterloggedBlock {
 
     /** Выступы к вертикальной опоре: 4 px наружу, сечение бруса. */
     /*
-     * Торец бруса в клетке столба: 4 px в глубину и во всю ширину грани.
-     * Ширина 16, а не 8: два бруса в углу столба должны заполнить внешний
-     * квадрат 4×4, иначе в углу остаётся сквозная дыра на уровне бруса.
+     * Торец бруса в клетке столба: 4 px в глубину, 8 px по ширине грани.
+     * Вариант _NEG/_POS добавляет к нему квадрат 4×4 в ту сторону, где у
+     * столба стоит перпендикулярный брус: в углу рамки два бруса вместе
+     * закрывают внешний угол клетки столба. Без соседа выступа нет.
      */
     private static final VoxelShape TONGUE_NORTH =
-            Block.box(0.0D, 8.0D, -4.0D, 16.0D, 16.0D, 0.0D);
+            Block.box(4.0D, 8.0D, -4.0D, 12.0D, 16.0D, 0.0D);
+    private static final VoxelShape TONGUE_NORTH_NEG =
+            Block.box(0.0D, 8.0D, -4.0D, 12.0D, 16.0D, 0.0D);
+    private static final VoxelShape TONGUE_NORTH_POS =
+            Block.box(4.0D, 8.0D, -4.0D, 16.0D, 16.0D, 0.0D);
     private static final VoxelShape TONGUE_SOUTH =
-            Block.box(0.0D, 8.0D, 16.0D, 16.0D, 16.0D, 20.0D);
+            Block.box(4.0D, 8.0D, 16.0D, 12.0D, 16.0D, 20.0D);
+    private static final VoxelShape TONGUE_SOUTH_NEG =
+            Block.box(0.0D, 8.0D, 16.0D, 12.0D, 16.0D, 20.0D);
+    private static final VoxelShape TONGUE_SOUTH_POS =
+            Block.box(4.0D, 8.0D, 16.0D, 16.0D, 16.0D, 20.0D);
     private static final VoxelShape TONGUE_WEST =
-            Block.box(-4.0D, 8.0D, 0.0D, 0.0D, 16.0D, 16.0D);
+            Block.box(-4.0D, 8.0D, 4.0D, 0.0D, 16.0D, 12.0D);
+    private static final VoxelShape TONGUE_WEST_NEG =
+            Block.box(-4.0D, 8.0D, 0.0D, 0.0D, 16.0D, 12.0D);
+    private static final VoxelShape TONGUE_WEST_POS =
+            Block.box(-4.0D, 8.0D, 4.0D, 0.0D, 16.0D, 16.0D);
     private static final VoxelShape TONGUE_EAST =
-            Block.box(16.0D, 8.0D, 0.0D, 20.0D, 16.0D, 16.0D);
+            Block.box(16.0D, 8.0D, 4.0D, 20.0D, 16.0D, 12.0D);
+    private static final VoxelShape TONGUE_EAST_NEG =
+            Block.box(16.0D, 8.0D, 0.0D, 20.0D, 16.0D, 12.0D);
+    private static final VoxelShape TONGUE_EAST_POS =
+            Block.box(16.0D, 8.0D, 4.0D, 20.0D, 16.0D, 16.0D);
 
     /*
      * Продолжение полублока в клетку бруса: 4 px до торца бруса, во всю
@@ -277,13 +301,39 @@ public class PostBlock extends Block implements SimpleWaterloggedBlock {
                     .setValue(SIDE_NEG, SideType.NONE).setValue(SIDE_POS, SideType.NONE);
         }
         Direction sideNeg = sideNegDir(axis);
+        Direction endNeg = Direction.fromAxisAndDirection(axis, Direction.AxisDirection.NEGATIVE);
+        Direction endPos = Direction.fromAxisAndDirection(axis, Direction.AxisDirection.POSITIVE);
         return state
-                .setValue(END_NEG, endAt(level, pos,
-                        Direction.fromAxisAndDirection(axis, Direction.AxisDirection.NEGATIVE)))
-                .setValue(END_POS, endAt(level, pos,
-                        Direction.fromAxisAndDirection(axis, Direction.AxisDirection.POSITIVE)))
+                .setValue(END_NEG, postAt(level, pos, endNeg, sideNeg))
+                .setValue(END_POS, postAt(level, pos, endPos, sideNeg))
                 .setValue(SIDE_NEG, sideAt(level, pos, sideNeg))
                 .setValue(SIDE_POS, sideAt(level, pos, sideNeg.getOpposite()));
+    }
+
+    /**
+     * Торец на конце бруса. Если за столбом с этой стороны стоит
+     * перпендикулярный брус, торец получает метку, в какую сторону
+     * достраивать угол: так в углу рамки появляется один квадрат 4×4,
+     * а у одиночного бруса у столба выступов нет.
+     */
+    private static EndType postAt(LevelReader level, BlockPos pos, Direction endDir, Direction perpDir) {
+        EndType end = endAt(level, pos, endDir);
+        if (end != EndType.POST) {
+            return end;
+        }
+        BlockPos postPos = pos.relative(endDir);
+        if (isPerpendicularBeam(level, postPos.relative(perpDir), perpDir.getAxis())) {
+            return EndType.POST_NEG;
+        }
+        if (isPerpendicularBeam(level, postPos.relative(perpDir.getOpposite()), perpDir.getAxis())) {
+            return EndType.POST_POS;
+        }
+        return EndType.POST;
+    }
+
+    private static boolean isPerpendicularBeam(LevelReader level, BlockPos pos, Direction.Axis axis) {
+        BlockState state = level.getBlockState(pos);
+        return state.getBlock() instanceof PostBlock && state.getValue(AXIS) == axis;
     }
 
     /** Бок с отрицательной стороны второй горизонтальной оси бруса. */
@@ -364,20 +414,51 @@ public class PostBlock extends Block implements SimpleWaterloggedBlock {
                 .setValue(END_POS, EndType.NONE)
                 .setValue(SIDE_NEG, SideType.NONE)
                 .setValue(SIDE_POS, SideType.NONE);
-        result = placeEnd(result, movedEndNeg, state.getValue(END_NEG));
-        result = placeEnd(result, map.apply(endPos), state.getValue(END_POS));
+        result = placeEnd(result, movedEndNeg, state.getValue(END_NEG),
+                movedAxis, cornerFor(state.getValue(END_NEG), axis, map));
+        result = placeEnd(result, map.apply(endPos), state.getValue(END_POS),
+                movedAxis, cornerFor(state.getValue(END_POS), axis, map));
         result = placeSide(result, movedAxis, movedSideNeg, state.getValue(SIDE_NEG));
         result = placeSide(result, movedAxis, map.apply(sideNeg.getOpposite()), state.getValue(SIDE_POS));
         return result;
     }
 
-    /** Кладёт торец в тот конец, куда после поворота пришла его сторона мира. */
-    private static BlockState placeEnd(BlockState state, Direction moved, EndType end) {
+    /**
+     * Кладёт торец в тот конец, куда после поворота пришла его сторона мира.
+     * Квадрат 4×4 едет вместе со своей стороной света: после поворота он
+     * может оказаться и слева, и справа от оси бруса.
+     */
+    private static BlockState placeEnd(BlockState state, Direction moved, EndType end,
+                                       Direction.Axis newAxis, EndType remapped) {
         if (end == EndType.NONE) {
             return state;
         }
         boolean negative = moved.getAxisDirection() == Direction.AxisDirection.NEGATIVE;
-        return state.setValue(negative ? END_NEG : END_POS, end);
+        return state.setValue(negative ? END_NEG : END_POS, remapped);
+    }
+
+    /**
+     * Новый тип торца после поворота/зеркала: угол остаётся у той же стороны
+     * света, а признак NEG/POS считается уже от новой оси бруса.
+     */
+    private static EndType cornerFor(EndType end, Direction.Axis oldAxis,
+                                     java.util.function.UnaryOperator<Direction> map) {
+        if (end != EndType.POST_NEG && end != EndType.POST_POS) {
+            return end;
+        }
+        Direction corner = map.apply(cornerDir(end, oldAxis));
+        Direction.Axis newAxis = corner.getAxis().isVertical() ? oldAxis : perpendicularOf(corner);
+        return corner == sideNegDir(newAxis) ? EndType.POST_NEG : EndType.POST_POS;
+    }
+
+    /** Горизонтальная ось, перпендикулярная направлению. */
+    private static Direction.Axis perpendicularOf(Direction dir) {
+        return dir.getAxis() == Direction.Axis.X ? Direction.Axis.Z : Direction.Axis.X;
+    }
+
+    /** Направление мира, куда смотрит квадрат 4×4 у торца: север/запад — NEG. */
+    private static Direction cornerDir(EndType end, Direction.Axis axis) {
+        return end == EndType.POST_NEG ? sideNegDir(axis) : sideNegDir(axis).getOpposite();
     }
 
     /** Кладёт бок в ту сторону, куда после поворота пришла его сторона мира. */
@@ -412,6 +493,54 @@ public class PostBlock extends Block implements SimpleWaterloggedBlock {
      * торцах. Удаление с дропом, как у секции (D-06).
      */
     @Override
+    public void onPlace(BlockState state, Level level, BlockPos pos, BlockState oldState, boolean movedByPiston) {
+        super.onPlace(state, level, pos, oldState, movedByPiston);
+        if (level.isClientSide() || state.getValue(AXIS) == Direction.Axis.Y || oldState.is(this)) {
+            return;
+        }
+        refreshBeam(level, pos);
+        refreshDiagonalBeams(level, pos);
+    }
+
+    @Override
+    public void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean movedByPiston) {
+        if (!state.is(newState.getBlock()) && state.getValue(AXIS) != Direction.Axis.Y) {
+            refreshDiagonalBeams(level, pos);
+        }
+        super.onRemove(state, level, pos, newState, movedByPiston);
+    }
+
+    /**
+     * Брус узнаёт о перпендикулярном соседе не напрямую, а через клетку
+     * столба по диагонали: обычное обновление соседей туда не доходит,
+     * поэтому после установки или снятия бруса пересчитываем четыре
+     * диагональные клетки — иначе угол 4×4 не появится и не исчезнет.
+     */
+    private static void refreshDiagonalBeams(Level level, BlockPos pos) {
+        for (int dx = -1; dx <= 1; dx += 2) {
+            for (int dz = -1; dz <= 1; dz += 2) {
+                refreshBeam(level, pos.offset(dx, 0, dz));
+            }
+        }
+    }
+
+    /** Пересчитать состояние бруса по его соседям (форма и торцы). */
+    private static void refreshBeam(Level level, BlockPos pos) {
+        BlockState state = level.getBlockState(pos);
+        if (!(state.getBlock() instanceof PostBlock) || state.getValue(AXIS) == Direction.Axis.Y) {
+            return;
+        }
+        BlockState updated = state;
+        for (Direction dir : Direction.values()) {
+            BlockPos neighbor = pos.relative(dir);
+            updated = updated.updateShape(dir, level.getBlockState(neighbor), level, pos, neighbor);
+        }
+        if (updated != state) {
+            level.setBlock(pos, updated, 2);
+        }
+    }
+
+    @Override
     public void neighborChanged(BlockState state, Level level, BlockPos pos, Block block,
                                 BlockPos fromPos, boolean isMoving) {
         if (!level.isClientSide() && !state.canSurvive(level, pos)) {
@@ -433,14 +562,15 @@ public class PostBlock extends Block implements SimpleWaterloggedBlock {
         BlockState updated = state;
         Direction.Axis axis = state.getValue(AXIS);
         if (axis != Direction.Axis.Y && direction.getAxis().isHorizontal()) {
+            Direction sideNeg = sideNegDir(axis);
             if (direction.getAxis() == axis) {
-                EndType end = endAt(level, pos, direction);
+                EndType end = postAt(level, pos, direction, sideNeg);
                 updated = direction.getAxisDirection() == Direction.AxisDirection.NEGATIVE
                         ? state.setValue(END_NEG, end)
                         : state.setValue(END_POS, end);
             } else {
                 SideType side = sideAt(level, pos, direction);
-                updated = direction == sideNegDir(axis)
+                updated = direction == sideNeg
                         ? state.setValue(SIDE_NEG, side)
                         : state.setValue(SIDE_POS, side);
             }
@@ -483,18 +613,20 @@ public class PostBlock extends Block implements SimpleWaterloggedBlock {
     }
 
     private static VoxelShape endShape(Direction.Axis axis, Direction.AxisDirection side, EndType end) {
-        if (end == EndType.NONE) {
-            return Shapes.empty();
-        }
-        Direction dir = Direction.fromAxisAndDirection(axis, side);
         boolean negative = side == Direction.AxisDirection.NEGATIVE;
         boolean alongX = axis == Direction.Axis.X;
-        int index = dir.get2DDataValue();
+        int index = Direction.fromAxisAndDirection(axis, side).get2DDataValue();
         return switch (end) {
             case NONE -> Shapes.empty();
             case POST -> alongX
                     ? (negative ? TONGUE_WEST : TONGUE_EAST)
                     : (negative ? TONGUE_NORTH : TONGUE_SOUTH);
+            case POST_NEG -> alongX
+                    ? (negative ? TONGUE_WEST_NEG : TONGUE_EAST_NEG)
+                    : (negative ? TONGUE_NORTH_NEG : TONGUE_SOUTH_NEG);
+            case POST_POS -> alongX
+                    ? (negative ? TONGUE_WEST_POS : TONGUE_EAST_POS)
+                    : (negative ? TONGUE_NORTH_POS : TONGUE_SOUTH_POS);
             case SLAB_BOTTOM -> PLATE_LOW[index];
             case SLAB_TOP -> PLATE_HIGH[index];
             case SLAB_DOUBLE -> PLATE_FULL[index];
