@@ -215,7 +215,8 @@ public final class CampModuleGrid {
      * Собрать лагерь по сиду.
      *
      * <p>Основа — цепочка комнат: одна, две встык или три буквой Г.
-     * К комнатам добавляются склад (возможно зеркальный), ферма и иногда вышка.
+     * К комнатам сбоку добавляется пара «склад (возможно зеркальный) + ферма»
+     * в углу раскладки, а иногда ещё и вышка с северного края.
      *
      * @param seed сид лагеря (обычно от позиции)
      * @return раскладка, у которой {@link Layout#isConnected()} истинно
@@ -238,15 +239,24 @@ public final class CampModuleGrid {
                 alongX = !alongX;
             }
         }
-        Module last = modules.get(modules.size() - 1);
-        boolean storageMirrored = random.nextBoolean();
-        if (random.nextBoolean()) {
-            modules.add(new Module(Kind.STORAGE, last.gridX(), last.gridZ() + 1, storageMirrored));
-        } else {
-            modules.add(new Module(Kind.STORAGE, last.gridX() + 1, last.gridZ(), storageMirrored));
+        // Пара «склад фермы + ферма» ставится вместе и с краю: склад сбоку от
+        // комнаты, ферма сразу под ней, опора у них общая, поэтому пара держится
+        // за строение. Сторона выбирается сидом, чтобы лагерь не был привязан к
+        // одному углу, а вход фермы смотрит на юг, в свободный двор.
+        boolean pairWest = random.nextBoolean();
+        Module anchor = modules.get(0);
+        for (Module module : modules) {
+            boolean further = pairWest
+                    ? module.gridX() < anchor.gridX()
+                    : module.gridX() > anchor.gridX();
+            if (further) {
+                anchor = module;
+            }
         }
-        Module storage = modules.get(modules.size() - 1);
-        modules.add(new Module(Kind.FARM, storage.gridX(), storage.gridZ() + 1, false));
+        int pairX = pairWest ? anchor.gridX() - 1 : anchor.gridX() + 1;
+        boolean storageMirrored = random.nextBoolean();
+        modules.add(new Module(Kind.STORAGE, pairX, anchor.gridZ(), storageMirrored));
+        modules.add(new Module(Kind.FARM, pairX, anchor.gridZ() + 1, false));
         if (random.nextBoolean()) {
             Module first = modules.get(0);
             modules.add(new Module(Kind.TOWER, first.gridX(), first.gridZ() - 1, false));

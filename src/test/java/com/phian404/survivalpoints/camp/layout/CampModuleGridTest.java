@@ -121,6 +121,33 @@ class CampModuleGridTest {
     }
 
     @Test
+    void farm_storage_pair_stands_together_at_the_edge() {
+        Set<Boolean> sides = new HashSet<>();
+        for (long seed = 0; seed < 200; seed++) {
+            CampModuleGrid.Layout layout = CampModuleGrid.compose(seed);
+            CampModuleGrid.Module farm = layout.ofKind(CampModuleGrid.Kind.FARM);
+            CampModuleGrid.Module storage = layout.ofKind(CampModuleGrid.Kind.STORAGE);
+            assertNotNull(farm, "ферма обязательна в каждом лагере: сид " + seed);
+            assertEquals(storage.gridX(), farm.gridX(),
+                    "склад и ферма сида " + seed + " должны стоять в одной колонне");
+            assertEquals(1, Math.abs(storage.gridZ() - farm.gridZ()),
+                    "склад и ферма сида " + seed + " должны стоять вплотную");
+            int minX = layout.modules().stream()
+                    .filter(m -> m.kind() != CampModuleGrid.Kind.FARM
+                            && m.kind() != CampModuleGrid.Kind.STORAGE)
+                    .mapToInt(CampModuleGrid.Module::gridX).min().orElse(0);
+            int maxX = layout.modules().stream()
+                    .filter(m -> m.kind() != CampModuleGrid.Kind.FARM
+                            && m.kind() != CampModuleGrid.Kind.STORAGE)
+                    .mapToInt(CampModuleGrid.Module::gridX).max().orElse(0);
+            assertTrue(farm.gridX() == minX - 1 || farm.gridX() == maxX + 1,
+                    "пара сида " + seed + " должна стоять с краю раскладки, а не внутри");
+            sides.add(farm.gridX() < 0);
+        }
+        assertEquals(Set.of(true, false), sides, "пара должна вставать по обе стороны лагеря");
+    }
+
+    @Test
     void storage_mirrors_both_ways() {
         Set<Boolean> seen = new HashSet<>();
         for (long seed = 0; seed < 200; seed++) {
