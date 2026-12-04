@@ -9,6 +9,7 @@ import com.phian404.survivalpoints.camp.layout.CampModuleFootprint;
 import com.phian404.survivalpoints.camp.layout.CampModuleGrid;
 import com.phian404.survivalpoints.camp.layout.CampPathLayout;
 import com.phian404.survivalpoints.camp.layout.CampPerimeterLayout;
+import com.phian404.survivalpoints.camp.layout.CampWorkshopLayout;
 import com.phian404.survivalpoints.camp.model.CampModuleSlot;
 import com.phian404.survivalpoints.camp.model.CampPoi;
 import com.phian404.survivalpoints.camp.model.CampPost;
@@ -784,15 +785,19 @@ public class CampGenerator {
     private static void placeWorkshops(ServerLevel level, CampSavedData data, CampRecord record,
                                        CampSitePlanner.Plan plan) {
         int index = 0;
-        for (CampModuleGrid.ModuleCell room : plan.getModules()) {
-            if (room.module().kind() != CampModuleGrid.Kind.WORKSHOP) {
-                continue;
-            }
-            BlockPos base = plan.localToWorld(room.centerX(), room.centerZ(), plan.getFloorY() - 1);
+        for (CampWorkshopLayout.Placement placement
+                : CampWorkshopLayout.placements(workshopRooms(plan))) {
+            BlockPos base = plan.localToWorld(placement.x(), placement.z(), plan.getFloorY() - 1);
             fillModuleBase(level, base, WORKSHOP_ID, plan.getLayoutRotation());
             CampStructurePlacer.placeModule(level, data, record,
                     WORKSHOP_SLOT_PREFIX + index++, WORKSHOP_ID, 0, base, plan.getLayoutRotation());
         }
+    }
+
+    private static List<CampModuleGrid.ModuleCell> workshopRooms(CampSitePlanner.Plan plan) {
+        return plan.getModules().stream()
+                .filter(room -> room.module().kind() == CampModuleGrid.Kind.WORKSHOP)
+                .toList();
     }
 
     /**
