@@ -3,6 +3,7 @@ package com.phian404.survivalpoints.gametest;
 import com.phian404.survivalpoints.camp.CampManager;
 import com.phian404.survivalpoints.camp.gen.CampGenerator;
 import com.phian404.survivalpoints.camp.gen.CampStructurePlacer;
+import com.phian404.survivalpoints.camp.layout.CampModuleGrid;
 import com.phian404.survivalpoints.camp.layout.CampPathLayout;
 import com.phian404.survivalpoints.camp.model.CampPoi;
 import com.phian404.survivalpoints.camp.model.CampPost;
@@ -72,6 +73,7 @@ public class CampGenerationGameTests {
             expectGateThreshold(helper, level, plan);
             expectRadioKnowsCamp(helper, level, plan, record);
             expectFarmPlotsPlaced(helper, record);
+            expectWorkshopsPlaced(helper, level, plan);
             expectStoragePlaced(helper, level, plan);
             expectFarmEntrancePath(helper, level, plan);
             expectGatePostExists(helper, record, plan);
@@ -79,6 +81,52 @@ public class CampGenerationGameTests {
             CampManager.data(level).removeCamp(record.getId());
         }
         helper.succeed();
+    }
+
+    /**
+     * Комнаты мастерской встали из шаблонов.
+     *
+     * <p>У каждой комнаты (и у каждой из трёх в угловом шаблоне) в центре под
+     * крышей горит фонарь, а по углам стоят опоры {@code survivalpoints:post}.
+     * Это проверяется по клеткам комнат из плана: пустая клетка ни того, ни
+     * другого не даёт. Верстаки TaCZ в облаке не участвуют — мод вырезан из
+     * GameTest-прогона, поэтому проверяются только общие блоки навеса.
+     */
+    private static void expectWorkshopsPlaced(GameTestHelper helper, ServerLevel level,
+                                              CampSitePlanner.Plan plan) {
+        int floorY = plan.getFloorY();
+        int half = CampModuleGrid.MODULE_WIDTH / 2;
+        int rooms = 0;
+        for (CampModuleGrid.ModuleCell room : plan.getModules()) {
+            if (room.module().kind() != CampModuleGrid.Kind.WORKSHOP) {
+                continue;
+            }
+            rooms++;
+            BlockPos center = plan.localToWorld(room.centerX(), room.centerZ(), floorY);
+            boolean lantern = false;
+            for (int dy = 2; dy <= 4 && !lantern; dy++) {
+                lantern = level.getBlockState(center.above(dy)).is(Blocks.LANTERN);
+            }
+            if (!lantern) {
+                helper.fail("в комнате мастерской нет фонаря под крышей: " + center);
+                return;
+            }
+            int posts = 0;
+            for (int dx = -half; dx <= half; dx += CampModuleGrid.MODULE_WIDTH - 1) {
+                for (int dz = -half; dz <= half; dz += CampModuleGrid.MODULE_WIDTH - 1) {
+                    if (level.getBlockState(center.offset(dx, 0, dz)).is(ModBlocks.POST.get())) {
+                        posts++;
+                    }
+                }
+            }
+            if (posts < 2) {
+                helper.fail("в комнате мастерской нет опор навеса: опор " + posts + " в " + center);
+                return;
+            }
+        }
+        if (rooms == 0) {
+            helper.fail("в раскладке лагеря нет комнат мастерской");
+        }
     }
 
     /**

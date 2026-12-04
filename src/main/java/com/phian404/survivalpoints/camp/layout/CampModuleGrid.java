@@ -235,7 +235,11 @@ public final class CampModuleGrid {
         List<Module> modules = new ArrayList<>();
         int gridX = 0;
         int gridZ = 0;
-        boolean alongX = random.nextBoolean();
+        // Три комнаты идут буквой Г, и первый шаг всегда по Z: угловой шаблон
+        // мастерской — это Г, у которой свободна северо-восточная четверть.
+        // При обратном порядке шаблон лёг бы только с поворотом на 180°, и
+        // верстаки встали бы к северной стене вместо двора.
+        boolean alongX = rooms < 3 && random.nextBoolean();
         for (int i = 0; i < rooms; i++) {
             modules.add(new Module(Kind.WORKSHOP, gridX, gridZ, false));
             if (i + 1 < rooms) {

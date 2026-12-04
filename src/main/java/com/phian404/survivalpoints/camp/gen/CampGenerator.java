@@ -6,8 +6,10 @@ import com.phian404.survivalpoints.camp.block.fence.SectionBlock;
 import com.phian404.survivalpoints.camp.blockentity.CampRadioBlockEntity;
 import com.phian404.survivalpoints.camp.farm.FarmUpgradeRules;
 import com.phian404.survivalpoints.camp.layout.CampModuleFootprint;
+import com.phian404.survivalpoints.camp.layout.CampModuleGrid;
 import com.phian404.survivalpoints.camp.layout.CampPathLayout;
 import com.phian404.survivalpoints.camp.layout.CampPerimeterLayout;
+import com.phian404.survivalpoints.camp.layout.CampWorkshopLayout;
 import com.phian404.survivalpoints.camp.model.CampModuleSlot;
 import com.phian404.survivalpoints.camp.model.CampPoi;
 import com.phian404.survivalpoints.camp.model.CampPost;
@@ -34,6 +36,7 @@ import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 
 
 import javax.annotation.Nullable;
+import java.util.List;
 
 import static com.phian404.survivalpoints.camp.CampTuning.FARM_MODULE_LVL1;
 import static com.phian404.survivalpoints.camp.CampTuning.FARM_MODULE_LVL2;
@@ -42,6 +45,9 @@ import static com.phian404.survivalpoints.camp.CampTuning.STORAGE_MODULE;
 import static com.phian404.survivalpoints.camp.CampTuning.STORAGE_SLOT;
 import static com.phian404.survivalpoints.camp.CampTuning.WATCHTOWER_MODULE;
 import static com.phian404.survivalpoints.camp.CampTuning.WATCHTOWER_SLOT;
+import static com.phian404.survivalpoints.camp.CampTuning.WORKSHOP_CORNER_MODULE;
+import static com.phian404.survivalpoints.camp.CampTuning.WORKSHOP_MODULE;
+import static com.phian404.survivalpoints.camp.CampTuning.WORKSHOP_SLOT_PREFIX;
 
 /**
  * Генерация материального лагеря по плану {@link CampSitePlanner}.
@@ -85,6 +91,13 @@ public class CampGenerator {
 
     /** Склад: боковая секция фермы 5×5×5 с бочками и верстаком. */
     private static final ResourceLocation STORAGE_ID = ResourceLocation.parse(STORAGE_MODULE);
+
+    /** Мастерская: одиночная комната 5×5. */
+    private static final ResourceLocation WORKSHOP_ID = ResourceLocation.parse(WORKSHOP_MODULE);
+
+    /** Мастерская угловая: три комнаты 9×9, юго-восточная с верстаками. */
+    private static final ResourceLocation WORKSHOP_CORNER_ID =
+            ResourceLocation.parse(WORKSHOP_CORNER_MODULE);
 
     private CampGenerator() {
     }
@@ -752,11 +765,43 @@ public class CampGenerator {
 
         CampStructurePlacer.placeModule(level, data, record, WATCHTOWER_SLOT, WATCHTOWER_ID,
                 0, plan.getWatchtowerPos(), plan.getWatchtowerRotation());
+        // Комнаты первыми: пара ферма-склад пристраивается к крайней комнате
+        // через общую опору и перекрывает её колонку своими стенами.
+        placeWorkshops(level, data, record, plan);
         // Ферма первой, склад второй: у склада общая с фермой опора несёт полку
         // и край навеса, а в шаблоне фермы в этой колонке воздух. Обратный
         // порядок стёр бы полку и вырезал бы угол крыши склада.
         placeFarm(level, data, record, plan);
         placeStorage(level, data, record, plan);
+    }
+
+    /**
+     * Поставить комнаты мастерской.
+     *
+     * <p>Буква Г из трёх комнат встаёт одним угловым шаблоном: в нём все три
+     * навеса и верстаки юго-восточной комнаты. Одиночная и прямая пара комнат
+     * набираются из шаблона на одну комнату — соседи стыкуются через общую
+     * опору.
+     *
+     * @param level  серверный уровень
+     * @param data   хранилище
+     * @param record лагерь
+     * @param plan   план застройки
+     */
+    private static void placeWorkshops(ServerLevel level, CampSavedData data, CampRecord record,
+                                       CampSitePlanner.Plan plan) {
+        List<CampModuleGrid.ModuleCell> rooms = plan.getModules().stream()
+                .filter(room -> room.module().kind() == CampModuleGrid.Kind.WORKSHOP)
+                .toList();
+        List<CampWorkshopLayout.Piece> pieces = CampWorkshopLayout.pieces(rooms);
+        for (int i = 0; i < pieces.size(); i++) {
+            CampWorkshopLayout.Piece piece = pieces.get(i);
+            ResourceLocation moduleId = piece.corner() ? WORKSHOP_CORNER_ID : WORKSHOP_ID;
+            BlockPos base = plan.localToWorld(piece.centerX(), piece.centerZ(), plan.getFloorY() - 1);
+            fillModuleBase(level, base, moduleId, plan.getLayoutRotation());
+            CampStructurePlacer.placeModule(level, data, record,
+                    WORKSHOP_SLOT_PREFIX + i, moduleId, 0, base, plan.getLayoutRotation());
+        }
     }
 
     /**
