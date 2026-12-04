@@ -61,6 +61,16 @@ public final class CampSitePlanner {
     private static final Direction STORAGE_ENTRANCE = Direction.SOUTH;
 
     /**
+     * Сторона шаблона мастерской, с которой у неё вход.
+     *
+     * <p>В {@code workshop_lvl1} пол из {@code dirt_path} тянется к северному
+     * ряду ({@code z = 0}), верстаки TaCZ стоят в южном ({@code z = 4}).
+     * Входом считается сторона дорожки, поэтому модуль разворачивается на 180°
+     * от планировки: иначе вход смотрит в забор, а верстаки — в калитку.
+     */
+    private static final Direction WORKSHOP_ENTRANCE = Direction.NORTH;
+
+    /**
      * Сторона шаблона вышки, с которой у неё вход.
      *
      * <p>В обновлённом {@code watchtower.nbt} (5×8×5) проёмы открыты на
@@ -144,6 +154,7 @@ public final class CampSitePlanner {
         private final Rotation watchtowerRotation;
         private final Rotation farmRotation;
         private final Rotation storageRotation;
+        private final Rotation workshopRotation;
         private final BlockPos gatePos;
         private final BlockPos watchtowerPos;
         private final BlockPos farmPos;
@@ -157,7 +168,8 @@ public final class CampSitePlanner {
 
         private Plan(BlockPos requestPos, BlockPos center, int radius, int floorY, int medianY,
                      Rotation layoutRotation, Rotation watchtowerRotation, Rotation farmRotation,
-                     Rotation storageRotation, BlockPos gatePos, BlockPos watchtowerPos,
+                     Rotation storageRotation, Rotation workshopRotation, BlockPos gatePos,
+                     BlockPos watchtowerPos,
                      BlockPos farmPos, BlockPos storagePos, BlockPos radioPos,
                      boolean radioAnchor, int[] surfaceAirY, BlockState[] surfaceStates,
                      CampSpanLayout.Spans spans, CampModuleGrid.Layout layout) {
@@ -170,6 +182,7 @@ public final class CampSitePlanner {
             this.watchtowerRotation = watchtowerRotation;
             this.farmRotation = farmRotation;
             this.storageRotation = storageRotation;
+            this.workshopRotation = workshopRotation;
             this.gatePos = gatePos;
             this.watchtowerPos = watchtowerPos;
             this.farmPos = farmPos;
@@ -359,6 +372,17 @@ public final class CampSitePlanner {
         /** Поворот фермы: вход шаблона развёрнут во двор (на юг). */
         public Rotation getFarmRotation() {
             return this.farmRotation;
+        }
+
+        /**
+         * Поворот мастерской: вход шаблона развёрнут во двор (на юг).
+         *
+         * <p>Комнаты стоят у северного края двора, а дорожка {@code workshop_lvl1}
+         * лежит в северном ряду шаблона. Без доворота на 180° вход смотрел бы
+         * в забор, а верстаки — в калитку.
+         */
+        public Rotation getWorkshopRotation() {
+            return this.workshopRotation;
         }
 
         /**
@@ -761,9 +785,12 @@ public final class CampSitePlanner {
                 layoutRotation.rotate(Direction.SOUTH), FARM_ENTRANCE);
         Rotation storageRotation = rotationForFacing(
                 layoutRotation.rotate(Direction.SOUTH), STORAGE_ENTRANCE);
+        Rotation workshopRotation = rotationForFacing(
+                layoutRotation.rotate(Direction.SOUTH), WORKSHOP_ENTRANCE);
 
         return new Plan(requestPos, center, radius, floorY, medianY, layoutRotation,
-                watchtowerRotation, farmRotation, storageRotation, gatePos, watchtowerPos,
+                watchtowerRotation, farmRotation, storageRotation, workshopRotation,
+                gatePos, watchtowerPos,
                 farmPos, storagePos, radioPos,
                 radioAnchor, surfaceAirY, surfaceStates, spansFor(side, radius, center), layout);
     }

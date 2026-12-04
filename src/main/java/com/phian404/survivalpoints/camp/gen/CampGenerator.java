@@ -773,9 +773,11 @@ public class CampGenerator {
     /**
      * Поставить комнаты мастерской.
      *
-     * <p>Каждая комната получает один шаблон 5×5 с мастерской: верстаки TaCZ
-     * у южной стороны, навес и фонарь. Соседние комнаты стыкуются через общую
-     * опору — шаблон не несёт стен, поэтому стык остаётся открытым.
+     * <p>Каждая комната получает один шаблон 5×5 с мастерской: навес, фонарь и
+     * верстаки TaCZ. Вход шаблона (дорожка {@code dirt_path}) на севере, поэтому
+     * поворот берётся из плана — с доворотом на 180°, чтобы вход смотрел во двор,
+     * а верстаки стояли у забора. Соседние комнаты стыкуются через общую опору:
+     * шаблон не несёт стен, поэтому стык остаётся открытым.
      *
      * @param level  серверный уровень
      * @param data   хранилище
@@ -788,9 +790,10 @@ public class CampGenerator {
         for (CampWorkshopLayout.Placement placement
                 : CampWorkshopLayout.placements(workshopRooms(plan))) {
             BlockPos base = plan.localToWorld(placement.x(), placement.z(), plan.getFloorY() - 1);
-            fillModuleBase(level, base, WORKSHOP_ID, plan.getLayoutRotation());
+            fillModuleBase(level, base, WORKSHOP_ID, plan.getWorkshopRotation());
             CampStructurePlacer.placeModule(level, data, record,
-                    WORKSHOP_SLOT_PREFIX + index++, WORKSHOP_ID, 0, base, plan.getLayoutRotation());
+                    WORKSHOP_SLOT_PREFIX + index++, WORKSHOP_ID, 0, base,
+                    plan.getWorkshopRotation());
         }
     }
 
