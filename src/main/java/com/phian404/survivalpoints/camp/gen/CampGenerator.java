@@ -204,7 +204,10 @@ public class CampGenerator {
      * @param record лагерь, уже добавленный в {@link CampSavedData}
      */
     public static void generate(ServerLevel level, CampSitePlanner.Plan plan, CampRecord record) {
-        record.setAnchor(plan.getRadioPos());
+        // Автоматические лагеря независимы от игрока: радио-блока в них нет,
+        // а якорем записи служит центр двора. Ручной лагерь держит якорь на
+        // перенесённом радио, иначе его нельзя было бы распустить по блоку.
+        record.setAnchor(plan.hasRadioAnchor() ? plan.getRadioPos() : plan.getCenter());
         record.setCenter(plan.getCenter());
         record.setGatePos(plan.getGatePos());
 
@@ -221,7 +224,9 @@ public class CampGenerator {
 
         generatePaths(level, plan, record);
 
-        placeRadio(level, plan, record);
+        if (plan.hasRadioAnchor()) {
+            placeRadio(level, plan, record);
+        }
     }
 
     /**
@@ -266,6 +271,8 @@ public class CampGenerator {
      *
      * <p>Ставится после периметра и модулей: генератор вертикали вышки идёт
      * вплотную к дорожке, и якорь не должен оказаться внутри постройки.
+     * Только для ручных лагерей ({@link CampSitePlanner.Plan#hasRadioAnchor()}):
+     * автоматические лагеря живут без радио-блока.
      *
      * @param level  серверный уровень
      * @param plan   план

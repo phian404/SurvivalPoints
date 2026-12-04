@@ -149,6 +149,7 @@ public final class CampSitePlanner {
         private final BlockPos watchtowerPos;
         private final BlockPos farmPos;
         private final BlockPos radioPos;
+        private final boolean radioAnchor;
         private final int[] surfaceAirY;
         private final BlockState[] surfaceStates;
         private final CampSpanLayout.Spans spans;
@@ -156,7 +157,8 @@ public final class CampSitePlanner {
         private Plan(BlockPos requestPos, BlockPos center, int radius, int floorY, int medianY,
                      Rotation layoutRotation, Rotation watchtowerRotation, Rotation farmRotation,
                      BlockPos gatePos, BlockPos watchtowerPos, BlockPos farmPos, BlockPos radioPos,
-                     int[] surfaceAirY, BlockState[] surfaceStates, CampSpanLayout.Spans spans) {
+                     boolean radioAnchor, int[] surfaceAirY, BlockState[] surfaceStates,
+                     CampSpanLayout.Spans spans) {
             this.requestPos = requestPos;
             this.center = center;
             this.radius = radius;
@@ -169,6 +171,7 @@ public final class CampSitePlanner {
             this.watchtowerPos = watchtowerPos;
             this.farmPos = farmPos;
             this.radioPos = radioPos;
+            this.radioAnchor = radioAnchor;
             this.surfaceAirY = surfaceAirY;
             this.surfaceStates = surfaceStates;
             this.spans = spans;
@@ -342,6 +345,18 @@ public final class CampSitePlanner {
         /** Точка размещения радио-якоря. */
         public BlockPos getRadioPos() {
             return this.radioPos;
+        }
+
+        /**
+         * Нужен ли радио-блок в этом лагере.
+         *
+         * <p>Ручной лагерь ставится игроком через радио, поэтому блок
+         * переносится на {@link #getRadioPos()} и остаётся якорем лагеря.
+         * Автоматические лагеря независимы от игрока: радио в них не
+         * ставится, а якорем записи служит {@link #getCenter()}.
+         */
+        public boolean hasRadioAnchor() {
+            return this.radioAnchor;
         }
 
         /**
@@ -638,7 +653,7 @@ public final class CampSitePlanner {
 
         OrientationScore orientation = chooseOrientation(level, center, radius, floorY);
         Plan plan = buildPlan(requestPos, center, radius, floorY, medianY,
-                orientation.rotation, surfaceAirY, surfaceStates);
+                orientation.rotation, manualRadio, surfaceAirY, surfaceStates);
 
         String blocked = CampSiteChecks.checkPreparationZone(level, plan, manualRadio);
         if (blocked != null) {
@@ -656,13 +671,14 @@ public final class CampSitePlanner {
      * @param floorY        выбранный ярус пола
      * @param medianY       медиана высот площадки
      * @param layoutRotation поворот локальной сетки
+     * @param radioAnchor   ставится ли в лагере радио-блок (ручной путь)
      * @param surfaceAirY   карта высот
      * @param surfaceStates карта поверхностных блоков
      * @return готовый план
      */
     private static Plan buildPlan(BlockPos requestPos, BlockPos center, int radius, int floorY,
-                                  int medianY, Rotation layoutRotation, int[] surfaceAirY,
-                                  BlockState[] surfaceStates) {
+                                  int medianY, Rotation layoutRotation, boolean radioAnchor,
+                                  int[] surfaceAirY, BlockState[] surfaceStates) {
         int side = radius * 2;
         BlockPos gatePos = worldFromLocal(center, radius, layoutRotation, radius, side, floorY);
         int watchtowerCenterLocalX = WATCHTOWER_FOOTPRINT / 2;
@@ -681,7 +697,7 @@ public final class CampSitePlanner {
 
         return new Plan(requestPos, center, radius, floorY, medianY, layoutRotation,
                 watchtowerRotation, farmRotation, gatePos, watchtowerPos, farmPos, radioPos,
-                surfaceAirY, surfaceStates, spansFor(side, radius, center));
+                radioAnchor, surfaceAirY, surfaceStates, spansFor(side, radius, center));
     }
 
     /**
