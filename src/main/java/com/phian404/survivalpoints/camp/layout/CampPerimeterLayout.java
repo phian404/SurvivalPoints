@@ -171,6 +171,48 @@ public final class CampPerimeterLayout {
      * @param wall  стена
      * @return {@code true}, если на этой клетке стоит панель
      */
+    public static boolean isWallPanelCell(int index, int side, Wall wall, CampSpanLayout.Spans spans) {
+        if (spans.isPost(index)) {
+            return false;
+        }
+        return switch (wall) {
+            case NORTH -> !isWatchtowerCell(index, 0, side);
+            case SOUTH -> !isGateSpan(index, side) && !isWatchtowerCell(index, side, side);
+            case WEST -> !isWatchtowerCell(0, index, side);
+            case EAST -> !isWatchtowerCell(side, index, side);
+        };
+    }
+
+    /** Опоры стены по расстановке пролётов: углы и всё, что между ними. */
+    public static int[] outerPostIndices(CampSpanLayout.Spans spans) {
+        return spans.posts();
+    }
+
+    /** Опоры западной и восточной стен по расстановке: без углов. */
+    public static int[] innerPostIndices(CampSpanLayout.Spans spans) {
+        int[] all = spans.posts();
+        int[] inner = new int[all.length - 2];
+        System.arraycopy(all, 1, inner, 0, inner.length);
+        return inner;
+    }
+
+    /**
+     * Клетка, в которой идёт проволока второго яруса, по расстановке пролётов.
+     *
+     * <p>Отличие от {@link #isWallPanelCell(int, int, Wall, CampSpanLayout.Spans)}
+     * только в южной стене: проволока идёт и над опорами пролётов.
+     */
+    public static boolean isWallWireCell(int index, int side, Wall wall, CampSpanLayout.Spans spans) {
+        return switch (wall) {
+            case NORTH -> !isWatchtowerCell(index, 0, side);
+            case SOUTH -> !isGateSpan(index, side) && !isGatePostCell(index, side)
+                    && !isWatchtowerCell(index, side, side);
+            case WEST -> !isWatchtowerCell(0, index, side);
+            case EAST -> !isWatchtowerCell(side, index, side);
+        };
+    }
+
+    /** Панель стены при равномерном шаге опор — прежнее поведение. */
     public static boolean isWallPanelCell(int index, int side, Wall wall) {
         if (isPostCell(index)) {
             return false;

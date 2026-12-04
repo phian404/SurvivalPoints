@@ -455,7 +455,7 @@ public class CampGenerator {
         //
         // Опоры внутри квадрата вышки пропускаются: там стоят её собственные
         // угловые столбы, и вторая колонна в той же клетке заменила бы их.
-        for (int i : CampPerimeterLayout.outerPostIndices(side)) {
+        for (int i : CampPerimeterLayout.outerPostIndices(plan.getSpans())) {
             if (!CampPerimeterLayout.isWatchtowerCell(i, 0, side)) {
                 placePostColumn(level, plan, i, 0, floorY, 2);
             }
@@ -463,7 +463,7 @@ public class CampGenerator {
                 placePostColumn(level, plan, i, side, floorY, 2);
             }
         }
-        for (int i : CampPerimeterLayout.innerPostIndices(side)) {
+        for (int i : CampPerimeterLayout.innerPostIndices(plan.getSpans())) {
             if (!CampPerimeterLayout.isWatchtowerCell(0, i, side)) {
                 placePostColumn(level, plan, 0, i, floorY, 2);
             }
@@ -511,21 +511,21 @@ public class CampGenerator {
             for (int i = 0; i <= side; i++) {
                 // Северная стена — целиком.
                 if (CampPerimeterLayout.isWallPanelCell(i, side,
-                        CampPerimeterLayout.Wall.NORTH)) {
+                        CampPerimeterLayout.Wall.NORTH, plan.getSpans())) {
                     fillSpan(level, plan, i, 0, worldY, Direction.Axis.X, y);
                 }
                 // Южная стена — с проёмом ворот и вышкой в углу.
                 if (CampPerimeterLayout.isWallPanelCell(i, side,
-                        CampPerimeterLayout.Wall.SOUTH)) {
+                        CampPerimeterLayout.Wall.SOUTH, plan.getSpans())) {
                     fillSpan(level, plan, i, side, worldY, Direction.Axis.X, y);
                 }
                 // Западная и восточная стены.
                 if (CampPerimeterLayout.isWallPanelCell(i, side,
-                        CampPerimeterLayout.Wall.WEST)) {
+                        CampPerimeterLayout.Wall.WEST, plan.getSpans())) {
                     fillSpan(level, plan, 0, i, worldY, Direction.Axis.Z, y);
                 }
                 if (CampPerimeterLayout.isWallPanelCell(i, side,
-                        CampPerimeterLayout.Wall.EAST)) {
+                        CampPerimeterLayout.Wall.EAST, plan.getSpans())) {
                     fillSpan(level, plan, side, i, worldY, Direction.Axis.Z, y);
                 }
             }
@@ -550,19 +550,23 @@ public class CampGenerator {
         Direction.Axis localX = Direction.Axis.X;
         Direction.Axis localZ = Direction.Axis.Z;
         for (int i = 0; i <= side; i++) {
-            if (CampPerimeterLayout.isWallWireCell(i, side, CampPerimeterLayout.Wall.NORTH)) {
+            if (CampPerimeterLayout.isWallWireCell(i, side,
+                    CampPerimeterLayout.Wall.NORTH, plan.getSpans())) {
                 placeWire(level, plan.localToWorld(i, 0, wireY),
                         plan.worldAxis(localX));
             }
-            if (CampPerimeterLayout.isWallWireCell(i, side, CampPerimeterLayout.Wall.SOUTH)) {
+            if (CampPerimeterLayout.isWallWireCell(i, side,
+                    CampPerimeterLayout.Wall.SOUTH, plan.getSpans())) {
                 placeWire(level, plan.localToWorld(i, side, wireY),
                         plan.worldAxis(localX));
             }
-            if (CampPerimeterLayout.isWallWireCell(i, side, CampPerimeterLayout.Wall.WEST)) {
+            if (CampPerimeterLayout.isWallWireCell(i, side,
+                    CampPerimeterLayout.Wall.WEST, plan.getSpans())) {
                 placeWire(level, plan.localToWorld(0, i, wireY),
                         plan.worldAxis(localZ));
             }
-            if (CampPerimeterLayout.isWallWireCell(i, side, CampPerimeterLayout.Wall.EAST)) {
+            if (CampPerimeterLayout.isWallWireCell(i, side,
+                    CampPerimeterLayout.Wall.EAST, plan.getSpans())) {
                 placeWire(level, plan.localToWorld(side, i, wireY),
                         plan.worldAxis(localZ));
             }
