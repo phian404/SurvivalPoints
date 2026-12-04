@@ -115,15 +115,15 @@ public class PostBlock extends Block implements SimpleWaterloggedBlock {
     private static final VoxelShape TONGUE_EAST =
             Block.box(16.0D, 8.0D, 4.0D, 20.0D, 16.0D, 12.0D);
 
-    /** Накладки к полублоку: 4 px внутри клетки во всю ширину, вровень с брусом. */
+    /** Накладки к полублоку: 4 px внутри клетки во всю высоту и ширину грани. */
     private static final VoxelShape PLATE_NORTH =
-            Block.box(0.0D, 8.0D, 0.0D, 16.0D, 16.0D, 4.0D);
+            Block.box(0.0D, 0.0D, 0.0D, 16.0D, 16.0D, 4.0D);
     private static final VoxelShape PLATE_SOUTH =
-            Block.box(0.0D, 8.0D, 12.0D, 16.0D, 16.0D, 16.0D);
+            Block.box(0.0D, 0.0D, 12.0D, 16.0D, 16.0D, 16.0D);
     private static final VoxelShape PLATE_WEST =
-            Block.box(0.0D, 8.0D, 0.0D, 4.0D, 16.0D, 16.0D);
+            Block.box(0.0D, 0.0D, 0.0D, 4.0D, 16.0D, 16.0D);
     private static final VoxelShape PLATE_EAST =
-            Block.box(12.0D, 8.0D, 0.0D, 16.0D, 16.0D, 16.0D);
+            Block.box(12.0D, 0.0D, 0.0D, 16.0D, 16.0D, 16.0D);
 
     /*
      * Крылья коллизии вертикальной колонны: полоса от границы блока до
