@@ -118,7 +118,7 @@ public class PostBeamGameTests {
     }
 
     @GameTest(template = "empty3x3x3", timeoutTicks = 100, batch = "postBeam")
-    public static void two_perpendicular_beams_fill_only_their_corner(GameTestHelper helper) {
+    public static void two_perpendicular_beams_need_a_slab_for_the_corner(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos ground = new BlockPos(1, 0, 1);
         helper.setBlock(ground, Blocks.STONE);
@@ -134,39 +134,47 @@ public class PostBeamGameTests {
                 .setValue(PostBlock.END_POS, PostBlock.EndType.POST), 3);
 
         BlockState eastBeam = level.getBlockState(east);
-        helper.assertTrue(eastBeam.getValue(PostBlock.END_NEG) == PostBlock.EndType.POST_NEG,
-                "брус вдоль X достраивает угол на север, где стоит второй брус: " + eastBeam);
+        helper.assertTrue(eastBeam.getValue(PostBlock.END_NEG) == PostBlock.EndType.POST,
+                "без полублока перпендикулярный брус оставляет только торец: " + eastBeam);
+        AABB eastBox = eastBeam.getShape(level, east, null).bounds();
+        helper.assertTrue(eastBox.minZ > 0.24D && eastBox.maxZ < 0.76D,
+                "квадрата 4×4 в пустоту нет, у торца язык 8 px: " + eastBox);
         BlockState northBeam = level.getBlockState(north);
         helper.assertTrue(northBeam.getValue(PostBlock.END_POS) == PostBlock.EndType.POST,
                 "брус вдоль Z углов не рисует — угол принадлежит брусу вдоль X: " + northBeam);
 
-        AABB eastBox = eastBeam.getShape(level, east, null).bounds();
-        helper.assertTrue(eastBox.minZ < 1.0E-4D, "угол восточного бруса доходит до северной грани: " + eastBox);
-        helper.assertTrue(eastBox.maxZ < 13.0D / 16.0D, "угол есть только с одной стороны: " + eastBox);
-        AABB northBox = northBeam.getShape(level, north, null).bounds();
-        helper.assertTrue(northBox.minX > 0.24D && northBox.maxX < 0.76D,
-                "у бруса вдоль Z остаётся обычный язык 8 px: " + northBox);
-
         BlockPos south = postPos.south();
         level.setBlock(south, post.setValue(PostBlock.AXIS, Direction.Axis.Z)
                 .setValue(PostBlock.END_NEG, PostBlock.EndType.POST), 3);
+
+        BlockPos northSlab = east.north();
+        level.setBlock(northSlab, Blocks.STONE_SLAB.defaultBlockState(), 3);
+        eastBeam = level.getBlockState(east);
+        helper.assertTrue(eastBeam.getValue(PostBlock.END_NEG) == PostBlock.EndType.POST_NEG,
+                "полублок между брусами достраивает угол: " + eastBeam);
+        eastBox = eastBeam.getShape(level, east, null).bounds();
+        helper.assertTrue(eastBox.minZ < 1.0E-4D, "угол доходит до северной грани: " + eastBox);
+        helper.assertTrue(eastBox.maxZ < 13.0D / 16.0D, "угол есть только со стороны полублока: " + eastBox);
+
+        BlockPos southSlab = east.south();
+        level.setBlock(southSlab, Blocks.STONE_SLAB.defaultBlockState(), 3);
         BlockState both = level.getBlockState(east);
         helper.assertTrue(both.getValue(PostBlock.END_NEG) == PostBlock.EndType.POST_BOTH,
-                "брусы с обеих сторон столба дают двойной угол: " + both);
+                "полублоки с обеих сторон дают двойной угол: " + both);
         AABB bothBox = both.getShape(level, east, null).bounds();
         helper.assertTrue(bothBox.minZ < 1.0E-4D && bothBox.maxZ > 0.999D,
                 "двойной угол накрывает всю ширину клетки: " + bothBox);
 
-        level.destroyBlock(north, false);
-        level.destroyBlock(south, false);
+        level.setBlock(northSlab, Blocks.AIR.defaultBlockState(), 3);
+        level.setBlock(southSlab, Blocks.AIR.defaultBlockState(), 3);
         BlockState lonely = level.getBlockState(east);
         helper.assertTrue(lonely.getValue(PostBlock.END_NEG) == PostBlock.EndType.POST,
-                "без перпендикулярных брусов угол снимается: " + lonely);
+                "без полублоков угол снимается, остаётся торец: " + lonely);
         helper.succeed();
     }
 
     @GameTest(template = "empty3x3x3", timeoutTicks = 100, batch = "postBeam")
-    public static void slab_between_beams_leaves_only_the_tongue(GameTestHelper helper) {
+    public static void slab_between_beams_builds_the_corner(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos ground = new BlockPos(1, 0, 1);
         helper.setBlock(ground, Blocks.STONE);
@@ -180,26 +188,26 @@ public class PostBeamGameTests {
                 .setValue(PostBlock.END_NEG, PostBlock.EndType.POST), 3);
         level.setBlock(north, post.setValue(PostBlock.AXIS, Direction.Axis.Z)
                 .setValue(PostBlock.END_POS, PostBlock.EndType.POST), 3);
-        helper.assertTrue(level.getBlockState(east).getValue(PostBlock.END_NEG) == PostBlock.EndType.POST_NEG,
-                "без полублока брус достраивает угол");
+        helper.assertTrue(level.getBlockState(east).getValue(PostBlock.END_NEG) == PostBlock.EndType.POST,
+                "без полублока брус остаётся с одним торцом");
 
         BlockPos slabPos = east.north();
         level.setBlock(slabPos, Blocks.STONE_SLAB.defaultBlockState(), 3);
-        BlockState trimmed = level.getBlockState(east);
-        helper.assertTrue(trimmed.getValue(PostBlock.END_NEG) == PostBlock.EndType.POST,
-                "полублок между брусами оставляет только торец: " + trimmed);
+        BlockState built = level.getBlockState(east);
+        helper.assertTrue(built.getValue(PostBlock.END_NEG) == PostBlock.EndType.POST_NEG,
+                "полублок между брусами достраивает угол: " + built);
         AABB corner = new AABB(-0.25D, 0.5D, 0.0D, 0.0D, 1.0D, 0.25D);
-        helper.assertTrue(trimmed.getShape(level, east, null).toAabbs().stream()
-                        .noneMatch(box -> box.intersects(corner)),
-                "квадрата 4×4 в углу нет: " + trimmed.getShape(level, east, null).bounds());
+        helper.assertTrue(built.getShape(level, east, null).toAabbs().stream()
+                        .anyMatch(box -> box.intersects(corner)),
+                "квадрат 4×4 продолжает полосу полублока: " + built.getShape(level, east, null).bounds());
 
         level.setBlock(slabPos, Blocks.AIR.defaultBlockState(), 3);
         BlockState restored = level.getBlockState(east);
-        helper.assertTrue(restored.getValue(PostBlock.END_NEG) == PostBlock.EndType.POST_NEG,
-                "полублок убрали — угол вернулся");
+        helper.assertTrue(restored.getValue(PostBlock.END_NEG) == PostBlock.EndType.POST,
+                "полублок убрали — угол снят, остался торец");
         helper.assertTrue(restored.getShape(level, east, null).toAabbs().stream()
-                        .anyMatch(box -> box.intersects(corner)),
-                "угол снова достраивает грань до северной полосы");
+                        .noneMatch(box -> box.intersects(corner)),
+                "без полублока квадрата 4×4 в углу нет");
         helper.succeed();
     }
 
