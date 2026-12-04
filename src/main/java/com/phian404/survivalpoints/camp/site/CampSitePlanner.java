@@ -57,6 +57,8 @@ public final class CampSitePlanner {
      * разворачивается на юг: он должен смотреть наружу двора, а не в склад.
      */
     private static final Direction FARM_ENTRANCE = Direction.NORTH;
+    /** Вход {@code storage_lvl1} — южная сторона шаблона. */
+    private static final Direction STORAGE_ENTRANCE = Direction.SOUTH;
 
     /**
      * Сторона шаблона вышки, с которой у неё вход.
@@ -141,9 +143,11 @@ public final class CampSitePlanner {
         private final Rotation layoutRotation;
         private final Rotation watchtowerRotation;
         private final Rotation farmRotation;
+        private final Rotation storageRotation;
         private final BlockPos gatePos;
         private final BlockPos watchtowerPos;
         private final BlockPos farmPos;
+        private final BlockPos storagePos;
         private final BlockPos radioPos;
         private final boolean radioAnchor;
         private final int[] surfaceAirY;
@@ -153,7 +157,8 @@ public final class CampSitePlanner {
 
         private Plan(BlockPos requestPos, BlockPos center, int radius, int floorY, int medianY,
                      Rotation layoutRotation, Rotation watchtowerRotation, Rotation farmRotation,
-                     BlockPos gatePos, BlockPos watchtowerPos, BlockPos farmPos, BlockPos radioPos,
+                     Rotation storageRotation, BlockPos gatePos, BlockPos watchtowerPos,
+                     BlockPos farmPos, BlockPos storagePos, BlockPos radioPos,
                      boolean radioAnchor, int[] surfaceAirY, BlockState[] surfaceStates,
                      CampSpanLayout.Spans spans, CampModuleGrid.Layout layout) {
             this.requestPos = requestPos;
@@ -164,9 +169,11 @@ public final class CampSitePlanner {
             this.layoutRotation = layoutRotation;
             this.watchtowerRotation = watchtowerRotation;
             this.farmRotation = farmRotation;
+            this.storageRotation = storageRotation;
             this.gatePos = gatePos;
             this.watchtowerPos = watchtowerPos;
             this.farmPos = farmPos;
+            this.storagePos = storagePos;
             this.radioPos = radioPos;
             this.radioAnchor = radioAnchor;
             this.surfaceAirY = surfaceAirY;
@@ -354,6 +361,17 @@ public final class CampSitePlanner {
             return this.farmRotation;
         }
 
+        /**
+         * Поворот склада: вход шаблона развёрнут во двор (на юг).
+         *
+         * <p>У {@code storage_lvl1} вход на южной стороне шаблона, поэтому
+         * хватает поворота планировки — {@code farm_lvl1} приходится доворачивать
+         * на 180°, у него вход на севере.
+         */
+        public Rotation getStorageRotation() {
+            return this.storageRotation;
+        }
+
         /** Позиция створки ворот (нижняя половина двери). */
         public BlockPos getGatePos() {
             return this.gatePos;
@@ -367,6 +385,11 @@ public final class CampSitePlanner {
         /** Точка размещения фермы (центр её габарита). */
         public BlockPos getFarmPos() {
             return this.farmPos;
+        }
+
+        /** Точка размещения склада (центр его габарита). */
+        public BlockPos getStoragePos() {
+            return this.storagePos;
         }
 
         /** Точка размещения радио-якоря. */
@@ -716,6 +739,10 @@ public final class CampSitePlanner {
                 .filter(cell -> cell.module().kind() == CampModuleGrid.Kind.FARM)
                 .findFirst()
                 .orElseThrow(() -> new IllegalStateException("в раскладке лагеря нет фермы"));
+        CampModuleGrid.ModuleCell storageCell = layout.cells(side + 1).stream()
+                .filter(cell -> cell.module().kind() == CampModuleGrid.Kind.STORAGE)
+                .findFirst()
+                .orElseThrow(() -> new IllegalStateException("в раскладке лагеря нет склада"));
         BlockPos gatePos = worldFromLocal(center, radius, layoutRotation, radius, side, floorY);
         int watchtowerCenterLocalX = WATCHTOWER_FOOTPRINT / 2;
         int watchtowerCenterLocalZ = side - WATCHTOWER_FOOTPRINT / 2;
@@ -723,6 +750,8 @@ public final class CampSitePlanner {
                 watchtowerCenterLocalX, watchtowerCenterLocalZ, floorY);
         BlockPos farmPos = worldFromLocal(center, radius, layoutRotation,
                 farmCell.centerX(), farmCell.centerZ(), floorY - 1);
+        BlockPos storagePos = worldFromLocal(center, radius, layoutRotation,
+                storageCell.centerX(), storageCell.centerZ(), floorY - 1);
         BlockPos radioPos = worldFromLocal(center, radius, layoutRotation,
                 radius, radius + RADIO_OFFSET_Z, floorY);
 
@@ -730,9 +759,12 @@ public final class CampSitePlanner {
                 layoutRotation.rotate(Direction.NORTH), WATCHTOWER_ENTRANCE);
         Rotation farmRotation = rotationForFacing(
                 layoutRotation.rotate(Direction.SOUTH), FARM_ENTRANCE);
+        Rotation storageRotation = rotationForFacing(
+                layoutRotation.rotate(Direction.SOUTH), STORAGE_ENTRANCE);
 
         return new Plan(requestPos, center, radius, floorY, medianY, layoutRotation,
-                watchtowerRotation, farmRotation, gatePos, watchtowerPos, farmPos, radioPos,
+                watchtowerRotation, farmRotation, storageRotation, gatePos, watchtowerPos,
+                farmPos, storagePos, radioPos,
                 radioAnchor, surfaceAirY, surfaceStates, spansFor(side, radius, center), layout);
     }
 

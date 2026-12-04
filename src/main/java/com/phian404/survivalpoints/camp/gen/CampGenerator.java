@@ -6,7 +6,6 @@ import com.phian404.survivalpoints.camp.block.fence.SectionBlock;
 import com.phian404.survivalpoints.camp.blockentity.CampRadioBlockEntity;
 import com.phian404.survivalpoints.camp.farm.FarmUpgradeRules;
 import com.phian404.survivalpoints.camp.layout.CampModuleFootprint;
-import com.phian404.survivalpoints.camp.layout.CampModuleGrid;
 import com.phian404.survivalpoints.camp.layout.CampPathLayout;
 import com.phian404.survivalpoints.camp.layout.CampPerimeterLayout;
 import com.phian404.survivalpoints.camp.model.CampModuleSlot;
@@ -26,7 +25,6 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.ChestBlock;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.state.BlockState;
@@ -40,6 +38,8 @@ import javax.annotation.Nullable;
 import static com.phian404.survivalpoints.camp.CampTuning.FARM_MODULE_LVL1;
 import static com.phian404.survivalpoints.camp.CampTuning.FARM_MODULE_LVL2;
 import static com.phian404.survivalpoints.camp.CampTuning.FARM_SLOT;
+import static com.phian404.survivalpoints.camp.CampTuning.STORAGE_MODULE;
+import static com.phian404.survivalpoints.camp.CampTuning.STORAGE_SLOT;
 import static com.phian404.survivalpoints.camp.CampTuning.WATCHTOWER_MODULE;
 import static com.phian404.survivalpoints.camp.CampTuning.WATCHTOWER_SLOT;
 
@@ -82,6 +82,9 @@ public class CampGenerator {
 
     /** Ферма lvl2: модуль 5×5×5 — тот же габарит, резерв под неё совпадает с lvl1. */
     private static final ResourceLocation FARM_LVL2_ID = ResourceLocation.parse(FARM_MODULE_LVL2);
+
+    /** Склад: боковая секция фермы 5×5×5 с бочками и верстаком. */
+    private static final ResourceLocation STORAGE_ID = ResourceLocation.parse(STORAGE_MODULE);
 
     private CampGenerator() {
     }
@@ -749,86 +752,36 @@ public class CampGenerator {
 
         CampStructurePlacer.placeModule(level, data, record, WATCHTOWER_SLOT, WATCHTOWER_ID,
                 0, plan.getWatchtowerPos(), plan.getWatchtowerRotation());
-        placeStorage(level, plan);
+        // Ферма первой, склад второй: у склада общая с фермой опора несёт полку
+        // и край навеса, а в шаблоне фермы в этой колонке воздух. Обратный
+        // порядок стёр бы полку и вырезал бы угол крыши склада.
         placeFarm(level, data, record, plan);
+        placeStorage(level, data, record, plan);
     }
 
     /**
-     * Построить склад — парную к ферме постройку.
+     * Поставить склад — парную к ферме постройку.
      *
-     * <p>Отдельного шаблона у склада нет, поэтому он собирается из блоков по
-     * клетке раскладки: пол, стены с дверью на юг, окна, навес и полки внутри.
-     * Дверь разворачивается вместе с планировкой, поэтому вход всегда смотрит
-     * в свободный двор, как и у фермы рядом.
+     * <p>Склад берётся из готового шаблона {@code storage_lvl1}: это боковая
+     * секция фермы с бочками, верстаком и полками. В раскладке он стоит
+     * вплотную к ферме и делит с ней опоры, так что пара читается как один
+     * комплекс. Вход шаблона на южной стороне, поэтому поворот берётся
+     * из плана: только от планировки, без доворота на 180°, как у фермы.
      *
-     * @param level серверный уровень
-     * @param plan  план застройки
+     * @param level  серверный уровень
+     * @param data   хранилище
+     * @param record лагерь
+     * @param plan   план застройки
      */
-    private static void placeStorage(ServerLevel level, CampSitePlanner.Plan plan) {
-        CampModuleGrid.ModuleCell cell = plan.getModules().stream()
-                .filter(module -> module.module().kind() == CampModuleGrid.Kind.STORAGE)
-                .findFirst()
-                .orElseThrow(() -> new IllegalStateException("в раскладке лагеря нет склада"));
-        int floorY = plan.getFloorY();
-        int cx = cell.centerX();
-        int cz = cell.centerZ();
-        int edge = CampModuleGrid.MODULE_WIDTH / 2;
+    private static void placeStorage(ServerLevel level, CampSavedData data, CampRecord record,
+                                     CampSitePlanner.Plan plan) {
+        // Как и у фермы, {@code y=0} шаблона — слой земли на уровне двора.
+        BlockPos base = plan.getStoragePos();
 
-        BlockState plank = Blocks.SPRUCE_PLANKS.defaultBlockState();
-        BlockState log = Blocks.SPRUCE_LOG.defaultBlockState();
-        BlockState slab = Blocks.SPRUCE_SLAB.defaultBlockState();
+        fillModuleBase(level, base, STORAGE_ID, plan.getStorageRotation());
 
-        for (int lx = cx - edge; lx <= cx + edge; lx++) {
-            for (int lz = cz - edge; lz <= cz + edge; lz++) {
-                level.setBlock(local(plan, lx, lz, floorY - 1), plank, Block.UPDATE_CLIENTS);
-                level.setBlock(local(plan, lx, lz, floorY + 3), slab, Block.UPDATE_CLIENTS);
-            }
-        }
-
-        for (int y = floorY; y < floorY + 3; y++) {
-            for (int lx = cx - edge; lx <= cx + edge; lx++) {
-                for (int lz = cz - edge; lz <= cz + edge; lz++) {
-                    boolean onX = lx == cx - edge || lx == cx + edge;
-                    boolean onZ = lz == cz - edge || lz == cz + edge;
-                    if (!onX && !onZ) {
-                        continue;
-                    }
-                    BlockState state = onX && onZ ? log : plank;
-                    level.setBlock(local(plan, lx, lz, y), state, Block.UPDATE_CLIENTS);
-                }
-            }
-        }
-
-        // Окна на восточной и западной стенах — по центру.
-        level.setBlock(local(plan, cx - edge, cz, floorY + 1),
-                Blocks.GLASS_PANE.defaultBlockState(), Block.UPDATE_CLIENTS);
-        level.setBlock(local(plan, cx + edge, cz, floorY + 1),
-                Blocks.GLASS_PANE.defaultBlockState(), Block.UPDATE_CLIENTS);
-
-        BlockPos doorPos = local(plan, cx, cz + edge, floorY);
-        Direction facing = plan.getLayoutRotation().rotate(Direction.SOUTH);
-        BlockState lower = Blocks.OAK_DOOR.defaultBlockState()
-                .setValue(DoorBlock.FACING, facing)
-                .setValue(DoorBlock.HINGE, DoorHingeSide.LEFT)
-                .setValue(DoorBlock.HALF, DoubleBlockHalf.LOWER);
-        level.setBlock(doorPos, lower, Block.UPDATE_CLIENTS);
-        level.setBlock(doorPos.above(),
-                lower.setValue(DoorBlock.HALF, DoubleBlockHalf.UPPER), Block.UPDATE_CLIENTS);
-
-        for (int i = -1; i <= 1; i++) {
-            level.setBlock(local(plan, cx + i, cz - edge + 1, floorY),
-                    Blocks.BARREL.defaultBlockState(), Block.UPDATE_CLIENTS);
-        }
-        level.setBlock(local(plan, cx - edge + 1, cz, floorY),
-                Blocks.CHEST.defaultBlockState().setValue(ChestBlock.FACING, facing),
-                Block.UPDATE_CLIENTS);
-        level.setBlock(local(plan, cx, cz, floorY + 2),
-                Blocks.LANTERN.defaultBlockState(), Block.UPDATE_CLIENTS);
-    }
-
-    /** Клетка локальной сетки в мировых координатах. */
-    private static BlockPos local(CampSitePlanner.Plan plan, int localX, int localZ, int y) {
-        return plan.localToWorld(localX, localZ, y);
+        CampStructurePlacer.placeModule(level, data, record, STORAGE_SLOT, STORAGE_ID,
+                0, base, plan.getStorageRotation());
     }
 
     /**
@@ -854,32 +807,32 @@ public class CampGenerator {
         // у фермы {@code y=0} — слой грунта, и он должен лечь вровень с двором.
         BlockPos base = plan.getFarmPos();
 
-        fillFarmBase(level, base, FARM_LVL1_ID, plan.getFarmRotation());
+        fillModuleBase(level, base, FARM_LVL1_ID, plan.getFarmRotation());
 
         CampStructurePlacer.placeModule(level, data, record, FARM_SLOT, FARM_LVL1_ID,
                 0, base, plan.getFarmRotation());
     }
 
     /**
-     * Подсыпать землю в просадках под габаритом фермы.
+     * Подсыпать землю в просадках под габаритом модуля.
      *
      * <p>Нижний слой модуля встаёт на {@code base.getY()} — уровень земли
      * двора. В просадочном столбце (земля на блок ниже, проверка участка это
-     * допускает) на этом уровне воздух, и пашня модуля висела бы. Заполняется
-     * ровно этот уровень: блоки ниже не трогаются — они уже грунт, а выше
-     * начался бы сам модуль.
+     * допускает) на этом уровне воздух, и нижний слой модуля висел бы.
+     * Заполняется ровно этот уровень: блоки ниже не трогаются — они уже
+     * грунт, а выше начался бы сам модуль.
      *
      * <p>Габарит берётся у фактически вставляемого шаблона с его поворотом:
      * у повёрнутого шаблона длины по X и Z меняются местами. Так подсыпка
      * остаётся корректной при любом повороте и смене шаблона.
      *
      * @param level    серверный уровень
-     * @param base     точка размещения фермы (центр её габарита)
-     * @param moduleId шаблон фермы
+     * @param base     точка размещения модуля (центр его габарита)
+     * @param moduleId шаблон модуля
      * @param rotation поворот
      */
-    private static void fillFarmBase(ServerLevel level, BlockPos base,
-                                     ResourceLocation moduleId, Rotation rotation) {
+    private static void fillModuleBase(ServerLevel level, BlockPos base,
+                                       ResourceLocation moduleId, Rotation rotation) {
         var templateOpt = level.getStructureManager().get(moduleId);
         if (templateOpt.isEmpty()) {
             return;
