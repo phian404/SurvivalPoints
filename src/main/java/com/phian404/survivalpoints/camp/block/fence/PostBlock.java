@@ -11,10 +11,13 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.SimpleWaterloggedBlock;
 import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
+import net.minecraft.world.level.block.Mirror;
+import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.BooleanProperty;
+import net.minecraft.world.level.block.state.properties.EnumProperty;
 import net.minecraft.world.level.material.Fluid;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.level.material.Fluids;
@@ -56,8 +59,21 @@ public class PostBlock extends Block implements SimpleWaterloggedBlock {
 
     public static final BooleanProperty WATERLOGGED = BlockStateProperties.WATERLOGGED;
 
+    /**
+     * Ось опоры. Y — обычная вертикальная колонна; X/Z — лежащий брус
+     * вдоль этой оси, стыкующийся с вертикальными опорами по торцам.
+     */
+    public static final EnumProperty<Direction.Axis> AXIS = BlockStateProperties.AXIS;
+
     /** Колонна 8×8 px полной высоты (спека v1.1.7, §P). */
     private static final VoxelShape SHAPE = Block.box(4.0D, 0.0D, 4.0D, 12.0D, 16.0D, 12.0D);
+
+    /** Горизонтальный брус вдоль Z: колонна 8×8 px, лежащая на полной высоте клетки. */
+    private static final VoxelShape SHAPE_HORIZONTAL_Z =
+            Block.box(4.0D, 0.0D, 0.0D, 12.0D, 16.0D, 16.0D);
+    /** Горизонтальный брус вдоль X: тот же брус, повёрнутый на 90°. */
+    private static final VoxelShape SHAPE_HORIZONTAL_X =
+            Block.box(0.0D, 0.0D, 4.0D, 16.0D, 16.0D, 12.0D);
 
     /*
      * Крылья коллизии: полоса от границы блока до колонны, толщиной 6 px —
@@ -94,19 +110,77 @@ public class PostBlock extends Block implements SimpleWaterloggedBlock {
                 .sound(SoundType.WOOD)
                 .noOcclusion()
                 .dynamicShape());
-        this.registerDefaultState(this.stateDefinition.any().setValue(WATERLOGGED, false));
+        this.registerDefaultState(this.stateDefinition.any()
+                .setValue(AXIS, Direction.Axis.Y)
+                .setValue(WATERLOGGED, false));
     }
 
     @Override
     protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
-        builder.add(WATERLOGGED);
+        builder.add(AXIS, WATERLOGGED);
     }
 
     @Override
     public BlockState getStateForPlacement(BlockPlaceContext context) {
         FluidState fluid = context.getLevel().getFluidState(context.getClickedPos());
+        Direction.Axis axis = pickPlacementAxis(context.getLevel(), context.getClickedPos(),
+                context.getHorizontalDirection().getAxis());
         return this.defaultBlockState()
+                .setValue(AXIS, axis)
                 .setValue(WATERLOGGED, fluid.getType() == Fluids.WATER);
+    }
+
+    /**
+     * Ось при установке: если вдоль одной горизонтальной оси уже есть
+     * соединяемый сосед (опора или секция) — берём её, иначе ось взгляда.
+     * Так брус между двумя вертикальными опорами встаёт по линии опор,
+     * как это делает {@code SectionBlock.pickAxis} для панелей.
+     */
+    private static Direction.Axis pickPlacementAxis(LevelReader level, BlockPos pos,
+                                                    Direction.Axis fallback) {
+        boolean xConnected = connectsAlong(level, pos, Direction.Axis.X);
+        boolean zConnected = connectsAlong(level, pos, Direction.Axis.Z);
+        if (xConnected && !zConnected) {
+            return Direction.Axis.X;
+        }
+        if (zConnected && !xConnected) {
+            return Direction.Axis.Z;
+        }
+        return fallback;
+    }
+
+    private static boolean connectsAlong(LevelReader level, BlockPos pos, Direction.Axis axis) {
+        for (Direction dir : axis == Direction.Axis.X
+                ? new Direction[]{Direction.EAST, Direction.WEST}
+                : new Direction[]{Direction.NORTH, Direction.SOUTH}) {
+            if (isConnectable(level.getBlockState(pos.relative(dir)))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @Override
+    public BlockState rotate(BlockState state, Rotation rotation) {
+        return rotateAxis(state, rotation);
+    }
+
+    @Override
+    public BlockState mirror(BlockState state, Mirror mirror) {
+        return rotateAxis(state, mirror.getRotation(Direction.SOUTH));
+    }
+
+    private static BlockState rotateAxis(BlockState state, Rotation rotation) {
+        if (state.getValue(AXIS) == Direction.Axis.Y) {
+            return state;
+        }
+        Direction anchor = state.getValue(AXIS) == Direction.Axis.X ? Direction.EAST : Direction.SOUTH;
+        return state.setValue(AXIS, rotation.rotate(anchor).getAxis());
+    }
+
+    private static boolean isConnectable(BlockState state) {
+        return state.getBlock() instanceof PostBlock
+                || state.getBlock() instanceof SectionBlock;
     }
 
     /**
@@ -140,7 +214,11 @@ public class PostBlock extends Block implements SimpleWaterloggedBlock {
     @Override
     public VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos,
                                CollisionContext context) {
-        return SHAPE;
+        return switch (state.getValue(AXIS)) {
+            case X -> SHAPE_HORIZONTAL_X;
+            case Z -> SHAPE_HORIZONTAL_Z;
+            default -> SHAPE;
+        };
     }
 
     /**
