@@ -1,35 +1,51 @@
 {
   "multipart": [
-    { "when": { "axis": "z", "sheet_above": "false", "sheet_below": "false" }, "apply": { "model": "survivalpoints:block/section_sheet" } },
-    { "when": { "axis": "x", "sheet_above": "false", "sheet_below": "false" }, "apply": { "model": "survivalpoints:block/section_sheet", "y": 90 } },
+    { "when": { "axis": "z", "sheet_above": "false", "sheet_below": "false", "above_beam": "false" }, "apply": { "model": "survivalpoints:block/section_sheet" } },
+    { "when": { "axis": "x", "sheet_above": "false", "sheet_below": "false", "above_beam": "false" }, "apply": { "model": "survivalpoints:block/section_sheet", "y": 90 } },
 
     { "when": { "axis": "z", "sheet_above": "true", "sheet_below": "false" }, "apply": { "model": "survivalpoints:block/section_sheet_bottom" } },
     { "when": { "axis": "x", "sheet_above": "true", "sheet_below": "false" }, "apply": { "model": "survivalpoints:block/section_sheet_bottom", "y": 90 } },
 
-    { "when": { "axis": "z", "sheet_above": "false", "sheet_below": "true" }, "apply": { "model": "survivalpoints:block/section_sheet_top" } },
-    { "when": { "axis": "x", "sheet_above": "false", "sheet_below": "true" }, "apply": { "model": "survivalpoints:block/section_sheet_top", "y": 90 } },
+    { "when": { "axis": "z", "sheet_above": "false", "sheet_below": "true", "above_beam": "false" }, "apply": { "model": "survivalpoints:block/section_sheet_top" } },
+    { "when": { "axis": "x", "sheet_above": "false", "sheet_below": "true", "above_beam": "false" }, "apply": { "model": "survivalpoints:block/section_sheet_top", "y": 90 } },
 
     { "when": { "axis": "z", "sheet_above": "true", "sheet_below": "true" }, "apply": { "model": "survivalpoints:block/section_sheet_middle" } },
     { "when": { "axis": "x", "sheet_above": "true", "sheet_below": "true" }, "apply": { "model": "survivalpoints:block/section_sheet_middle", "y": 90 } },
 
-    { "when": { "axis": "z", "north": "true", "sheet_above": "false", "sheet_below": "false" }, "apply": { "model": "survivalpoints:block/section_sheet_tongue" } },
-    { "when": { "axis": "z", "south": "true", "sheet_above": "false", "sheet_below": "false" }, "apply": { "model": "survivalpoints:block/section_sheet_tongue", "y": 180 } },
-    { "when": { "axis": "x", "east": "true", "sheet_above": "false", "sheet_below": "false" }, "apply": { "model": "survivalpoints:block/section_sheet_tongue", "y": 90 } },
-    { "when": { "axis": "x", "west": "true", "sheet_above": "false", "sheet_below": "false" }, "apply": { "model": "survivalpoints:block/section_sheet_tongue", "y": 270 } },
+    { "when": { "axis": "z", "north": "true", "sheet_above": "false", "sheet_below": "false", "above_beam": "false" }, "apply": { "model": "survivalpoints:block/section_sheet_tongue" } },
+    { "when": { "axis": "z", "south": "true", "sheet_above": "false", "sheet_below": "false", "above_beam": "false" }, "apply": { "model": "survivalpoints:block/section_sheet_tongue", "y": 180 } },
+    { "when": { "axis": "x", "east": "true", "sheet_above": "false", "sheet_below": "false", "above_beam": "false" }, "apply": { "model": "survivalpoints:block/section_sheet_tongue", "y": 90 } },
+    { "when": { "axis": "x", "west": "true", "sheet_above": "false", "sheet_below": "false", "above_beam": "false" }, "apply": { "model": "survivalpoints:block/section_sheet_tongue", "y": 270 } },
 
     { "when": { "axis": "z", "north": "true", "sheet_above": "true", "sheet_below": "false" }, "apply": { "model": "survivalpoints:block/section_sheet_tongue_bottom" } },
     { "when": { "axis": "z", "south": "true", "sheet_above": "true", "sheet_below": "false" }, "apply": { "model": "survivalpoints:block/section_sheet_tongue_bottom", "y": 180 } },
     { "when": { "axis": "x", "east": "true", "sheet_above": "true", "sheet_below": "false" }, "apply": { "model": "survivalpoints:block/section_sheet_tongue_bottom", "y": 90 } },
     { "when": { "axis": "x", "west": "true", "sheet_above": "true", "sheet_below": "false" }, "apply": { "model": "survivalpoints:block/section_sheet_tongue_bottom", "y": 270 } },
 
-    { "when": { "axis": "z", "north": "true", "sheet_above": "false", "sheet_below": "true" }, "apply": { "model": "survivalpoints:block/section_sheet_tongue_top" } },
-    { "when": { "axis": "z", "south": "true", "sheet_above": "false", "sheet_below": "true" }, "apply": { "model": "survivalpoints:block/section_sheet_tongue_top", "y": 180 } },
-    { "when": { "axis": "x", "east": "true", "sheet_above": "false", "sheet_below": "true" }, "apply": { "model": "survivalpoints:block/section_sheet_tongue_top", "y": 90 } },
-    { "when": { "axis": "x", "west": "true", "sheet_above": "false", "sheet_below": "true" }, "apply": { "model": "survivalpoints:block/section_sheet_tongue_top", "y": 270 } },
+    { "when": { "axis": "z", "north": "true", "sheet_above": "false", "sheet_below": "true", "above_beam": "false" }, "apply": { "model": "survivalpoints:block/section_sheet_tongue_top" } },
+    { "when": { "axis": "z", "south": "true", "sheet_above": "false", "sheet_below": "true", "above_beam": "false" }, "apply": { "model": "survivalpoints:block/section_sheet_tongue_top", "y": 180 } },
+    { "when": { "axis": "x", "east": "true", "sheet_above": "false", "sheet_below": "true", "above_beam": "false" }, "apply": { "model": "survivalpoints:block/section_sheet_tongue_top", "y": 90 } },
+    { "when": { "axis": "x", "west": "true", "sheet_above": "false", "sheet_below": "true", "above_beam": "false" }, "apply": { "model": "survivalpoints:block/section_sheet_tongue_top", "y": 270 } },
 
     { "when": { "axis": "z", "north": "true", "sheet_above": "true", "sheet_below": "true" }, "apply": { "model": "survivalpoints:block/section_sheet_tongue_middle" } },
     { "when": { "axis": "z", "south": "true", "sheet_above": "true", "sheet_below": "true" }, "apply": { "model": "survivalpoints:block/section_sheet_tongue_middle", "y": 180 } },
     { "when": { "axis": "x", "east": "true", "sheet_above": "true", "sheet_below": "true" }, "apply": { "model": "survivalpoints:block/section_sheet_tongue_middle", "y": 90 } },
-    { "when": { "axis": "x", "west": "true", "sheet_above": "true", "sheet_below": "true" }, "apply": { "model": "survivalpoints:block/section_sheet_tongue_middle", "y": 270 } }
+    { "when": { "axis": "x", "west": "true", "sheet_above": "true", "sheet_below": "true" }, "apply": { "model": "survivalpoints:block/section_sheet_tongue_middle", "y": 270 } },
+
+    { "when": { "axis": "z", "above_beam": "true", "sheet_below": "false" }, "apply": { "model": "survivalpoints:block/section_sheet_under_beam" } },
+    { "when": { "axis": "x", "above_beam": "true", "sheet_below": "false" }, "apply": { "model": "survivalpoints:block/section_sheet_under_beam", "y": 90 } },
+
+    { "when": { "axis": "z", "above_beam": "true", "sheet_below": "true" }, "apply": { "model": "survivalpoints:block/section_sheet_under_beam_top" } },
+    { "when": { "axis": "x", "above_beam": "true", "sheet_below": "true" }, "apply": { "model": "survivalpoints:block/section_sheet_under_beam_top", "y": 90 } },
+
+    { "when": { "axis": "z", "above_beam": "true", "sheet_below": "false", "north": "true" }, "apply": { "model": "survivalpoints:block/section_sheet_tongue_bottom" } },
+    { "when": { "axis": "z", "above_beam": "true", "sheet_below": "false", "south": "true" }, "apply": { "model": "survivalpoints:block/section_sheet_tongue_bottom", "y": 180 } },
+    { "when": { "axis": "x", "above_beam": "true", "sheet_below": "false", "east": "true" }, "apply": { "model": "survivalpoints:block/section_sheet_tongue_bottom", "y": 90 } },
+    { "when": { "axis": "x", "above_beam": "true", "sheet_below": "false", "west": "true" }, "apply": { "model": "survivalpoints:block/section_sheet_tongue_bottom", "y": 270 } },
+
+    { "when": { "axis": "z", "above_beam": "true", "sheet_below": "true", "north": "true" }, "apply": { "model": "survivalpoints:block/section_sheet_tongue_middle" } },
+    { "when": { "axis": "z", "above_beam": "true", "sheet_below": "true", "south": "true" }, "apply": { "model": "survivalpoints:block/section_sheet_tongue_middle", "y": 180 } },
+    { "when": { "axis": "x", "above_beam": "true", "sheet_below": "true", "east": "true" }, "apply": { "model": "survivalpoints:block/section_sheet_tongue_middle", "y": 90 } },
+    { "when": { "axis": "x", "above_beam": "true", "sheet_below": "true", "west": "true" }, "apply": { "model": "survivalpoints:block/section_sheet_tongue_middle", "y": 270 } }
   ]
 }
