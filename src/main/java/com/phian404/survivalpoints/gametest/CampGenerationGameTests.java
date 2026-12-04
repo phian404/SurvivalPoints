@@ -3,6 +3,7 @@ package com.phian404.survivalpoints.gametest;
 import com.phian404.survivalpoints.camp.CampManager;
 import com.phian404.survivalpoints.camp.gen.CampGenerator;
 import com.phian404.survivalpoints.camp.gen.CampStructurePlacer;
+import com.phian404.survivalpoints.camp.layout.CampPathLayout;
 import com.phian404.survivalpoints.camp.model.CampPoi;
 import com.phian404.survivalpoints.camp.model.CampPost;
 import com.phian404.survivalpoints.camp.model.CampRecord;
@@ -70,6 +71,7 @@ public class CampGenerationGameTests {
             expectGateIsClosed(helper, level, plan);
             expectRadioKnowsCamp(helper, level, plan, record);
             expectFarmPlotsPlaced(helper, record);
+            expectFarmEntrancePath(helper, level, plan);
             expectGatePostExists(helper, record, plan);
         } finally {
             CampManager.data(level).removeCamp(record.getId());
@@ -221,6 +223,31 @@ public class CampGenerationGameTests {
         }
         if (plots == 0) {
             helper.fail("ферма не размечена: ни одной клетки пашни в POI");
+        }
+    }
+
+    /**
+     * Дорожка доводит до входа фермы.
+     *
+     * <p>Вход фермы — южная стена модуля: шаблон развёрнут так, что его
+     * земляная дорожка смотрит на ворота. Ответвление от колонки ворот
+     * ложится в строку перед входом, и эта строка должна быть вымощена
+     * {@code dirt_path} — иначе к ферме ходят по траве.
+     */
+    private static void expectFarmEntrancePath(GameTestHelper helper, ServerLevel level,
+                                               CampSitePlanner.Plan plan) {
+        int row = plan.getFarmLocalZ() + CampPathLayout.FARM_ENTRANCE_OFFSET;
+        int gateX = plan.getGateLocalX();
+        int farmX = plan.getFarmLocalX();
+        int from = Math.min(gateX, farmX);
+        int to = Math.max(gateX, farmX);
+        for (int x = from; x <= to; x++) {
+            BlockPos ground = plan.localToWorld(x, row, plan.getFloorY() - 1);
+            BlockState state = level.getBlockState(ground);
+            if (!state.is(Blocks.DIRT_PATH)) {
+                helper.fail("перед входом фермы нет дорожки: " + ground + " — " + state);
+                return;
+            }
         }
     }
 

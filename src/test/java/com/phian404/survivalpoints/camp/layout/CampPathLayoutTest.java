@@ -19,13 +19,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class CampPathLayoutTest {
 
-    private static final int RADIUS = 9;
+    private static final int RADIUS = 8;
     private static final int SIDE = RADIUS * 2;
     private static final int GATE_X = RADIUS;
-    private static final int RADIO_X = RADIUS;
     private static final int RADIO_Z = RADIUS + 2;
-    private static final int FARM_X = RADIUS * 2 - 5;
-    private static final int FARM_Z = 5;
+    private static final int FARM_X = RADIUS + 1;
+    private static final int FARM_Z = 11;
 
     @Test
     void gate_segment_reaches_radio_without_gaps() {
@@ -43,15 +42,21 @@ class CampPathLayoutTest {
     }
 
     @Test
-    void turn_segment_is_one_row_wide() {
-        List<CampPathLayout.Cell> cells = CampPathLayout.radioToFarm(RADIO_X, FARM_X, RADIO_Z);
-        assertEquals(FARM_X - RADIO_X + 1, cells.size(),
-                "поворот должен идти одной строкой на всю длину");
+    void farm_spur_turns_on_the_row_in_front_of_the_entrance() {
+        List<CampPathLayout.Cell> cells = CampPathLayout.gateToFarmEntrance(GATE_X, FARM_X,
+                SIDE, FARM_Z);
+        int row = FARM_Z + CampPathLayout.FARM_ENTRANCE_OFFSET;
+        int turnCells = 0;
         for (CampPathLayout.Cell cell : cells) {
-            assertEquals(RADIO_Z, cell.z(), "клетка поворота вышла на другую строку: " + cell);
-            assertTrue(cell.x() >= RADIO_X && cell.x() <= FARM_X,
-                    "клетка поворота вышла за пределы оси: " + cell);
+            assertTrue(cell.z() >= row, "дорожка ушла севернее строки перед входом: " + cell);
+            if (cell.z() == row) {
+                turnCells++;
+            } else {
+                assertEquals(GATE_X, cell.x(), "вертикальная часть ушла с колонки ворот: " + cell);
+            }
         }
+        assertEquals(Math.abs(FARM_X - GATE_X) + 1, turnCells,
+                "поворот должен идти одной строкой от колонки ворот до оси фермы");
     }
 
     @Test
@@ -69,35 +74,29 @@ class CampPathLayoutTest {
     }
 
     @Test
-    void farm_spur_ends_at_entrance_and_misses_the_footprint() {
-        List<CampPathLayout.Cell> cells = CampPathLayout.radioToFarmEntrance(FARM_X, RADIO_Z, FARM_Z);
-        int entranceZ = FARM_Z + CampPathLayout.FARM_ENTRANCE_OFFSET;
+    void farm_spur_ends_before_the_module_and_joins_the_gate_path() {
+        List<CampPathLayout.Cell> cells = CampPathLayout.gateToFarmEntrance(GATE_X, FARM_X,
+                SIDE, FARM_Z);
         assertFalse(cells.isEmpty(), "отрезок к ферме не должен быть пустым");
-        int lastZ = cells.get(cells.size() - 1).z();
-        assertEquals(entranceZ, lastZ, "дорожка должна заканчиваться на входе фермы");
+        CampPathLayout.Cell last = cells.get(cells.size() - 1);
+        assertEquals(FARM_X, last.x(), "дорожка должна выйти на ось фермы");
+        assertEquals(FARM_Z + CampPathLayout.FARM_ENTRANCE_OFFSET, last.z(),
+                "дорожка должна встать вплотную к южному входу фермы");
         for (CampPathLayout.Cell cell : cells) {
-            assertTrue(cell.x() == FARM_X || cell.x() == FARM_X - 1,
-                    "дорожка ушла с оси фермы: " + cell);
-            assertTrue(cell.z() <= RADIO_Z - 1, "дорожка не должна залезать на строки поворота");
+            boolean inside = Math.abs(cell.x() - FARM_X) <= 2 && Math.abs(cell.z() - FARM_Z) <= 2;
+            assertFalse(inside, "дорожка не должна заходить в слот фермы 5×5: " + cell);
         }
-        assertTrue(entranceZ > FARM_Z, "вход фермы должен быть южнее её центра");
-    }
-
-    @Test
-    void segments_join_at_the_radio_rows() {
-        List<CampPathLayout.Cell> gate = CampPathLayout.gateToRadio(GATE_X, SIDE, RADIO_Z);
-        List<CampPathLayout.Cell> turn = CampPathLayout.radioToFarm(RADIO_X, FARM_X, RADIO_Z);
         Set<String> gateCells = new HashSet<>();
-        for (CampPathLayout.Cell cell : gate) {
+        for (CampPathLayout.Cell cell : CampPathLayout.gateToRadio(GATE_X, SIDE, RADIO_Z)) {
             gateCells.add(cell.x() + "," + cell.z());
         }
         boolean joined = false;
-        for (CampPathLayout.Cell cell : turn) {
+        for (CampPathLayout.Cell cell : cells) {
             if (gateCells.contains(cell.x() + "," + cell.z())) {
                 joined = true;
                 break;
             }
         }
-        assertTrue(joined, "поворот должен начинаться на уже проложенной клетке");
+        assertTrue(joined, "ответвление должно начинаться на уже проложенной дорожке от ворот");
     }
 }

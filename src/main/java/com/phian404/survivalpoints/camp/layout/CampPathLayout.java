@@ -15,8 +15,14 @@ import java.util.List;
  */
 public final class CampPathLayout {
 
-    /** Сдвиг входа фермы от центра её габарита по Z (в клетках). */
-    public static final int FARM_ENTRANCE_OFFSET = 5;
+    /**
+     * Сдвиг от центра фермы до строки перед входом (в клетках).
+     *
+     * <p>Модуль фермы — 5×5: от центра до южной стены 2 клетки, ещё одна
+     * строка ложится уже снаружи габарита. Вход шаблона смотрит на юг, поэтому
+     * дорожка подходит к ферме с юга и в её слот не заходит.
+     */
+    public static final int FARM_ENTRANCE_OFFSET = 3;
 
     private CampPathLayout() {
     }
@@ -72,37 +78,29 @@ public final class CampPathLayout {
     }
 
     /**
-     * Поворот к оси фермы: две строки на уровне радио-якоря.
+     * Ответвление от колонки ворот к входу фермы: буквой Г.
      *
-     * @param radioX колонка радио
-     * @param farmX  колонка центра фермы
-     * @param radioZ строка радио-якоря
-     * @return две строки клеток от радио до фермы
+     * <p>Сначала по колонке ворот до строки перед входом фермы, затем по этой
+     * строке до оси фермы. Вход шаблона лежит на южной стене модуля, поэтому
+     * последняя клетка встаёт вплотную к нему снаружи габарита.
+     *
+     * @param gateX колонка ворот
+     * @param farmX колонка центра фермы
+     * @param side  сторона двора в клетках
+     * @param farmZ строка центра фермы
+     * @return клетки от колонки ворот до оси фермы без повторов
      */
-    public static List<Cell> radioToFarm(int radioX, int farmX, int radioZ) {
+    public static List<Cell> gateToFarmEntrance(int gateX, int farmX, int side, int farmZ) {
         List<Cell> cells = new ArrayList<>();
-        for (int x = radioX; x <= farmX; x++) {
-            cells.add(new Cell(x, radioZ));
+        int row = farmZ + FARM_ENTRANCE_OFFSET;
+        for (int z = side - 1; z >= row; z--) {
+            cells.add(new Cell(gateX, z));
         }
-        return cells;
-    }
-
-    /**
-     * Отрезок от строк радио до входа фермы.
-     *
-     * <p>Начинается на строку выше второй строки поворота: она уже проложена
-     * шагом 2, и здесь идёт только оставшийся отрезок.
-     *
-     * @param farmX  колонка центра фермы
-     * @param radioZ строка радио-якоря
-     * @param farmZ  строка центра фермы
-     * @return клетки от радио к входу фермы
-     */
-    public static List<Cell> radioToFarmEntrance(int farmX, int radioZ, int farmZ) {
-        List<Cell> cells = new ArrayList<>();
-        int entranceZ = farmZ + FARM_ENTRANCE_OFFSET;
-        for (int z = radioZ - 1; z >= entranceZ; z--) {
-            cells.add(new Cell(farmX, z));
+        if (farmX != gateX) {
+            int step = Integer.compare(farmX, gateX);
+            for (int x = gateX + step; x != farmX + step; x += step) {
+                cells.add(new Cell(x, row));
+            }
         }
         return cells;
     }

@@ -214,8 +214,8 @@ public final class CampModuleGrid {
     /**
      * Собрать лагерь по сиду.
      *
-     * <p>Основа — цепочка комнат: одна, две встык или три буквой Г. К комнатам
-     * добавляются склад (возможно зеркальный), иногда ферма и вышка.
+     * <p>Основа — цепочка комнат: одна, две встык или три буквой Г.
+     * К комнатам добавляются склад (возможно зеркальный), ферма и иногда вышка.
      *
      * @param seed сид лагеря (обычно от позиции)
      * @return раскладка, у которой {@link Layout#isConnected()} истинно
@@ -245,10 +245,8 @@ public final class CampModuleGrid {
         } else {
             modules.add(new Module(Kind.STORAGE, last.gridX() + 1, last.gridZ(), storageMirrored));
         }
-        if (random.nextBoolean()) {
-            Module storage = modules.get(modules.size() - 1);
-            modules.add(new Module(Kind.FARM, storage.gridX(), storage.gridZ() + 1, false));
-        }
+        Module storage = modules.get(modules.size() - 1);
+        modules.add(new Module(Kind.FARM, storage.gridX(), storage.gridZ() + 1, false));
         if (random.nextBoolean()) {
             Module first = modules.get(0);
             modules.add(new Module(Kind.TOWER, first.gridX(), first.gridZ() - 1, false));
