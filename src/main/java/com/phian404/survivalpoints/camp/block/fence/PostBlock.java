@@ -145,8 +145,9 @@ public class PostBlock extends Block implements SimpleWaterloggedBlock {
     /*
      * Тоpцы бруса в клетке столба: 4 px в глубину, 8 px по ширине грани.
      * Варианты _NEG/_POS/_BOTH добавляют квадрат 4×4 в ту сторону, где
-     * стоит перпендикулярный брус. Их рисует только брус вдоль X: в углу
-     * рамки угол строит одна сторона, иначе грани совпадают.
+     * стоит перпендикулярный брус и лежит полублок, продолжающий полосу.
+     * Их рисует только брус вдоль X: в углу рамки угол строит одна
+     * сторона, иначе грани совпадают.
      */
     private static final VoxelShape TONGUE_NORTH =
             Block.box(4.0D, 8.0D, -4.0D, 12.0D, 16.0D, 0.0D);
@@ -313,24 +314,25 @@ public class PostBlock extends Block implements SimpleWaterloggedBlock {
     }
 
     /**
-     * Полублок в клетке между брусами забирает угол себе: его накладка
-     * продолжает силуэт в ту же полосу, и квадрат 4×4 у столба становится
-     * лишним. Тогда угол схлопывается до обычного торца.
+     * Полублок в клетке между брусами достраивает угол: его накладка идёт
+     * по той же полосе, и квадрат 4×4 у столба продолжает её до грани
+     * клетки. Без полублока угол — торчащий в пустоту квадрат, поэтому
+     * остаётся только обычный торец.
      */
     private static EndType trimCorner(EndType end, SideType sideNeg, SideType sidePos) {
         boolean negSlab = sideNeg != SideType.NONE;
         boolean posSlab = sidePos != SideType.NONE;
         return switch (end) {
-            case POST_NEG -> negSlab ? EndType.POST : end;
-            case POST_POS -> posSlab ? EndType.POST : end;
+            case POST_NEG -> negSlab ? end : EndType.POST;
+            case POST_POS -> posSlab ? end : EndType.POST;
             case POST_BOTH -> {
                 if (negSlab && posSlab) {
-                    yield EndType.POST;
+                    yield EndType.POST_BOTH;
                 }
                 if (negSlab) {
-                    yield EndType.POST_POS;
+                    yield EndType.POST_NEG;
                 }
-                yield posSlab ? EndType.POST_NEG : EndType.POST_BOTH;
+                yield posSlab ? EndType.POST_POS : EndType.POST;
             }
             default -> end;
         };
@@ -341,7 +343,7 @@ public class PostBlock extends Block implements SimpleWaterloggedBlock {
      * вдоль X: он проверяет перпендикулярные брусы с обеих сторон и ставит
      * один или два угла. Брус вдоль Z углы не рисует никогда, поэтому в
      * углу рамки грань строит ровно одна сторона и z-fighting невозможен.
-     * Полублок между брусами снимает угол — см. {@link #trimCorner}.
+     * Полублок между брусами достраивает угол — см. {@link #trimCorner}.
      */
     private static EndType postAt(LevelReader level, BlockPos pos, Direction endDir, Direction perpDir) {
         EndType end = endAt(level, pos, endDir);
