@@ -1,5 +1,6 @@
 package com.phian404.survivalpoints.gametest;
 
+import com.phian404.survivalpoints.camp.CampManager;
 import com.phian404.survivalpoints.camp.gen.CampGenerator;
 import com.phian404.survivalpoints.camp.gen.CampStructurePlacer;
 import com.phian404.survivalpoints.camp.model.CampPoi;
@@ -52,16 +53,25 @@ public class CampGenerationGameTests {
         }
         CampSitePlanner.Plan plan = outcome.getPlan();
         CampRecord record = new CampRecord("gametest_generation", plan.getRadioPos(), RADIUS, null);
+        record.setCenter(plan.getCenter());
 
+        // Порядок как в CampManager.createCamp: запись в CampSavedData идёт до
+        // застройки. Без неё onPlace радио-блока не находит лагерь и строит
+        // второй лагерь в точке радио — его стена встаёт в чужой двор.
         CampGenerator.prepareTerrain(level, plan);
-        CampGenerator.generate(level, plan, record);
-        CampGenerator.createPostsFromPois(record, plan);
+        CampManager.data(level).addCamp(record);
+        try {
+            CampGenerator.generate(level, plan, record);
+            CampGenerator.createPostsFromPois(record, plan);
 
-        expectCourtyardFloor(helper, level, plan);
-        expectGateIsClosed(helper, level, plan);
-        expectRadioKnowsCamp(helper, level, plan, record);
-        expectFarmPlotsPlaced(helper, record);
-        expectGatePostExists(helper, record, plan);
+            expectCourtyardFloor(helper, level, plan);
+            expectGateIsClosed(helper, level, plan);
+            expectRadioKnowsCamp(helper, level, plan, record);
+            expectFarmPlotsPlaced(helper, record);
+            expectGatePostExists(helper, record, plan);
+        } finally {
+            CampManager.data(level).removeCamp(record.getId());
+        }
         helper.succeed();
     }
 
