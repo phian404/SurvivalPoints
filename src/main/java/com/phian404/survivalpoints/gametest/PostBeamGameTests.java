@@ -49,6 +49,8 @@ public class PostBeamGameTests {
         helper.assertTrue(Math.abs(beamBox.minY - 0.5D) < 1.0E-4D, "брус в верхней половине: " + beamBox);
         helper.assertTrue(Math.abs(beamBox.maxY - 1.0D) < 1.0E-4D, "верх бруса по потолку клетки: " + beamBox);
         helper.assertTrue(beamBox.minX < 0.0D, "выступ уходит в клетку колонны: " + beamBox);
+        helper.assertTrue(beamBox.minZ < 1.0E-4D && beamBox.maxZ > 0.999D,
+                "выступ у колонны во всю ширину, иначе в углу дыра 4×4: " + beamBox);
 
         AABB collision = beam.getCollisionShape(level, beamPos).bounds();
         helper.assertTrue(collision.minY > 0.49D && collision.maxY < 1.01D,
@@ -58,8 +60,10 @@ public class PostBeamGameTests {
         BlockPos slabPos = beamPos.east();
         helper.setBlock(ground.east().east(), Blocks.STONE);
         AABB beamOnly = beam.getShape(level, beamPos, null).bounds();
-        helper.assertTrue(beamOnly.minZ > 0.24D && beamOnly.maxZ < 0.76D,
-                "без полублока брус узкий по поперечной оси: " + beamOnly);
+        helper.assertTrue(beam.getShape(level, beamPos, null).toAabbs().stream()
+                        .anyMatch(box -> box.minX < 1.0E-4D && box.maxX > 0.999D
+                                && box.minZ > 0.24D && box.maxZ < 0.76D),
+                "тело бруса без полублока узкое по поперечной оси: " + beamOnly);
 
         level.setBlock(slabPos, Blocks.STONE_SLAB.defaultBlockState(), 3);
         beam = level.getBlockState(beamPos);
