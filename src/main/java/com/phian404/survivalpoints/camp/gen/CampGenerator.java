@@ -318,16 +318,10 @@ public class CampGenerator {
         // ориентации остаётся тем же относительно ворот.
 
         // 1. От ворот внутрь двора. Ширина 1 блок — створка ворот тоже одна,
-        //    и дорожка в 2 блока упиралась бы в косяк.
+        //    и дорожка в 2 блока упиралась бы в косяк. Под полотном калитки
+        //    тропинка идёт так же, как по двору: ванильная дверь на 15/16 блока
+        //    не стоит, поэтому поддержку под ней разрешает CampGateBlock.
         for (CampPathLayout.Cell cell : CampPathLayout.gateToRadio(gateLocalX, side, radioLocalZ)) {
-            if (cell.x() == gateLocalX && cell.z() == side) {
-                // Под полотном — каменный порог: dirt_path на 15/16 блока не
-                // держит дверь, и створка с него слетает. Порог из полного
-                // блока читается как продолжение дорожки под калиткой.
-                level.setBlock(plan.localToWorld(cell.x(), cell.z(), floorY - 1),
-                        Blocks.SMOOTH_STONE.defaultBlockState(), Block.UPDATE_CLIENTS);
-                continue;
-            }
             setPath(level, record, plan, cell.x(), cell.z(), floorY);
         }
 

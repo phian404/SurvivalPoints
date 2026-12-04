@@ -282,16 +282,14 @@ public class CampGenerationGameTests {
     }
 
     /**
-     * Под створкой — твёрдый порог: дорожка вплотную к воротам не обрывается,
-     * но и не подменяет опору двери на {@code dirt_path}, с которого она
-     * слетает.
+     * Под створкой — тропинка: дорожка вплотную к воротам не обрывается.
      */
     private static void expectGateThreshold(GameTestHelper helper, ServerLevel level,
                                             CampSitePlanner.Plan plan) {
         BlockPos ground = plan.getGatePos().below();
         BlockState state = level.getBlockState(ground);
-        if (!state.blocksMotion()) {
-            helper.fail("под створкой нет порога: " + ground + " — " + state);
+        if (!state.is(Blocks.DIRT_PATH)) {
+            helper.fail("под створкой не тропинка: " + ground + " — " + state);
         }
     }
 
