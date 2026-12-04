@@ -102,8 +102,9 @@ public class PlankSectionBlock extends SectionBlock {
     @Override
     public VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos,
                                CollisionContext context) {
-        return assembleShape(state,
+        VoxelShape shape = assembleShape(state,
                 state.getValue(AXIS) == Direction.Axis.X ? SHAPE_X : SHAPE_Z,
                 TONGUE_Z_NEGATIVE, TONGUE_Z_POSITIVE, TONGUE_X_NEGATIVE, TONGUE_X_POSITIVE);
+        return withBeamAbove(state, shape);
     }
 }
