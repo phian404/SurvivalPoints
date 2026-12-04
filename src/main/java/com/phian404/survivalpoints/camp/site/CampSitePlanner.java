@@ -3,6 +3,7 @@ package com.phian404.survivalpoints.camp.site;
 import com.phian404.survivalpoints.camp.CampManager;
 import com.phian404.survivalpoints.camp.CampTuning;
 import com.phian404.survivalpoints.camp.gen.CampGenerator;
+import com.phian404.survivalpoints.camp.layout.CampModuleGrid;
 import com.phian404.survivalpoints.camp.layout.CampPerimeterLayout;
 import com.phian404.survivalpoints.camp.layout.CampSpanLayout;
 import com.phian404.survivalpoints.camp.model.CampRecord;
@@ -17,6 +18,7 @@ import net.minecraft.world.level.block.state.BlockState;
 
 import javax.annotation.Nullable;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Random;
 
 /**
@@ -153,12 +155,13 @@ public final class CampSitePlanner {
         private final int[] surfaceAirY;
         private final BlockState[] surfaceStates;
         private final CampSpanLayout.Spans spans;
+        private final CampModuleGrid.Layout layout;
 
         private Plan(BlockPos requestPos, BlockPos center, int radius, int floorY, int medianY,
                      Rotation layoutRotation, Rotation watchtowerRotation, Rotation farmRotation,
                      BlockPos gatePos, BlockPos watchtowerPos, BlockPos farmPos, BlockPos radioPos,
                      boolean radioAnchor, int[] surfaceAirY, BlockState[] surfaceStates,
-                     CampSpanLayout.Spans spans) {
+                     CampSpanLayout.Spans spans, CampModuleGrid.Layout layout) {
             this.requestPos = requestPos;
             this.center = center;
             this.radius = radius;
@@ -175,6 +178,29 @@ public final class CampSitePlanner {
             this.surfaceAirY = surfaceAirY;
             this.surfaceStates = surfaceStates;
             this.spans = spans;
+            this.layout = layout;
+        }
+
+        /**
+         * Раскладка модулей лагеря на сетке.
+         *
+         * <p>Сторона двора выбрана не меньше {@link CampModuleGrid.Layout#requiredSide()},
+         * поэтому постройки всегда помещаются с проходом до забора.
+         */
+        public CampModuleGrid.Layout getLayout() {
+            return this.layout;
+        }
+
+        /**
+         * Модули, поставленные в клетки двора.
+         *
+         * <p>Габарит раскладки центрируется во дворе: между постройкой и
+         * забором остаётся не меньше {@link CampModuleGrid#FENCE_GAP} клеток.
+         *
+         * @return северо-западные углы модулей в локальных клетках
+         */
+        public List<CampModuleGrid.ModuleCell> getModules() {
+            return this.layout.cells(getSide());
         }
 
         /**
@@ -516,7 +542,8 @@ public final class CampSitePlanner {
      */
     public static Outcome plan(ServerLevel level, CampSiteRequest request, SearchMode mode) {
         BlockPos requestPos = request.requestPos();
-        int radius = request.radius();
+        CampModuleGrid.Layout layout = CampModuleGrid.compose(requestPos.asLong());
+        int radius = layout.requiredRadius(request.radius());
         boolean strict = mode == SearchMode.STRICT;
 
         SiteScore best = null;
@@ -538,7 +565,7 @@ public final class CampSitePlanner {
             }
             checked++;
 
-            SiteCandidate candidate = evaluateSite(level, request, center, radius);
+            SiteCandidate candidate = evaluateSite(level, request, center, radius, layout);
             if (candidate.notReady) {
                 if (strict) {
                     notReadyReason = candidate.refusal;
@@ -583,7 +610,8 @@ public final class CampSitePlanner {
      * @return план либо причина отказа
      */
     private static SiteCandidate evaluateSite(ServerLevel level, CampSiteRequest request,
-                                              BlockPos center, int radius) {
+                                              BlockPos center, int radius,
+                                              CampModuleGrid.Layout layout) {
         BlockPos requestPos = request.requestPos();
         boolean manualRadio = request.source() == CampSiteRequest.Source.MANUAL_RADIO;
 
@@ -653,7 +681,7 @@ public final class CampSitePlanner {
 
         OrientationScore orientation = chooseOrientation(level, center, radius, floorY);
         Plan plan = buildPlan(requestPos, center, radius, floorY, medianY,
-                orientation.rotation, manualRadio, surfaceAirY, surfaceStates);
+                orientation.rotation, manualRadio, surfaceAirY, surfaceStates, layout);
 
         String blocked = CampSiteChecks.checkPreparationZone(level, plan, manualRadio);
         if (blocked != null) {
@@ -678,7 +706,8 @@ public final class CampSitePlanner {
      */
     private static Plan buildPlan(BlockPos requestPos, BlockPos center, int radius, int floorY,
                                   int medianY, Rotation layoutRotation, boolean radioAnchor,
-                                  int[] surfaceAirY, BlockState[] surfaceStates) {
+                                  int[] surfaceAirY, BlockState[] surfaceStates,
+                                  CampModuleGrid.Layout layout) {
         int side = radius * 2;
         BlockPos gatePos = worldFromLocal(center, radius, layoutRotation, radius, side, floorY);
         int watchtowerCenterLocalX = WATCHTOWER_FOOTPRINT / 2;
@@ -697,7 +726,7 @@ public final class CampSitePlanner {
 
         return new Plan(requestPos, center, radius, floorY, medianY, layoutRotation,
                 watchtowerRotation, farmRotation, gatePos, watchtowerPos, farmPos, radioPos,
-                radioAnchor, surfaceAirY, surfaceStates, spansFor(side, radius, center));
+                radioAnchor, surfaceAirY, surfaceStates, spansFor(side, radius, center), layout);
     }
 
     /**
