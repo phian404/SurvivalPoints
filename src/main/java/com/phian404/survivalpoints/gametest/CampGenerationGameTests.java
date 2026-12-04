@@ -69,6 +69,7 @@ public class CampGenerationGameTests {
 
             expectCourtyardFloor(helper, level, plan);
             expectGateIsClosed(helper, level, plan);
+            expectGateThreshold(helper, level, plan);
             expectRadioKnowsCamp(helper, level, plan, record);
             expectFarmPlotsPlaced(helper, record);
             expectFarmEntrancePath(helper, level, plan);
@@ -168,7 +169,10 @@ public class CampGenerationGameTests {
                                              CampSitePlanner.Plan plan) {
         int floorY = plan.getFloorY();
         int side = plan.getSide();
-        int[][] samples = {{side / 2, side / 2}, {5, side / 2}, {side / 2, 5}, {side - 5, side / 2}};
+        // Застройка прижата к северному краю, поэтому свободный плац — южная
+        // половина двора; вышка занимает юго-западный угол, её клетки не берём.
+        int[][] samples = {{side / 2, side - 4}, {6, side - 4}, {side - 4, side - 4},
+                {side / 2, side - 6}};
         for (int[] sample : samples) {
             BlockPos surface = plan.localToWorld(sample[0], sample[1], floorY - 1);
             BlockState floor = level.getBlockState(surface);
@@ -194,6 +198,20 @@ public class CampGenerationGameTests {
         BlockState gate = level.getBlockState(plan.getGatePos());
         if (!(gate.getBlock() instanceof DoorBlock)) {
             helper.fail("в проёме ворот не створка: " + plan.getGatePos() + " — " + gate);
+        }
+    }
+
+    /**
+     * Под створкой — твёрдый порог: дорожка вплотную к воротам не обрывается,
+     * но и не подменяет опору двери на {@code dirt_path}, с которого она
+     * слетает.
+     */
+    private static void expectGateThreshold(GameTestHelper helper, ServerLevel level,
+                                            CampSitePlanner.Plan plan) {
+        BlockPos ground = plan.getGatePos().below();
+        BlockState state = level.getBlockState(ground);
+        if (!state.blocksMotion()) {
+            helper.fail("под створкой нет порога: " + ground + " — " + state);
         }
     }
 

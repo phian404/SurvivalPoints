@@ -6,6 +6,7 @@ import com.phian404.survivalpoints.camp.block.fence.SectionBlock;
 import com.phian404.survivalpoints.camp.blockentity.CampRadioBlockEntity;
 import com.phian404.survivalpoints.camp.farm.FarmUpgradeRules;
 import com.phian404.survivalpoints.camp.layout.CampModuleFootprint;
+import com.phian404.survivalpoints.camp.layout.CampModuleGrid;
 import com.phian404.survivalpoints.camp.layout.CampPathLayout;
 import com.phian404.survivalpoints.camp.layout.CampPerimeterLayout;
 import com.phian404.survivalpoints.camp.model.CampModuleSlot;
@@ -25,6 +26,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.ChestBlock;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.state.BlockState;
@@ -307,6 +309,14 @@ public class CampGenerator {
         // 1. От ворот внутрь двора. Ширина 1 блок — створка ворот тоже одна,
         //    и дорожка в 2 блока упиралась бы в косяк.
         for (CampPathLayout.Cell cell : CampPathLayout.gateToRadio(gateLocalX, side, radioLocalZ)) {
+            if (cell.x() == gateLocalX && cell.z() == side) {
+                // Под полотном — каменный порог: dirt_path на 15/16 блока не
+                // держит дверь, и створка с него слетает. Порог из полного
+                // блока читается как продолжение дорожки под калиткой.
+                level.setBlock(plan.localToWorld(cell.x(), cell.z(), floorY - 1),
+                        Blocks.SMOOTH_STONE.defaultBlockState(), Block.UPDATE_CLIENTS);
+                continue;
+            }
             setPath(level, record, plan, cell.x(), cell.z(), floorY);
         }
 
@@ -364,7 +374,10 @@ public class CampGenerator {
     private static void setPath(ServerLevel level, CampRecord record, CampSitePlanner.Plan plan,
                                 int localX, int localZ, int floorY) {
         BlockPos above = plan.localToWorld(localX, localZ, floorY);
-        if (!level.getBlockState(above).isAir()) {
+        BlockState aboveState = level.getBlockState(above);
+        // Полотно калитки стоит на ярусе пола, и под ним тоже нужна тропинка:
+        // дверь — не постройка, а проход, её клетку дорожка не обходит.
+        if (!aboveState.isAir() && !(aboveState.getBlock() instanceof DoorBlock)) {
             return;
         }
         if (insideModuleSlot(record, above)) {
@@ -736,7 +749,86 @@ public class CampGenerator {
 
         CampStructurePlacer.placeModule(level, data, record, WATCHTOWER_SLOT, WATCHTOWER_ID,
                 0, plan.getWatchtowerPos(), plan.getWatchtowerRotation());
+        placeStorage(level, plan);
         placeFarm(level, data, record, plan);
+    }
+
+    /**
+     * Построить склад — парную к ферме постройку.
+     *
+     * <p>Отдельного шаблона у склада нет, поэтому он собирается из блоков по
+     * клетке раскладки: пол, стены с дверью на юг, окна, навес и полки внутри.
+     * Дверь разворачивается вместе с планировкой, поэтому вход всегда смотрит
+     * в свободный двор, как и у фермы рядом.
+     *
+     * @param level серверный уровень
+     * @param plan  план застройки
+     */
+    private static void placeStorage(ServerLevel level, CampSitePlanner.Plan plan) {
+        CampModuleGrid.ModuleCell cell = plan.getModules().stream()
+                .filter(module -> module.module().kind() == CampModuleGrid.Kind.STORAGE)
+                .findFirst()
+                .orElseThrow(() -> new IllegalStateException("в раскладке лагеря нет склада"));
+        int floorY = plan.getFloorY();
+        int cx = cell.centerX();
+        int cz = cell.centerZ();
+        int edge = CampModuleGrid.MODULE_WIDTH / 2;
+
+        BlockState plank = Blocks.SPRUCE_PLANKS.defaultBlockState();
+        BlockState log = Blocks.SPRUCE_LOG.defaultBlockState();
+        BlockState slab = Blocks.SPRUCE_SLAB.defaultBlockState();
+
+        for (int lx = cx - edge; lx <= cx + edge; lx++) {
+            for (int lz = cz - edge; lz <= cz + edge; lz++) {
+                level.setBlock(local(plan, lx, lz, floorY - 1), plank, Block.UPDATE_CLIENTS);
+                level.setBlock(local(plan, lx, lz, floorY + 3), slab, Block.UPDATE_CLIENTS);
+            }
+        }
+
+        for (int y = floorY; y < floorY + 3; y++) {
+            for (int lx = cx - edge; lx <= cx + edge; lx++) {
+                for (int lz = cz - edge; lz <= cz + edge; lz++) {
+                    boolean onX = lx == cx - edge || lx == cx + edge;
+                    boolean onZ = lz == cz - edge || lz == cz + edge;
+                    if (!onX && !onZ) {
+                        continue;
+                    }
+                    BlockState state = onX && onZ ? log : plank;
+                    level.setBlock(local(plan, lx, lz, y), state, Block.UPDATE_CLIENTS);
+                }
+            }
+        }
+
+        // Окна на восточной и западной стенах — по центру.
+        level.setBlock(local(plan, cx - edge, cz, floorY + 1),
+                Blocks.GLASS_PANE.defaultBlockState(), Block.UPDATE_CLIENTS);
+        level.setBlock(local(plan, cx + edge, cz, floorY + 1),
+                Blocks.GLASS_PANE.defaultBlockState(), Block.UPDATE_CLIENTS);
+
+        BlockPos doorPos = local(plan, cx, cz + edge, floorY);
+        Direction facing = plan.getLayoutRotation().rotate(Direction.SOUTH);
+        BlockState lower = Blocks.OAK_DOOR.defaultBlockState()
+                .setValue(DoorBlock.FACING, facing)
+                .setValue(DoorBlock.HINGE, DoorHingeSide.LEFT)
+                .setValue(DoorBlock.HALF, DoubleBlockHalf.LOWER);
+        level.setBlock(doorPos, lower, Block.UPDATE_CLIENTS);
+        level.setBlock(doorPos.above(),
+                lower.setValue(DoorBlock.HALF, DoubleBlockHalf.UPPER), Block.UPDATE_CLIENTS);
+
+        for (int i = -1; i <= 1; i++) {
+            level.setBlock(local(plan, cx + i, cz - edge + 1, floorY),
+                    Blocks.BARREL.defaultBlockState(), Block.UPDATE_CLIENTS);
+        }
+        level.setBlock(local(plan, cx - edge + 1, cz, floorY),
+                Blocks.CHEST.defaultBlockState().setValue(ChestBlock.FACING, facing),
+                Block.UPDATE_CLIENTS);
+        level.setBlock(local(plan, cx, cz, floorY + 2),
+                Blocks.LANTERN.defaultBlockState(), Block.UPDATE_CLIENTS);
+    }
+
+    /** Клетка локальной сетки в мировых координатах. */
+    private static BlockPos local(CampSitePlanner.Plan plan, int localX, int localZ, int y) {
+        return plan.localToWorld(localX, localZ, y);
     }
 
     /**
