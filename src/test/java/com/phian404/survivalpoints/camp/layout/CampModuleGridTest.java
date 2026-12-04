@@ -3,10 +3,12 @@ package com.phian404.survivalpoints.camp.layout;
 import org.junit.jupiter.api.Test;
 
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -68,6 +70,54 @@ class CampModuleGridTest {
                             + CampModuleGrid.FENCE_GAP * 2,
                     "забор должен отступать от построек на " + CampModuleGrid.FENCE_GAP + " клетку");
         }
+    }
+
+    @Test
+    void modules_sit_inside_the_courtyard_with_a_walkway_to_the_fence() {
+        for (long seed = 0; seed < 200; seed++) {
+            CampModuleGrid.Layout layout = CampModuleGrid.compose(seed);
+            int cells = layout.requiredRadius(0) * 2 + 1;
+            int width = layout.width();
+            int depth = layout.depth();
+            List<CampModuleGrid.ModuleCell> placed = layout.cells(cells);
+            assertEquals(layout.modules().size(), placed.size(),
+                    "каждый модуль сида " + seed + " должен получить клетку");
+            for (CampModuleGrid.ModuleCell cell : placed) {
+                assertTrue(cell.x() >= CampModuleGrid.FENCE_GAP, "модуль сида " + seed
+                        + " прижат к западному забору");
+                assertTrue(cell.z() >= CampModuleGrid.FENCE_GAP, "модуль сида " + seed
+                        + " прижат к северному забору");
+                assertTrue(cell.x() + CampModuleGrid.MODULE_WIDTH
+                                <= cells - CampModuleGrid.FENCE_GAP,
+                        "модуль сида " + seed + " вышел за восточный забор");
+                assertTrue(cell.z() + CampModuleGrid.MODULE_WIDTH
+                                <= cells - CampModuleGrid.FENCE_GAP,
+                        "модуль сида " + seed + " вышел за южный забор");
+                assertTrue(cell.centerX() >= 0 && cell.centerX() < cells,
+                        "центр модуля сида " + seed + " вне двора");
+            }
+            int farX = cells - CampModuleGrid.MODULE_WIDTH
+                    - (placed.stream().mapToInt(CampModuleGrid.ModuleCell::x).max().orElse(0));
+            int nearX = placed.stream().mapToInt(CampModuleGrid.ModuleCell::x).min().orElse(0);
+            assertTrue(Math.abs(farX - nearX) <= 1,
+                    "габарит сида " + seed + " должен стоять по центру двора");
+            assertEquals(width, placed.stream().mapToInt(CampModuleGrid.ModuleCell::x).max()
+                            .orElse(0) - nearX + CampModuleGrid.MODULE_WIDTH,
+                    "ширина колонки модулей сида " + seed + " не совпала с раскладкой");
+            assertEquals(depth, placed.stream().mapToInt(CampModuleGrid.ModuleCell::z).max()
+                            .orElse(0)
+                            - placed.stream().mapToInt(CampModuleGrid.ModuleCell::z).min()
+                            .orElse(0) + CampModuleGrid.MODULE_WIDTH,
+                    "глубина модулей сида " + seed + " не совпала с раскладкой");
+        }
+    }
+
+    @Test
+    void courtyard_too_small_for_the_layout_is_rejected() {
+        CampModuleGrid.Layout layout = CampModuleGrid.compose(SEED);
+        int cells = layout.requiredSide() - 1;
+        assertThrows(IllegalArgumentException.class, () -> layout.cells(cells),
+                "двор уже построек должен отвергаться, а не обрезать модули");
     }
 
     @Test

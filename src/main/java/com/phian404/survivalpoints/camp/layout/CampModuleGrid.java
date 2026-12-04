@@ -144,6 +144,71 @@ public final class CampModuleGrid {
         public Module ofKind(Kind kind) {
             return modules.stream().filter(module -> module.kind() == kind).findFirst().orElse(null);
         }
+
+        /**
+         * Радиус двора, при котором постройки помещаются с проходом.
+         *
+         * <p>Двор радиуса {@code r} занимает {@code 2r+1} клетку, поэтому
+         * запрошенный радиус поднимается до ближайшего, при котором в него
+         * входит {@link #requiredSide()}.
+         *
+         * @param requested запрошенный радиус лагеря
+         * @return радиус не меньше запрошенного
+         */
+        public int requiredRadius(int requested) {
+            return Math.max(requested, (requiredSide() + 1) / 2);
+        }
+
+        /**
+         * Клетки модулей в координатах двора.
+         *
+         * <p>Габарит построек центрируется во дворе, но не подходит к забору
+         * ближе {@link CampModuleGrid#FENCE_GAP}: между стеной и постройкой
+         * остаётся проход. Смещение считается от минимальной колонки сетки,
+         * поэтому отрицательные индексы (вышка к северу от комнаты) не уводят
+         * раскладку за край.
+         *
+         * @param side сторона двора в клетках (чётная, не меньше
+         *             {@link #requiredSide()})
+         * @return северо-западный угол каждого модуля в клетках двора
+         */
+        public List<ModuleCell> cells(int side) {
+            if (side < requiredSide()) {
+                throw new IllegalArgumentException("двор " + side + " уже построек ("
+                        + requiredSide() + ")");
+            }
+            int originX = (side - width()) / 2;
+            int originZ = (side - depth()) / 2;
+            int baseX = minGridX() * PITCH;
+            int baseZ = minGridZ() * PITCH;
+            List<ModuleCell> cells = new ArrayList<>(modules.size());
+            for (Module module : modules) {
+                cells.add(new ModuleCell(module,
+                        originX + module.originX() - baseX,
+                        originZ + module.originZ() - baseZ));
+            }
+            return List.copyOf(cells);
+        }
+    }
+
+    /**
+     * Модуль, поставленный в конкретную клетку двора.
+     *
+     * @param module модуль раскладки
+     * @param x      северо-западная клетка по X
+     * @param z      северо-западная клетка по Z
+     */
+    public record ModuleCell(Module module, int x, int z) {
+
+        /** Центральная клетка модуля по X. */
+        public int centerX() {
+            return this.x + MODULE_WIDTH / 2;
+        }
+
+        /** Центральная клетка модуля по Z. */
+        public int centerZ() {
+            return this.z + MODULE_WIDTH / 2;
+        }
     }
 
     /**
