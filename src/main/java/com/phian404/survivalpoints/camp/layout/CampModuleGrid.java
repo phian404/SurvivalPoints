@@ -220,38 +220,31 @@ public final class CampModuleGrid {
     /**
      * Собрать лагерь по сиду.
      *
-     * <p>Основа — цепочка комнат: одна, две встык или три буквой Г.
-     * Сбоку к южному ряду добавляется пара «склад (возможно зеркальный) +
-     * ферма» — два модуля вплотную, входами на юг, в свободный двор, —
-     * а иногда ещё и вышка с северного края. Сторона двора, к которой
-     * прижата застройка, тоже выбирается сидом.
+     * <p>Мастерская — одна комната у северного края двора. Сбоку к её ряду
+     * добавляется пара «склад (возможно зеркальный) + ферма» — два модуля
+     * вплотную, входами на юг, в свободный двор, — а иногда ещё и вышка
+     * с северного края. Сторона двора, к которой прижата застройка, тоже
+     * выбирается сидом.
      *
      * @param seed сид лагеря (обычно от позиции)
      * @return раскладка, у которой {@link Layout#isConnected()} истинно
      */
     public static Layout compose(long seed) {
         Random random = new Random(seed);
-        int rooms = 1 + random.nextInt(3);
         List<Module> modules = new ArrayList<>();
-        int gridX = 0;
-        int gridZ = 0;
-        boolean alongX = random.nextBoolean();
-        for (int i = 0; i < rooms; i++) {
-            modules.add(new Module(Kind.WORKSHOP, gridX, gridZ, false));
-            if (i + 1 < rooms) {
-                if (alongX) {
-                    gridX++;
-                } else {
-                    gridZ++;
-                }
-                alongX = !alongX;
-            }
-        }
+        // Мастерская одна: вторая-третья комната давала бы столько же наборов
+        // верстаков, а пустые навесы без них смотрелись провалом.
+        modules.add(new Module(Kind.WORKSHOP, 0, 0, false));
         // Пара «склад + ферма» стоит вплотную, в южном ряду застройки: так у
         // обоих входов с юга остаётся свободная строка двора, а дорожка от
         // ворот идёт по ней и не режет комнаты. Якорь — крайняя комната этого
         // ряда, поэтому пара пристраивается сбоку, а не к середине.
-        boolean westSide = random.nextBoolean();
+        // Сторона двора и зеркальность склада — из одного перемешанного числа:
+        // у свежего Random на малых сидах старший бит первого вызова постоянен,
+        // и двухфлаговый nextBoolean всегда дал бы одно и то же.
+        int roll = random.nextInt(6);
+        boolean westSide = roll % 2 == 0;
+        boolean storageMirrored = (roll / 2) % 2 == 0;
         Module anchor = modules.get(0);
         for (Module module : modules) {
             boolean furtherX = westSide ? module.gridX() < anchor.gridX() : module.gridX() > anchor.gridX();
@@ -261,7 +254,6 @@ public final class CampModuleGrid {
             }
         }
         int pairStep = westSide ? -1 : 1;
-        boolean storageMirrored = random.nextBoolean();
         modules.add(new Module(Kind.STORAGE, anchor.gridX() + pairStep, anchor.gridZ(), storageMirrored));
         modules.add(new Module(Kind.FARM, anchor.gridX() + 2 * pairStep, anchor.gridZ(), false));
         if (random.nextBoolean()) {
