@@ -52,7 +52,7 @@ public class PostBeamGameTests {
         helper.assertTrue(collision.minY > 0.49D && collision.maxY < 1.01D,
                 "коллизия не должна занимать всю высоту клетки: " + collision);
 
-        // Полублок на другом конце: накладка во всю ширину клетки, без выступа наружу.
+        // Полублок на другом конце: накладка во всю грань клетки, без выступа наружу.
         BlockPos slabPos = beamPos.east();
         helper.setBlock(ground.east().east(), Blocks.STONE);
         AABB beamOnly = beam.getShape(level, beamPos, null).bounds();
@@ -66,6 +66,8 @@ public class PostBeamGameTests {
         helper.assertTrue(withSlab.minZ < 1.0E-4D && withSlab.maxZ > 0.999D,
                 "накладка накрывает всю ширину клетки: " + withSlab);
         helper.assertTrue(withSlab.maxX < 1.0D + 1.0E-4D, "накладка не выходит за клетку: " + withSlab);
+        helper.assertTrue(withSlab.minY < 1.0E-4D && withSlab.maxY > 0.999D,
+                "накладка идёт во всю высоту клетки, чтобы достать нижний полублок: " + withSlab);
 
         // Угловой случай: второй брус подходит к тому же полублоку с другой стороны.
         BlockPos cornerPos = slabPos.north();
