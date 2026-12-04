@@ -4,6 +4,7 @@ import com.phian404.survivalpoints.camp.CampManager;
 import com.phian404.survivalpoints.camp.CampTuning;
 import com.phian404.survivalpoints.camp.gen.CampGenerator;
 import com.phian404.survivalpoints.camp.layout.CampPerimeterLayout;
+import com.phian404.survivalpoints.camp.layout.CampSpanLayout;
 import com.phian404.survivalpoints.camp.model.CampRecord;
 import com.phian404.survivalpoints.camp.model.CampSavedData;
 import com.phian404.survivalpoints.camp.terrain.CampTerrainEditor;
@@ -16,6 +17,7 @@ import net.minecraft.world.level.block.state.BlockState;
 
 import javax.annotation.Nullable;
 import java.util.Arrays;
+import java.util.Random;
 
 /**
  * План лагеря и оценка участка.
@@ -149,11 +151,12 @@ public final class CampSitePlanner {
         private final BlockPos radioPos;
         private final int[] surfaceAirY;
         private final BlockState[] surfaceStates;
+        private final CampSpanLayout.Spans spans;
 
         private Plan(BlockPos requestPos, BlockPos center, int radius, int floorY, int medianY,
                      Rotation layoutRotation, Rotation watchtowerRotation, Rotation farmRotation,
                      BlockPos gatePos, BlockPos watchtowerPos, BlockPos farmPos, BlockPos radioPos,
-                     int[] surfaceAirY, BlockState[] surfaceStates) {
+                     int[] surfaceAirY, BlockState[] surfaceStates, CampSpanLayout.Spans spans) {
             this.requestPos = requestPos;
             this.center = center;
             this.radius = radius;
@@ -168,6 +171,17 @@ public final class CampSitePlanner {
             this.radioPos = radioPos;
             this.surfaceAirY = surfaceAirY;
             this.surfaceStates = surfaceStates;
+            this.spans = spans;
+        }
+
+        /**
+         * Расстановка опор по стене: пролёты 3–5 панелей, рама ворот закреплена.
+         *
+         * <p>Сид берётся от центра площадки, поэтому один и тот же лагерь при
+         * повторной генерации собирается с тем же рисунком стены.
+         */
+        public CampSpanLayout.Spans getSpans() {
+            return this.spans;
         }
 
         /** Исходная точка запроса; не является центром площадки или якорем. */
@@ -667,7 +681,19 @@ public final class CampSitePlanner {
 
         return new Plan(requestPos, center, radius, floorY, medianY, layoutRotation,
                 watchtowerRotation, farmRotation, gatePos, watchtowerPos, farmPos, radioPos,
-                surfaceAirY, surfaceStates);
+                surfaceAirY, surfaceStates, spansFor(side, radius, center));
+    }
+
+    /**
+     * Расстановка опор стены: пролёты 3–5 панелей, рама ворот закреплена.
+     *
+     * <p>Рама ворот стоит на клетках {@code radius±2} — их нельзя сдвигать,
+     * иначе створки повиснут между опорами. Сид берётся от центра, поэтому
+     * рисунок стены стабилен для одного и того же места.
+     */
+    private static CampSpanLayout.Spans spansFor(int side, int radius, BlockPos center) {
+        int[] gateFrame = {radius - 2, radius + 2};
+        return CampSpanLayout.adaptive(side, gateFrame, new Random(center.asLong()));
     }
 
     /** Результат оценки одного центра. */
