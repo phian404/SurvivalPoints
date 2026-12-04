@@ -4,7 +4,8 @@
       "when": {
         "axis": "z",
         "mesh_above": "false",
-        "mesh_below": "false"
+        "mesh_below": "false",
+        "above_beam": "false"
       },
       "apply": {
         "model": "survivalpoints:block/section_mesh"
@@ -14,7 +15,8 @@
       "when": {
         "axis": "x",
         "mesh_above": "false",
-        "mesh_below": "false"
+        "mesh_below": "false",
+        "above_beam": "false"
       },
       "apply": {
         "model": "survivalpoints:block/section_mesh",
@@ -46,7 +48,8 @@
       "when": {
         "axis": "z",
         "mesh_above": "false",
-        "mesh_below": "true"
+        "mesh_below": "true",
+        "above_beam": "false"
       },
       "apply": {
         "model": "survivalpoints:block/section_mesh_top"
@@ -56,7 +59,8 @@
       "when": {
         "axis": "x",
         "mesh_above": "false",
-        "mesh_below": "true"
+        "mesh_below": "true",
+        "above_beam": "false"
       },
       "apply": {
         "model": "survivalpoints:block/section_mesh_top",
@@ -89,7 +93,8 @@
         "axis": "z",
         "north": "true",
         "mesh_above": "false",
-        "mesh_below": "false"
+        "mesh_below": "false",
+        "above_beam": "false"
       },
       "apply": {
         "model": "survivalpoints:block/section_mesh_tongue"
@@ -100,7 +105,8 @@
         "axis": "z",
         "south": "true",
         "mesh_above": "false",
-        "mesh_below": "false"
+        "mesh_below": "false",
+        "above_beam": "false"
       },
       "apply": {
         "model": "survivalpoints:block/section_mesh_tongue",
@@ -112,7 +118,8 @@
         "axis": "x",
         "east": "true",
         "mesh_above": "false",
-        "mesh_below": "false"
+        "mesh_below": "false",
+        "above_beam": "false"
       },
       "apply": {
         "model": "survivalpoints:block/section_mesh_tongue",
@@ -124,7 +131,8 @@
         "axis": "x",
         "west": "true",
         "mesh_above": "false",
-        "mesh_below": "false"
+        "mesh_below": "false",
+        "above_beam": "false"
       },
       "apply": {
         "model": "survivalpoints:block/section_mesh_tongue",
@@ -183,7 +191,8 @@
         "axis": "z",
         "north": "true",
         "mesh_above": "false",
-        "mesh_below": "true"
+        "mesh_below": "true",
+        "above_beam": "false"
       },
       "apply": {
         "model": "survivalpoints:block/section_mesh_tongue_top"
@@ -194,7 +203,8 @@
         "axis": "z",
         "south": "true",
         "mesh_above": "false",
-        "mesh_below": "true"
+        "mesh_below": "true",
+        "above_beam": "false"
       },
       "apply": {
         "model": "survivalpoints:block/section_mesh_tongue_top",
@@ -206,7 +216,8 @@
         "axis": "x",
         "east": "true",
         "mesh_above": "false",
-        "mesh_below": "true"
+        "mesh_below": "true",
+        "above_beam": "false"
       },
       "apply": {
         "model": "survivalpoints:block/section_mesh_tongue_top",
@@ -218,7 +229,8 @@
         "axis": "x",
         "west": "true",
         "mesh_above": "false",
-        "mesh_below": "true"
+        "mesh_below": "true",
+        "above_beam": "false"
       },
       "apply": {
         "model": "survivalpoints:block/section_mesh_tongue_top",
@@ -275,20 +287,137 @@
     {
       "when": {
         "axis": "z",
-        "above_beam": "true"
+        "above_beam": "true",
+        "mesh_below": "false"
       },
       "apply": {
-        "model": "survivalpoints:block/section_mesh_riser"
+        "model": "survivalpoints:block/section_mesh_under_beam"
       }
     },
     {
       "when": {
         "axis": "x",
-        "above_beam": "true"
+        "above_beam": "true",
+        "mesh_below": "false"
       },
       "apply": {
-        "model": "survivalpoints:block/section_mesh_riser",
+        "model": "survivalpoints:block/section_mesh_under_beam",
         "y": 90
+      }
+    },
+    {
+      "when": {
+        "axis": "z",
+        "above_beam": "true",
+        "mesh_below": "true"
+      },
+      "apply": {
+        "model": "survivalpoints:block/section_mesh_under_beam_top"
+      }
+    },
+    {
+      "when": {
+        "axis": "x",
+        "above_beam": "true",
+        "mesh_below": "true"
+      },
+      "apply": {
+        "model": "survivalpoints:block/section_mesh_under_beam_top",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "axis": "z",
+        "above_beam": "true",
+        "mesh_below": "false",
+        "north": "true"
+      },
+      "apply": {
+        "model": "survivalpoints:block/section_mesh_tongue_bottom"
+      }
+    },
+    {
+      "when": {
+        "axis": "z",
+        "above_beam": "true",
+        "mesh_below": "false",
+        "south": "true"
+      },
+      "apply": {
+        "model": "survivalpoints:block/section_mesh_tongue_bottom",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "axis": "x",
+        "above_beam": "true",
+        "mesh_below": "false",
+        "east": "true"
+      },
+      "apply": {
+        "model": "survivalpoints:block/section_mesh_tongue_bottom",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "axis": "x",
+        "above_beam": "true",
+        "mesh_below": "false",
+        "west": "true"
+      },
+      "apply": {
+        "model": "survivalpoints:block/section_mesh_tongue_bottom",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "axis": "z",
+        "above_beam": "true",
+        "mesh_below": "true",
+        "north": "true"
+      },
+      "apply": {
+        "model": "survivalpoints:block/section_mesh_tongue_middle"
+      }
+    },
+    {
+      "when": {
+        "axis": "z",
+        "above_beam": "true",
+        "mesh_below": "true",
+        "south": "true"
+      },
+      "apply": {
+        "model": "survivalpoints:block/section_mesh_tongue_middle",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "axis": "x",
+        "above_beam": "true",
+        "mesh_below": "true",
+        "east": "true"
+      },
+      "apply": {
+        "model": "survivalpoints:block/section_mesh_tongue_middle",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "axis": "x",
+        "above_beam": "true",
+        "mesh_below": "true",
+        "west": "true"
+      },
+      "apply": {
+        "model": "survivalpoints:block/section_mesh_tongue_middle",
+        "y": 270
       }
     }
   ]
