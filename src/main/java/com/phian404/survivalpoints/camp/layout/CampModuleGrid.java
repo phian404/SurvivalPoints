@@ -43,6 +43,7 @@ public final class CampModuleGrid {
      */
     public enum Kind {
         WORKSHOP,
+        WAREHOUSE,
         STORAGE,
         FARM
     }
@@ -268,6 +269,10 @@ public final class CampModuleGrid {
             }
         }
         int pairStep = westSide ? -1 : 1;
+        // Склад-ангар пристраивается к мастерской с другой стороны, чем пара
+        // «склад + ферма»: у мастерской два входа с юга, и склад закрывает
+        // один из них своей стеной.
+        modules.add(new Module(Kind.WAREHOUSE, -pairStep, 0));
         modules.add(new Module(Kind.STORAGE, anchor.gridX() + pairStep, anchor.gridZ()));
         modules.add(new Module(Kind.FARM, anchor.gridX() + 2 * pairStep, anchor.gridZ()));
         return new Layout(modules, westSide);

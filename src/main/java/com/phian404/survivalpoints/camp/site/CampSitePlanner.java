@@ -62,6 +62,14 @@ public final class CampSitePlanner {
     private static final Direction FARM_ENTRANCE = Direction.NORTH;
     /** Вход {@code storage_lvl1} — южная сторона шаблона. */
     private static final Direction STORAGE_ENTRANCE = Direction.SOUTH;
+    /**
+     * Вход {@code warehouse_lvl1} — северная сторона шаблона.
+     *
+     * <p>Склад-ангар вырезан из угловой заготовки: бочки, печь и верстак
+     * стоят у южной стены, открытая сторона смотрит на север. Во двор он
+     * разворачивается открытой стороной, как и остальные модули.
+     */
+    private static final Direction WAREHOUSE_ENTRANCE = Direction.NORTH;
 
     /**
      * Сторона шаблона мастерской, с которой у неё вход.
@@ -154,11 +162,13 @@ public final class CampSitePlanner {
         private final Rotation watchtowerRotation;
         private final Rotation farmRotation;
         private final Rotation storageRotation;
+        private final Rotation warehouseRotation;
         private final Rotation workshopRotation;
         private final BlockPos gatePos;
         private final BlockPos watchtowerPos;
         private final BlockPos farmPos;
         private final BlockPos storagePos;
+        private final BlockPos warehousePos;
         private final CampWatchtowerLayout watchtower;
         private final int[] surfaceAirY;
         private final BlockState[] surfaceStates;
@@ -167,9 +177,11 @@ public final class CampSitePlanner {
 
         private Plan(BlockPos requestPos, BlockPos center, int radius, int floorY, int medianY,
                      Rotation layoutRotation, Rotation watchtowerRotation, Rotation farmRotation,
-                     Rotation storageRotation, Rotation workshopRotation, BlockPos gatePos,
+                     Rotation storageRotation, Rotation warehouseRotation, Rotation workshopRotation,
+                     BlockPos gatePos,
                      BlockPos watchtowerPos,
-                     BlockPos farmPos, BlockPos storagePos, CampWatchtowerLayout watchtower,
+                     BlockPos farmPos, BlockPos storagePos, BlockPos warehousePos,
+                     CampWatchtowerLayout watchtower,
                      int[] surfaceAirY, BlockState[] surfaceStates,
                      CampSpanLayout.Spans spans, CampModuleGrid.Layout layout) {
             this.requestPos = requestPos;
@@ -181,11 +193,13 @@ public final class CampSitePlanner {
             this.watchtowerRotation = watchtowerRotation;
             this.farmRotation = farmRotation;
             this.storageRotation = storageRotation;
+            this.warehouseRotation = warehouseRotation;
             this.workshopRotation = workshopRotation;
             this.gatePos = gatePos;
             this.watchtowerPos = watchtowerPos;
             this.farmPos = farmPos;
             this.storagePos = storagePos;
+            this.warehousePos = warehousePos;
             this.watchtower = watchtower;
             this.surfaceAirY = surfaceAirY;
             this.surfaceStates = surfaceStates;
@@ -421,6 +435,16 @@ public final class CampSitePlanner {
         /** Точка размещения склада (центр его габарита). */
         public BlockPos getStoragePos() {
             return this.storagePos;
+        }
+
+        /** Точка размещения склада-ангара (центр его габарита). */
+        public BlockPos getWarehousePos() {
+            return this.warehousePos;
+        }
+
+        /** Поворот склада-ангара: открытая сторона развёрнута во двор. */
+        public Rotation getWarehouseRotation() {
+            return this.warehouseRotation;
         }
 
         /** Место вышки в линии забора. */
@@ -762,6 +786,10 @@ public final class CampSitePlanner {
                 .filter(cell -> cell.module().kind() == CampModuleGrid.Kind.STORAGE)
                 .findFirst()
                 .orElseThrow(() -> new IllegalStateException("в раскладке лагеря нет склада"));
+        CampModuleGrid.ModuleCell warehouseCell = layout.cells(side + 1).stream()
+                .filter(cell -> cell.module().kind() == CampModuleGrid.Kind.WAREHOUSE)
+                .findFirst()
+                .orElseThrow(() -> new IllegalStateException("в раскладке лагеря нет склада-ангара"));
         BlockPos gatePos = worldFromLocal(center, radius, layoutRotation, radius, side, floorY);
         CampWatchtowerLayout watchtower = watchtowerFor(side, radius, layout, center);
         BlockPos watchtowerPos = worldFromLocal(center, radius, layoutRotation,
@@ -770,6 +798,8 @@ public final class CampSitePlanner {
                 farmCell.centerX(), farmCell.centerZ(), floorY - 1);
         BlockPos storagePos = worldFromLocal(center, radius, layoutRotation,
                 storageCell.centerX(), storageCell.centerZ(), floorY - 1);
+        BlockPos warehousePos = worldFromLocal(center, radius, layoutRotation,
+                warehouseCell.centerX(), warehouseCell.centerZ(), floorY - 1);
 
         Rotation watchtowerRotation = rotationForFacing(
                 layoutRotation.rotate(intoCamp(watchtower.wall())), WATCHTOWER_ENTRANCE);
@@ -777,13 +807,16 @@ public final class CampSitePlanner {
                 layoutRotation.rotate(Direction.SOUTH), FARM_ENTRANCE);
         Rotation storageRotation = rotationForFacing(
                 layoutRotation.rotate(Direction.SOUTH), STORAGE_ENTRANCE);
+        Rotation warehouseRotation = rotationForFacing(
+                layoutRotation.rotate(Direction.SOUTH), WAREHOUSE_ENTRANCE);
         Rotation workshopRotation = rotationForFacing(
                 layoutRotation.rotate(Direction.SOUTH), WORKSHOP_ENTRANCE);
 
         return new Plan(requestPos, center, radius, floorY, medianY, layoutRotation,
-                watchtowerRotation, farmRotation, storageRotation, workshopRotation,
+                watchtowerRotation, farmRotation, storageRotation, warehouseRotation,
+                workshopRotation,
                 gatePos, watchtowerPos,
-                farmPos, storagePos, watchtower,
+                farmPos, storagePos, warehousePos, watchtower,
                 surfaceAirY, surfaceStates, spansFor(side, radius, center), layout);
     }
 
