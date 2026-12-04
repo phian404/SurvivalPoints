@@ -71,9 +71,10 @@ public final class CampModuleGrid {
     /**
      * Готовый лагерь: список модулей на сетке.
      *
-     * @param modules модули в порядке постановки
+     * @param modules  модули в порядке постановки
+     * @param westSide сторона двора, к которой прижата застройка: запад или восток
      */
-    public record Layout(List<Module> modules) {
+    public record Layout(List<Module> modules, boolean westSide) {
 
         public Layout {
             modules = List.copyOf(modules);
@@ -162,11 +163,12 @@ public final class CampModuleGrid {
         /**
          * Клетки модулей в координатах двора.
          *
-         * <p>Габарит построек центрируется во дворе, но не подходит к забору
-         * ближе {@link CampModuleGrid#FENCE_GAP}: между стеной и постройкой
-         * остаётся проход. Смещение считается от минимальной колонки сетки,
-         * поэтому отрицательные индексы (вышка к северу от комнаты) не уводят
-         * раскладку за край.
+         * <p>Застройка прижата к северному краю двора и к одной из боковых
+         * сторон, а не стоит по центру: перед воротами остаётся свободный
+         * плац, а вход не упирается в стену первого же модуля. От забора
+         * постройки отделяет {@link CampModuleGrid#FENCE_GAP}. Смещение
+         * считается от минимальной колонки сетки, поэтому отрицательные
+         * индексы (вышка к северу от комнаты) не уводят раскладку за край.
          *
          * @param side сторона двора в клетках (чётная, не меньше
          *             {@link #requiredSide()})
@@ -177,8 +179,12 @@ public final class CampModuleGrid {
                 throw new IllegalArgumentException("двор " + side + " уже построек ("
                         + requiredSide() + ")");
             }
-            int originX = (side - width()) / 2;
-            int originZ = (side - depth()) / 2;
+            int originX = westSide ? FENCE_GAP : side - 1 - width();
+            int originZ = FENCE_GAP;
+            if (originX < FENCE_GAP) {
+                throw new IllegalArgumentException("двор " + side + " уже построек ("
+                        + requiredSide() + ")");
+            }
             int baseX = minGridX() * PITCH;
             int baseZ = minGridZ() * PITCH;
             List<ModuleCell> cells = new ArrayList<>(modules.size());
@@ -215,8 +221,10 @@ public final class CampModuleGrid {
      * Собрать лагерь по сиду.
      *
      * <p>Основа — цепочка комнат: одна, две встык или три буквой Г.
-     * К комнатам сбоку добавляется пара «склад (возможно зеркальный) + ферма»
-     * в углу раскладки, а иногда ещё и вышка с северного края.
+     * Сбоку к южному ряду добавляется пара «склад (возможно зеркальный) +
+     * ферма» — два модуля вплотную, входами на юг, в свободный двор, —
+     * а иногда ещё и вышка с северного края. Сторона двора, к которой
+     * прижата застройка, тоже выбирается сидом.
      *
      * @param seed сид лагеря (обычно от позиции)
      * @return раскладка, у которой {@link Layout#isConnected()} истинно
@@ -239,28 +247,27 @@ public final class CampModuleGrid {
                 alongX = !alongX;
             }
         }
-        // Пара «склад фермы + ферма» ставится вместе и с краю: склад сбоку от
-        // комнаты, ферма сразу под ней, опора у них общая, поэтому пара держится
-        // за строение. Сторона выбирается сидом, чтобы лагерь не был привязан к
-        // одному углу, а вход фермы смотрит на юг, в свободный двор.
-        boolean pairWest = random.nextBoolean();
+        // Пара «склад + ферма» стоит вплотную, в южном ряду застройки: так у
+        // обоих входов с юга остаётся свободная строка двора, а дорожка от
+        // ворот идёт по ней и не режет комнаты. Якорь — крайняя комната этого
+        // ряда, поэтому пара пристраивается сбоку, а не к середине.
+        boolean westSide = random.nextBoolean();
         Module anchor = modules.get(0);
         for (Module module : modules) {
-            boolean further = pairWest
-                    ? module.gridX() < anchor.gridX()
-                    : module.gridX() > anchor.gridX();
-            if (further) {
+            boolean furtherX = westSide ? module.gridX() < anchor.gridX() : module.gridX() > anchor.gridX();
+            boolean sameButLower = module.gridX() == anchor.gridX() && module.gridZ() > anchor.gridZ();
+            if (furtherX || sameButLower) {
                 anchor = module;
             }
         }
-        int pairX = pairWest ? anchor.gridX() - 1 : anchor.gridX() + 1;
+        int pairStep = westSide ? -1 : 1;
         boolean storageMirrored = random.nextBoolean();
-        modules.add(new Module(Kind.STORAGE, pairX, anchor.gridZ(), storageMirrored));
-        modules.add(new Module(Kind.FARM, pairX, anchor.gridZ() + 1, false));
+        modules.add(new Module(Kind.STORAGE, anchor.gridX() + pairStep, anchor.gridZ(), storageMirrored));
+        modules.add(new Module(Kind.FARM, anchor.gridX() + 2 * pairStep, anchor.gridZ(), false));
         if (random.nextBoolean()) {
             Module first = modules.get(0);
             modules.add(new Module(Kind.TOWER, first.gridX(), first.gridZ() - 1, false));
         }
-        return new Layout(modules);
+        return new Layout(modules, westSide);
     }
 }

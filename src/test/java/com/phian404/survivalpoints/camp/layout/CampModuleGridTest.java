@@ -96,11 +96,23 @@ class CampModuleGridTest {
                 assertTrue(cell.centerX() >= 0 && cell.centerX() < cells,
                         "центр модуля сида " + seed + " вне двора");
             }
-            int farX = cells - CampModuleGrid.MODULE_WIDTH
-                    - (placed.stream().mapToInt(CampModuleGrid.ModuleCell::x).max().orElse(0));
             int nearX = placed.stream().mapToInt(CampModuleGrid.ModuleCell::x).min().orElse(0);
-            assertTrue(Math.abs(farX - nearX) <= 1,
-                    "габарит сида " + seed + " должен стоять по центру двора");
+            int farX = placed.stream().mapToInt(CampModuleGrid.ModuleCell::x).max().orElse(0)
+                    + CampModuleGrid.MODULE_WIDTH;
+            int nearZ = placed.stream().mapToInt(CampModuleGrid.ModuleCell::z).min().orElse(0);
+            assertEquals(CampModuleGrid.FENCE_GAP, nearZ,
+                    "застройка сида " + seed + " должна стоять у северного края двора");
+            if (layout.westSide()) {
+                assertEquals(CampModuleGrid.FENCE_GAP, nearX,
+                        "застройка сида " + seed + " должна быть прижата к западу");
+                assertTrue(cells - farX > CampModuleGrid.FENCE_GAP,
+                        "перед застройкой сида " + seed + " должен остаться свободный плац");
+            } else {
+                assertEquals(cells - CampModuleGrid.FENCE_GAP, farX,
+                        "застройка сида " + seed + " должна быть прижата к востоку");
+                assertTrue(nearX > CampModuleGrid.FENCE_GAP,
+                        "перед застройкой сида " + seed + " должен остаться свободный плац");
+            }
             assertEquals(width, placed.stream().mapToInt(CampModuleGrid.ModuleCell::x).max()
                             .orElse(0) - nearX + CampModuleGrid.MODULE_WIDTH,
                     "ширина колонки модулей сида " + seed + " не совпала с раскладкой");
@@ -128,9 +140,9 @@ class CampModuleGridTest {
             CampModuleGrid.Module farm = layout.ofKind(CampModuleGrid.Kind.FARM);
             CampModuleGrid.Module storage = layout.ofKind(CampModuleGrid.Kind.STORAGE);
             assertNotNull(farm, "ферма обязательна в каждом лагере: сид " + seed);
-            assertEquals(storage.gridX(), farm.gridX(),
-                    "склад и ферма сида " + seed + " должны стоять в одной колонне");
-            assertEquals(1, Math.abs(storage.gridZ() - farm.gridZ()),
+            assertEquals(storage.gridZ(), farm.gridZ(),
+                    "склад и ферма сида " + seed + " должны стоять в одном ряду");
+            assertEquals(1, Math.abs(storage.gridX() - farm.gridX()),
                     "склад и ферма сида " + seed + " должны стоять вплотную");
             int minX = layout.modules().stream()
                     .filter(m -> m.kind() != CampModuleGrid.Kind.FARM
@@ -140,9 +152,16 @@ class CampModuleGridTest {
                     .filter(m -> m.kind() != CampModuleGrid.Kind.FARM
                             && m.kind() != CampModuleGrid.Kind.STORAGE)
                     .mapToInt(CampModuleGrid.Module::gridX).max().orElse(0);
-            assertTrue(farm.gridX() == minX - 1 || farm.gridX() == maxX + 1,
-                    "пара сида " + seed + " должна стоять с краю раскладки, а не внутри");
-            sides.add(farm.gridX() < 0);
+            int pairMin = Math.min(farm.gridX(), storage.gridX());
+            int pairMax = Math.max(farm.gridX(), storage.gridX());
+            if (layout.westSide()) {
+                assertEquals(minX - 2, pairMin,
+                        "пара сида " + seed + " должна стоять с краю, сбоку от комнат");
+            } else {
+                assertEquals(maxX + 2, pairMax,
+                        "пара сида " + seed + " должна стоять с краю, сбоку от комнат");
+            }
+            sides.add(layout.westSide());
         }
         assertEquals(Set.of(true, false), sides, "пара должна вставать по обе стороны лагеря");
     }

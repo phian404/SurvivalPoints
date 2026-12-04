@@ -37,19 +37,19 @@ public final class CampPathLayout {
     }
 
     /**
-     * Отрезок от ворот внутрь двора, шириной два блока.
+     * Отрезок от ворот внутрь двора.
      *
-     * <p>Идёт по колонке створки и клетке рядом с ней — как тропинки в
-     * шаблонах модулей.
+     * <p>Начинается строкой самих ворот ({@code z == side}), чтобы тропинка
+     * легла и под створкой калитки, а не обрывалась за шаг до неё.
      *
      * @param gateX  колонка ворот
-     * @param side   сторона двора в клетках
+     * @param side   сторона двора в клетках (строка ворот)
      * @param radioZ строка радио-якоря, до которой идёт отрезок
      * @return клетки от ворот к центру
      */
     public static List<Cell> gateToRadio(int gateX, int side, int radioZ) {
         List<Cell> cells = new ArrayList<>();
-        for (int z = side - 1; z >= radioZ; z--) {
+        for (int z = side; z >= radioZ; z--) {
             cells.add(new Cell(gateX, z));
         }
         return cells;

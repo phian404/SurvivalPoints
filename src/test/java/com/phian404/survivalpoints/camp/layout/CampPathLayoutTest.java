@@ -29,15 +29,15 @@ class CampPathLayoutTest {
     @Test
     void gate_segment_reaches_radio_without_gaps() {
         List<CampPathLayout.Cell> cells = CampPathLayout.gateToRadio(GATE_X, SIDE, RADIO_Z);
-        assertEquals(SIDE - RADIO_Z, cells.size(),
-                "дорожка в одну клетку: по клетке на строку");
+        assertEquals(SIDE - RADIO_Z + 1, cells.size(),
+                "дорожка в одну клетку: по клетке на строку, начиная со строки ворот");
         Set<Integer> rows = new HashSet<>();
         for (CampPathLayout.Cell cell : cells) {
             assertEquals(GATE_X, cell.x(), "дорожка ушла с оси ворот: " + cell);
             rows.add(cell.z());
         }
-        assertEquals(SIDE - RADIO_Z, rows.size(), "в отрезке не должно быть пропущенных строк");
-        assertTrue(rows.contains(SIDE - 1), "дорожка должна начинаться у ворот");
+        assertEquals(SIDE - RADIO_Z + 1, rows.size(), "в отрезке не должно быть пропущенных строк");
+        assertTrue(rows.contains(SIDE), "дорожка должна начинаться под створкой калитки");
         assertTrue(rows.contains(RADIO_Z), "дорожка должна доходить до строки радио");
     }
 
