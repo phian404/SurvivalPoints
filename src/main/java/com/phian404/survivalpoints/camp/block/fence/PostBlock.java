@@ -50,14 +50,15 @@ import net.minecraft.world.phys.shapes.VoxelShape;
  * <ul>
  *   <li>{@code POST} — рядом вертикальная опора: выступ 4 px <i>наружу</i>
  *       в её клетку, сечением 8×8, как язык у секции;</li>
- *   <li>{@code SLAB} — рядом полублок на том же уровне: накладка 4 px
- *       <i>внутри</i> своей клетки во всю ширину (16 px), поэтому торец
- *       бруса доходит до грани полублока и зазор 4 px закрыт;</li>
+ *   <li>{@code SLAB_BOTTOM}/{@code SLAB_TOP}/{@code SLAB_DOUBLE} — рядом
+ *       полублок: накладка 4 px <i>внутри</i> своей клетки во всю ширину
+ *       (16 px) и по высоте вровень с самим полублоком, то есть полублок
+ *       продолжается в клетку бруса и упирается в его торец;</li>
  *   <li>{@code NONE} — конца нет.</li>
  * </ul>
- * Если полублок стоит углом и к нему подходят два бруса с разных сторон,
+ * Если полублок стоит в окружении и к нему подходят брусы с разных сторон,
  * каждый брус получает свою накладку — полублок оказывается охвачен
- * опорой с двух сторон.
+ * опорой с нескольких сторон.
  *
  * <p><b>Коллизия и рамка совпадают с моделью.</b> У вертикальной колонны
  * коллизия шире визуала: крылья в стороны секций закрывают тот же зазор
@@ -69,11 +70,13 @@ import net.minecraft.world.phys.shapes.VoxelShape;
  */
 public class PostBlock extends Block implements SimpleWaterloggedBlock {
 
-    /** Тип торца бруса: пусто, вертикальная опора или полублок. */
+    /** Тип торца бруса: пусто, вертикальная опора или полублок нужной половины. */
     public enum EndType implements StringRepresentable {
         NONE("none"),
         POST("post"),
-        SLAB("slab");
+        SLAB_BOTTOM("slab_bottom"),
+        SLAB_TOP("slab_top"),
+        SLAB_DOUBLE("slab_double");
 
         private final String name;
 
@@ -115,14 +118,36 @@ public class PostBlock extends Block implements SimpleWaterloggedBlock {
     private static final VoxelShape TONGUE_EAST =
             Block.box(16.0D, 8.0D, 4.0D, 20.0D, 16.0D, 12.0D);
 
-    /** Накладки к полублоку: 4 px внутри клетки во всю высоту и ширину грани. */
-    private static final VoxelShape PLATE_NORTH =
+    /*
+     * Продолжение полублока в клетку бруса: 4 px до торца бруса, во всю
+     * ширину грани, по высоте — вровень с самим полублоком. Накладка
+     * продолжает силуэт полублока, поэтому повторяет его половину.
+     */
+    private static final VoxelShape PLATE_LOW_NORTH =
+            Block.box(0.0D, 0.0D, 0.0D, 16.0D, 8.0D, 4.0D);
+    private static final VoxelShape PLATE_LOW_SOUTH =
+            Block.box(0.0D, 0.0D, 12.0D, 16.0D, 8.0D, 16.0D);
+    private static final VoxelShape PLATE_LOW_WEST =
+            Block.box(0.0D, 0.0D, 0.0D, 4.0D, 8.0D, 16.0D);
+    private static final VoxelShape PLATE_LOW_EAST =
+            Block.box(12.0D, 0.0D, 0.0D, 16.0D, 8.0D, 16.0D);
+
+    private static final VoxelShape PLATE_HIGH_NORTH =
+            Block.box(0.0D, 8.0D, 0.0D, 16.0D, 16.0D, 4.0D);
+    private static final VoxelShape PLATE_HIGH_SOUTH =
+            Block.box(0.0D, 8.0D, 12.0D, 16.0D, 16.0D, 16.0D);
+    private static final VoxelShape PLATE_HIGH_WEST =
+            Block.box(0.0D, 8.0D, 0.0D, 4.0D, 16.0D, 16.0D);
+    private static final VoxelShape PLATE_HIGH_EAST =
+            Block.box(12.0D, 8.0D, 0.0D, 16.0D, 16.0D, 16.0D);
+
+    private static final VoxelShape PLATE_FULL_NORTH =
             Block.box(0.0D, 0.0D, 0.0D, 16.0D, 16.0D, 4.0D);
-    private static final VoxelShape PLATE_SOUTH =
+    private static final VoxelShape PLATE_FULL_SOUTH =
             Block.box(0.0D, 0.0D, 12.0D, 16.0D, 16.0D, 16.0D);
-    private static final VoxelShape PLATE_WEST =
+    private static final VoxelShape PLATE_FULL_WEST =
             Block.box(0.0D, 0.0D, 0.0D, 4.0D, 16.0D, 16.0D);
-    private static final VoxelShape PLATE_EAST =
+    private static final VoxelShape PLATE_FULL_EAST =
             Block.box(12.0D, 0.0D, 0.0D, 16.0D, 16.0D, 16.0D);
 
     /*
@@ -226,7 +251,11 @@ public class PostBlock extends Block implements SimpleWaterloggedBlock {
             return EndType.POST;
         }
         if (neighbor.getBlock() instanceof SlabBlock) {
-            return EndType.SLAB;
+            return switch (neighbor.getValue(SlabBlock.TYPE)) {
+                case BOTTOM -> EndType.SLAB_BOTTOM;
+                case TOP -> EndType.SLAB_TOP;
+                default -> EndType.SLAB_DOUBLE;
+            };
         }
         return EndType.NONE;
     }
@@ -350,20 +379,23 @@ public class PostBlock extends Block implements SimpleWaterloggedBlock {
     }
 
     private static VoxelShape endShape(Direction.Axis axis, Direction.AxisDirection side, EndType end) {
-        if (end == EndType.NONE) {
-            return Shapes.empty();
-        }
         boolean negative = side == Direction.AxisDirection.NEGATIVE;
-        if (axis == Direction.Axis.X) {
-            if (end == EndType.POST) {
-                return negative ? TONGUE_WEST : TONGUE_EAST;
-            }
-            return negative ? PLATE_WEST : PLATE_EAST;
-        }
-        if (end == EndType.POST) {
-            return negative ? TONGUE_NORTH : TONGUE_SOUTH;
-        }
-        return negative ? PLATE_NORTH : PLATE_SOUTH;
+        boolean alongX = axis == Direction.Axis.X;
+        return switch (end) {
+            case NONE -> Shapes.empty();
+            case POST -> alongX
+                    ? (negative ? TONGUE_WEST : TONGUE_EAST)
+                    : (negative ? TONGUE_NORTH : TONGUE_SOUTH);
+            case SLAB_BOTTOM -> alongX
+                    ? (negative ? PLATE_LOW_WEST : PLATE_LOW_EAST)
+                    : (negative ? PLATE_LOW_NORTH : PLATE_LOW_SOUTH);
+            case SLAB_TOP -> alongX
+                    ? (negative ? PLATE_HIGH_WEST : PLATE_HIGH_EAST)
+                    : (negative ? PLATE_HIGH_NORTH : PLATE_HIGH_SOUTH);
+            case SLAB_DOUBLE -> alongX
+                    ? (negative ? PLATE_FULL_WEST : PLATE_FULL_EAST)
+                    : (negative ? PLATE_FULL_NORTH : PLATE_FULL_SOUTH);
+        };
     }
 
     /**
