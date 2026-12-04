@@ -133,14 +133,19 @@ public class PostBlock extends Block implements SimpleWaterloggedBlock {
     private static final VoxelShape BEAM_X = Block.box(0.0D, 8.0D, 4.0D, 16.0D, 16.0D, 12.0D);
 
     /** Выступы к вертикальной опоре: 4 px наружу, сечение бруса. */
+    /*
+     * Торец бруса в клетке столба: 4 px в глубину и во всю ширину грани.
+     * Ширина 16, а не 8: два бруса в углу столба должны заполнить внешний
+     * квадрат 4×4, иначе в углу остаётся сквозная дыра на уровне бруса.
+     */
     private static final VoxelShape TONGUE_NORTH =
-            Block.box(4.0D, 8.0D, -4.0D, 12.0D, 16.0D, 0.0D);
+            Block.box(0.0D, 8.0D, -4.0D, 16.0D, 16.0D, 0.0D);
     private static final VoxelShape TONGUE_SOUTH =
-            Block.box(4.0D, 8.0D, 16.0D, 12.0D, 16.0D, 20.0D);
+            Block.box(0.0D, 8.0D, 16.0D, 16.0D, 16.0D, 20.0D);
     private static final VoxelShape TONGUE_WEST =
-            Block.box(-4.0D, 8.0D, 4.0D, 0.0D, 16.0D, 12.0D);
+            Block.box(-4.0D, 8.0D, 0.0D, 0.0D, 16.0D, 16.0D);
     private static final VoxelShape TONGUE_EAST =
-            Block.box(16.0D, 8.0D, 4.0D, 20.0D, 16.0D, 12.0D);
+            Block.box(16.0D, 8.0D, 0.0D, 20.0D, 16.0D, 16.0D);
 
     /*
      * Продолжение полублока в клетку бруса: 4 px до торца бруса, во всю
