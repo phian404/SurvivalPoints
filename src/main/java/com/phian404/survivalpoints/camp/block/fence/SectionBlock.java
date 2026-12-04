@@ -75,6 +75,16 @@ public class SectionBlock extends Block implements SimpleWaterloggedBlock {
     public static final BooleanProperty EAST = BlockStateProperties.EAST;
     public static final BooleanProperty WEST = BlockStateProperties.WEST;
 
+    /**
+     * Сверху стоит горизонтальный брус.
+     *
+     * <p>Брус занимает {@code Y 8..16} своей клетки, то есть его низ приходится
+     * ровно на 8 px выше потолка секции. В этом случае секция доращивает
+     * торец вверх на 8 px и упирается в брус — зазора между оградой и
+     * верхней обвязкой модуля нет.
+     */
+    public static final BooleanProperty ABOVE_BEAM = BooleanProperty.create("above_beam");
+
     /** Визуальная форма вдоль оси Z: панель 2 px. */
     private static final VoxelShape SHAPE_Z = Block.box(7.0D, 0.0D, 0.0D, 9.0D, 16.0D, 16.0D);
     /** Визуальная форма вдоль оси X: панель 2 px. */
@@ -112,6 +122,12 @@ public class SectionBlock extends Block implements SimpleWaterloggedBlock {
     private static final VoxelShape TONGUE_X_POSITIVE =
             Block.box(16.0D, 0.0D, 7.0D, 20.0D, 16.0D, 9.0D);
 
+    /** Доращивание торца вверх до горизонтального бруса: {@code Y 16..24}. */
+    private static final VoxelShape ABOVE_Z =
+            Block.box(7.0D, 16.0D, 0.0D, 9.0D, 24.0D, 16.0D);
+    private static final VoxelShape ABOVE_X =
+            Block.box(0.0D, 16.0D, 7.0D, 16.0D, 24.0D, 9.0D);
+
     public SectionBlock(SoundType sound) {
         super(BlockBehaviour.Properties.of()
                 .strength(3.0F, 6.0F)
@@ -124,12 +140,13 @@ public class SectionBlock extends Block implements SimpleWaterloggedBlock {
                 .setValue(NORTH, false)
                 .setValue(SOUTH, false)
                 .setValue(EAST, false)
-                .setValue(WEST, false));
+                .setValue(WEST, false)
+                .setValue(ABOVE_BEAM, false));
     }
 
     @Override
     protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
-        builder.add(AXIS, WATERLOGGED, NORTH, SOUTH, EAST, WEST);
+        builder.add(AXIS, WATERLOGGED, NORTH, SOUTH, EAST, WEST, ABOVE_BEAM);
     }
 
     /**
@@ -162,7 +179,20 @@ public class SectionBlock extends Block implements SimpleWaterloggedBlock {
                 .setValue(NORTH, isPostAt(level, pos, Direction.NORTH))
                 .setValue(SOUTH, isPostAt(level, pos, Direction.SOUTH))
                 .setValue(EAST, isPostAt(level, pos, Direction.EAST))
-                .setValue(WEST, isPostAt(level, pos, Direction.WEST));
+                .setValue(WEST, isPostAt(level, pos, Direction.WEST))
+                .setValue(ABOVE_BEAM, hasBeamAbove(level, pos));
+    }
+
+    /**
+     * Стоит ли сверху горизонтальный брус.
+     *
+     * <p>Брус — тоже {@link PostBlock}, но с осью по горизонтали: вертикальная
+     * колонна сверху сюда не подходит, её признак — {@code AXIS == Y}.
+     */
+    private static boolean hasBeamAbove(LevelReader level, BlockPos pos) {
+        BlockState above = level.getBlockState(pos.above());
+        return above.getBlock() instanceof PostBlock
+                && above.getValue(PostBlock.AXIS) != Direction.Axis.Y;
     }
 
     /** Стоит ли в указанном направлении опора. */
@@ -267,9 +297,21 @@ public class SectionBlock extends Block implements SimpleWaterloggedBlock {
     @Override
     public VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos,
                                CollisionContext context) {
-        return assembleShape(state,
+        VoxelShape shape = assembleShape(state,
                 state.getValue(AXIS) == Direction.Axis.X ? SHAPE_X : SHAPE_Z,
                 TONGUE_Z_NEGATIVE, TONGUE_Z_POSITIVE, TONGUE_X_NEGATIVE, TONGUE_X_POSITIVE);
+        if (state.getValue(ABOVE_BEAM)) {
+            shape = Shapes.or(shape, state.getValue(AXIS) == Direction.Axis.X ? ABOVE_X : ABOVE_Z);
+        }
+        return shape;
+    }
+
+    /** Доращивание торца вверх до бруса — общее правило для всех секций. */
+    protected static VoxelShape withBeamAbove(BlockState state, VoxelShape shape) {
+        if (!state.getValue(ABOVE_BEAM)) {
+            return shape;
+        }
+        return Shapes.or(shape, state.getValue(AXIS) == Direction.Axis.X ? ABOVE_X : ABOVE_Z);
     }
 
     /**
@@ -446,6 +488,13 @@ public class SectionBlock extends Block implements SimpleWaterloggedBlock {
             boolean post = neighborState.getBlock() instanceof PostBlock;
             if (state.getValue(side) != post) {
                 return state.setValue(side, post);
+            }
+        }
+        if (direction == Direction.UP) {
+            boolean beam = neighborState.getBlock() instanceof PostBlock
+                    && neighborState.getValue(PostBlock.AXIS) != Direction.Axis.Y;
+            if (state.getValue(ABOVE_BEAM) != beam) {
+                return state.setValue(ABOVE_BEAM, beam);
             }
         }
         return super.updateShape(state, direction, neighborState, level, pos, neighborPos);

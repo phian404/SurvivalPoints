@@ -1,6 +1,7 @@
 package com.phian404.survivalpoints.gametest;
 
 import com.phian404.survivalpoints.camp.block.fence.PostBlock;
+import com.phian404.survivalpoints.camp.block.fence.SectionBlock;
 import com.phian404.survivalpoints.init.ModBlocks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -236,6 +237,36 @@ public class PostBeamGameTests {
         level.setBlock(slabPos, Blocks.AIR.defaultBlockState(), 3);
         helper.assertTrue(level.getBlockState(beamPos).getValue(PostBlock.SIDE_NEG) == PostBlock.SideType.NONE,
                 "полублок убрали — накладка снялась");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty3x3x3", timeoutTicks = 100, batch = "postBeam")
+    public static void section_grows_up_to_the_beam_above(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos ground = new BlockPos(1, 0, 1);
+        helper.setBlock(ground, Blocks.STONE);
+        BlockPos sectionPos = helper.absolutePos(ground.above());
+        helper.setBlock(ground.east(), Blocks.STONE);
+        level.setBlock(sectionPos.east(), ModBlocks.POST.get().defaultBlockState()
+                .setValue(PostBlock.AXIS, Direction.Axis.Y), 3);
+        level.setBlock(sectionPos, ModBlocks.PLANK_SECTION.get().defaultBlockState()
+                .setValue(SectionBlock.AXIS, Direction.Axis.X), 3);
+        AABB loose = level.getBlockState(sectionPos).getShape(level, sectionPos, null).bounds();
+        helper.assertTrue(loose.maxY <= 1.0D + 1.0E-4D,
+                "без бруса сверху секция кончается потолком клетки: " + loose);
+
+        level.setBlock(sectionPos.above(), ModBlocks.POST.get().defaultBlockState()
+                .setValue(PostBlock.AXIS, Direction.Axis.X), 3);
+        BlockState grown = level.getBlockState(sectionPos);
+        helper.assertTrue(grown.getValue(SectionBlock.ABOVE_BEAM),
+                "секция должна увидеть брус сверху: " + grown);
+        AABB joined = grown.getShape(level, sectionPos, null).bounds();
+        helper.assertTrue(joined.maxY > 1.4D,
+                "торец должен дорасти на 8 px до бруса: " + joined);
+
+        level.setBlock(sectionPos.above(), Blocks.AIR.defaultBlockState(), 3);
+        helper.assertFalse(level.getBlockState(sectionPos).getValue(SectionBlock.ABOVE_BEAM),
+                "брус убрали — доращивание снимается");
         helper.succeed();
     }
 }
