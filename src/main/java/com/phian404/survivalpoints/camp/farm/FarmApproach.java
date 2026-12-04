@@ -1,5 +1,6 @@
 package com.phian404.survivalpoints.camp.farm;
 
+import com.phian404.survivalpoints.camp.layout.CampBorder;
 import com.phian404.survivalpoints.camp.model.CampRecord;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -26,10 +27,9 @@ import java.util.List;
 public final class FarmApproach {
 
     /**
-     * Отступ от границы лагеря. Ноль: ферма — модуль 5×5 у южного края
-     * двора, и при отступе 2 крайние грядки выпадали из рабочего круга
-     * радиуса 3. Ноль оставляет все грядки внутри круга, а клетки подхода
-     * крайних грядок проходят по границе.
+     * Отступ от границы лагеря. Ноль: ферма — модуль 5×5 у края двора, и с
+     * отступом крайние грядки выпадали из рабочей зоны. Ноль оставляет все
+     * грядки внутри двора, а клетки подхода крайних грядок проходят по границе.
      */
     public static final int BORDER_INSET = 0;
 
@@ -148,13 +148,11 @@ public final class FarmApproach {
         return dx * dx + dz * dz;
     }
 
-    /** Клетка внутри рабочего круга лагеря (радиус минус отступ). */
+    /** Клетка внутри квадрата двора лагеря (радиус минус отступ). */
     public static boolean insideBorder(CampRecord camp, BlockPos pos) {
         BlockPos center = camp.getCenter();
-        int radius = Math.max(0, camp.getRadius() - BORDER_INSET);
-        double dx = pos.getX() - center.getX();
-        double dz = pos.getZ() - center.getZ();
-        return dx * dx + dz * dz <= (double) radius * radius;
+        return CampBorder.inside(pos.getX() - center.getX(), pos.getZ() - center.getZ(),
+                camp.getRadius(), BORDER_INSET);
     }
 
     /** Список блоков, пересекающих AABB тела NPC (не более 4 записей). */
