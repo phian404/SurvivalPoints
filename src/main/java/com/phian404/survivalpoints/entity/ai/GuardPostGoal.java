@@ -38,8 +38,8 @@ public class GuardPostGoal extends Goal {
     /** Насколько близко к точке поста считается, что страж уже на месте (1.5 блока). */
     private static final double ARRIVE_SQR = 2.25D;
 
-    /** Радиус, из которого стража можно довести прямо в клетку поста (3 блока: пост у ворот стоит за створкой). */
-    private static final double NUDGE_RANGE_SQR = 9.0D;
+    /** Радиус, из которого стража можно довести прямо в клетку поста (2 блока). */
+    private static final double NUDGE_RANGE_SQR = 4.0D;
 
     /** Сколько тиков доводить в клетку, прежде чем принять соседнюю (3 с). */
     private static final int NUDGE_MAX = 60;
@@ -128,6 +128,9 @@ public class GuardPostGoal extends Goal {
         this.nudgeTicks = 0;
         this.bestDistSqr = Double.MAX_VALUE;
         this.lastProgressTick = this.guardian.tickCount;
+        // Цель прошлого голa (пост, бой, калитка) глушит первый маршрут:
+        // navigateTo считает её «не сдвинувшейся» и не строит путь.
+        this.guardian.resetNavigationTarget();
         this.walkToPost();
     }
 

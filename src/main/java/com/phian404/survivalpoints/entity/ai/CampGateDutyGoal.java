@@ -172,12 +172,6 @@ public final class CampGateDutyGoal extends Goal {
         }
         door.setOpen(null, level, state, gatePos, this.opening);
         this.npc.swing(InteractionHand.MAIN_HAND);
-        if (this.opening) {
-            // Шаг наружу сразу: иначе страж стоит в проёме, пока подбирается путь.
-            BlockPos outside = gatePos.relative(state.getValue(DoorBlock.FACING).getOpposite().getOpposite());
-            this.npc.getMoveControl().setWantedPosition(outside.getX() + 0.5D, outside.getY(),
-                    outside.getZ() + 0.5D, 1.0D);
-        }
         succeed();
     }
 
@@ -277,18 +271,35 @@ public final class CampGateDutyGoal extends Goal {
      * внутрь.
      */
     @Nullable
-    private static BlockPos approachCell(ServerLevel level, BlockPos gatePos) {
+    private BlockPos approachCell(ServerLevel level, BlockPos gatePos) {
         BlockState state = level.getBlockState(gatePos);
         if (!(state.getBlock() instanceof DoorBlock)) {
             return null;
         }
         Direction inside = state.getValue(DoorBlock.FACING).getOpposite();
-        BlockPos cell = gatePos.relative(inside);
-        if (isFree(level, cell)) {
-            return cell;
+        Direction outside = inside.getOpposite();
+        BlockPos insideCell = gatePos.relative(inside);
+        BlockPos outsideCell = gatePos.relative(outside);
+        BlockPos pos = this.npc.blockPosition();
+        if (!this.opening) {
+            // Закрываем изнутри: после дежурства страж остаётся в лагере.
+            if (isFree(level, insideCell)) {
+                return insideCell;
+            }
+            BlockPos deeper = insideCell.relative(inside);
+            return isFree(level, deeper) ? deeper : null;
         }
-        cell = cell.relative(inside);
-        return isFree(level, cell) ? cell : null;
+        boolean nearInside = pos.distSqr(insideCell) <= pos.distSqr(outsideCell);
+        BlockPos near = nearInside ? insideCell : outsideCell;
+        if (isFree(level, near)) {
+            return near;
+        }
+        BlockPos far = nearInside ? outsideCell : insideCell;
+        if (isFree(level, far)) {
+            return far;
+        }
+        BlockPos deeper = near.relative(nearInside ? inside : outside);
+        return isFree(level, deeper) ? deeper : null;
     }
 
     private static boolean isFree(ServerLevel level, BlockPos pos) {
