@@ -338,7 +338,11 @@ public class GuardPostGoal extends Goal {
                 return own;
             }
             CampPost tower = towerFor(camp);
-            return tower != null ? tower : own;
+            if (tower != null) {
+                return tower;
+            }
+            // Вышки нет: ночью страж не уходит за ворота, а остаётся внутри.
+            return own != null && own.getType() == CampPost.Type.WALL ? own : null;
         }
         if (own != null && own.getType() != CampPost.Type.TOWER) {
             return own;

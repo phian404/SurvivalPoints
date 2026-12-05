@@ -2,6 +2,7 @@
   "credit": "Made with Blockbench",
   "textures": {
     "0": "survivalpoints:block/barrel",
+    "fire": "minecraft:block/campfire_fire",
     "particle": "survivalpoints:block/barrel"
   },
 	"elements": [
@@ -315,6 +316,26 @@
 				"west": {"uv": [5.5, 0, 6, 10], "texture": "#0"},
 				"up": {"uv": [5, 1, 6.5, 1.5], "texture": "#0"},
 				"down": {"uv": [5, 1, 5.5, 1.5], "texture": "#0"}
+			}
+		},
+		{
+			"from": [3.2, 14, 8],
+			"to": [12.8, 20, 8],
+			"rotation": {"origin": [8, 8, 8], "axis": "y", "angle": 45, "rescale": true},
+			"shade": false,
+			"faces": {
+				"north": {"uv": [0, 0, 16, 16], "texture": "#fire"},
+				"south": {"uv": [0, 0, 16, 16], "texture": "#fire"}
+			}
+		},
+		{
+			"from": [8, 14, 3.2],
+			"to": [8, 20, 12.8],
+			"rotation": {"origin": [8, 8, 8], "axis": "y", "angle": 45, "rescale": true},
+			"shade": false,
+			"faces": {
+				"west": {"uv": [0, 0, 16, 16], "texture": "#fire"},
+				"east": {"uv": [0, 0, 16, 16], "texture": "#fire"}
 			}
 		}
 	]

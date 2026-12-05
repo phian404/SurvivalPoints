@@ -153,6 +153,13 @@ public final class CampGateDutyGoal extends Goal {
                 this.repathIn = REPATH_INTERVAL;
                 goTo();
             }
+            if (this.npc.blockPosition().distSqr(this.approach) <= 9
+                    && level.getBlockState(gatePos).getValue(DoorBlock.OPEN)) {
+                // Створка открыта, и клетка подхода рядом: идём прямо через
+                // проём, иначе pathfinder уводит вокруг лагеря.
+                this.npc.getMoveControl().setWantedPosition(this.approach.getX() + 0.5D,
+                        this.approach.getY(), this.approach.getZ() + 0.5D, 1.0D);
+            }
             return;
         }
 
