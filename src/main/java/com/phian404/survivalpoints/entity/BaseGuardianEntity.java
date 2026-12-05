@@ -1,5 +1,7 @@
 package com.phian404.survivalpoints.entity;
 
+import com.phian404.survivalpoints.camp.CampManager;
+import com.phian404.survivalpoints.camp.model.CampRecord;
 import com.phian404.survivalpoints.entity.rules.GuardianAimRules;
 import com.phian404.survivalpoints.entity.rules.GuardianFacingRules;
 import com.phian404.survivalpoints.entity.rules.GuardianLaneRules;
@@ -1159,8 +1161,9 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
 
         double max = GuardianTuning.TARGET_DROP_DISTANCE * GuardianTuning.TARGET_DROP_DISTANCE;
         boolean unreachable = this.noLineOfSightTicks >= GuardianTuning.NO_LINE_OF_SIGHT_TICKS;
+        boolean leftTerritory = target.isAlive() && this.leftCampTerritory(target);
 
-        if (!target.isAlive() || this.distanceToSqr(target) > max || unreachable) {
+        if (!target.isAlive() || this.distanceToSqr(target) > max || unreachable || leftTerritory) {
             if (unreachable) {
                 // Запоминаем монстра, иначе поиск цели (он идёт только по
                 // расстоянию) назначит его же следующим сканом, и цикл
@@ -1168,6 +1171,8 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
                 this.markTargetUnreachable(target);
                 GuardianTrace.event(this, "цель недостижима ("
                         + this.noLineOfSightTicks + " тиков без обзора) — сбрасываю");
+            } else if (leftTerritory) {
+                GuardianTrace.event(this, "цель вышла за территорию лагеря — сбрасываю");
             } else if (target.isAlive()) {
                 GuardianTrace.event(this, "цель ушла далеко ("
                         + (int) Math.sqrt(this.distanceToSqr(target)) + " бл.) — сбрасываю");
@@ -1180,6 +1185,26 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
             // сброс обязан жить там, где теряется цель (риск R4 решения R0.1).
             this.resetStandoff();
         }
+    }
+
+    /**
+     * Ушла ли цель за территорию лагеря.
+     *
+     * <p>Бой идёт на территории — двор плюс полоса вокруг забора
+     * ({@link CampTuning#CAMP_TERRITORY_MARGIN}), — поэтому монстр, ушедший
+     * за неё, перестаёт быть угрозой и не уводит стража от поста. Кто сам
+     * ударил стража, преследуется где угодно; страж без лагеря живёт по
+     * прежнему правилу «дальность и обзор».
+     */
+    private boolean leftCampTerritory(LivingEntity target) {
+        if (target == this.getProvokedBy() || this.getCampId() == null) {
+            return false;
+        }
+        if (!(this.level() instanceof ServerLevel level)) {
+            return false;
+        }
+        CampRecord camp = CampManager.getCamp(level, this.getCampId());
+        return camp != null && !camp.isInsideTerritory(target.blockPosition());
     }
 
     /**

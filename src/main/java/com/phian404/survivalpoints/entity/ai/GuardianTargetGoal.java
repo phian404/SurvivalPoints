@@ -2,12 +2,17 @@ package com.phian404.survivalpoints.entity.ai;
 
 import com.phian404.survivalpoints.entity.BaseGuardianEntity;
 import com.phian404.survivalpoints.config.GuardianTuning;
+import com.phian404.survivalpoints.camp.CampManager;
+import com.phian404.survivalpoints.camp.model.CampRecord;
 import com.phian404.survivalpoints.entity.GuardianDiagnostics;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.monster.Monster;
 
+import javax.annotation.Nullable;
 import java.util.Comparator;
+import java.util.UUID;
 
 /**
  * Поиск цели.
@@ -87,15 +92,43 @@ public class GuardianTargetGoal extends Goal {
         }
 
         boolean diag = GuardianDiagnostics.isTargetSearchMeasured();
+        CampRecord camp = this.camp();
         return this.guardian.level().getEntitiesOfClass(LivingEntity.class,
                         this.guardian.getBoundingBox().inflate(GuardianTuning.TARGET_DETECT_DISTANCE),
                         e -> this.isHostile(e) && e.isAlive()
+                                && this.isOnTerritory(camp, e)
                                 && !this.guardian.isTargetUnreachable(e)
                                 && (diag ? GuardianDiagnostics.recordTargetLosCheck() : true)
                                 && this.guardian.hasLineOfSight(e))
                 .stream()
                 .min(Comparator.comparingDouble(this.guardian::distanceToSqr))
                 .orElse(null);
+    }
+
+    /** Лагерь стража; {@code null} на клиенте и у стража без лагеря. */
+    @Nullable
+    private CampRecord camp() {
+        if (!(this.guardian.level() instanceof ServerLevel level)) {
+            return null;
+        }
+        UUID campId = this.guardian.getCampId();
+        return campId == null ? null : CampManager.getCamp(level, campId);
+    }
+
+    /**
+     * Враг в зоне боя стража.
+     *
+     * <p>Бой идёт не на всём расстоянии поиска, а на территории лагеря: двор плюс
+     * полоса {@link CampTuning#CAMP_TERRITORY_MARGIN} клеток снаружи забора. Без
+     * этой проверки страж у калитки уходил воевать с монстром, который просто
+     * шёл мимо лагеря, — двор и территория были одной зоной «по расстоянию».
+     * Кто сам ударил стража, — исключение: его бьют в ответ где угодно.
+     */
+    private boolean isOnTerritory(@Nullable CampRecord camp, LivingEntity entity) {
+        if (camp == null || entity == this.guardian.getProvokedBy()) {
+            return true;
+        }
+        return camp.isInsideTerritory(entity.blockPosition());
     }
 
     /**

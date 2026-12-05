@@ -28,4 +28,22 @@ public final class CampBorder {
         int limit = Math.max(0, radius - inset);
         return Math.abs(dx) <= limit && Math.abs(dz) <= limit;
     }
+
+    /**
+     * Лежит ли клетка на территории лагеря — во дворе или в полосе снаружи забора.
+     *
+     * <p>Двор остаётся рабочим квадратом ({@link #inside}), территория шире на
+     * {@code margin} клеток с каждой стороны и задаёт бой стража: враг за её
+     * пределами его не касается. Квадрат, а не круг, — забор тоже квадратный,
+     * поэтому полоса вокруг него одинаковой ширины со всех сторон.
+     *
+     * @param dx     смещение клетки от центра лагеря по X
+     * @param dz     смещение клетки от центра лагеря по Z
+     * @param radius радиус двора в клетках (забор на {@code |смещение| == radius})
+     * @param margin ширина полосы снаружи забора в клетках
+     * @return {@code true}, если клетка в пределах территории
+     */
+    public static boolean territory(int dx, int dz, int radius, int margin) {
+        return inside(dx, dz, radius + Math.max(0, margin), 0);
+    }
 }

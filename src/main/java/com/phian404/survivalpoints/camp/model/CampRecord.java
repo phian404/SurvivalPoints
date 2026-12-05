@@ -1,6 +1,7 @@
 package com.phian404.survivalpoints.camp.model;
 
 import com.phian404.survivalpoints.camp.CampTuning;
+import com.phian404.survivalpoints.camp.layout.CampBorder;
 import com.phian404.survivalpoints.entity.BaseSurvivorEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
@@ -209,6 +210,18 @@ public class CampRecord {
         double dz = pos.getZ() - this.center.getZ();
         double r = this.radius + this.alertRadius;
         return dx * dx + dz * dz <= r * r;
+    }
+
+    /**
+     * Лежит ли точка на территории лагеря — во дворе или в полосе за забором.
+     *
+     * <p>Территория шире двора на {@link CampTuning#CAMP_TERRITORY_MARGIN} клеток
+     * и задаёт бой стража: за её пределами монстров он не берёт в цель.
+     */
+    public boolean isInsideTerritory(BlockPos pos) {
+        return CampBorder.territory(pos.getX() - this.center.getX(),
+                pos.getZ() - this.center.getZ(), this.radius,
+                CampTuning.CAMP_TERRITORY_MARGIN);
     }
 
     /** Расстояние от центра лагеря по горизонтали. */
