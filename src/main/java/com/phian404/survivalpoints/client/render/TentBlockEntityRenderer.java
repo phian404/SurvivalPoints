@@ -63,7 +63,7 @@ public final class TentBlockEntityRenderer implements BlockEntityRenderer<TentBl
                         new float[]{0, 0, 4, 4}
                 ));
 
-        // The second section is the pillow end; rotate only its top-face UV by +90 degrees.
+        // Pillow end: rotate its top-face UV in the opposite direction from the previous attempt.
         renderBox(poseStack, consumer, packedLight, packedOverlay,
                 0, 1, -7, 16, 2, 9,
                 new FaceUv(
@@ -71,7 +71,7 @@ public final class TentBlockEntityRenderer implements BlockEntityRenderer<TentBl
                         new float[]{5.5F, 6.5F, 9.5F, 6.75F},
                         new float[]{5.5F, 6.5F, 9.5F, 6.75F},
                         new float[]{5.5F, 6.5F, 9.5F, 6.75F},
-                        new float[]{1.5F, 7.0F, 5.5F, 11.0F}, 270,
+                        new float[]{1.5F, 7.0F, 5.5F, 11.0F}, 90,
                         new float[]{0, 0, 4, 4}
                 ));
 
