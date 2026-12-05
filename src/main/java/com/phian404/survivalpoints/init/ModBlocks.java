@@ -1,6 +1,7 @@
 package com.phian404.survivalpoints.init;
 
 import com.phian404.survivalpoints.SurvivalPointsMod;
+import com.phian404.survivalpoints.camp.block.BarrelBlock;
 import com.phian404.survivalpoints.camp.block.CampGateBlock;
 import com.phian404.survivalpoints.camp.block.CampRadioBlock;
 import com.phian404.survivalpoints.camp.block.MeshGateBlock;
@@ -42,6 +43,9 @@ public final class ModBlocks {
     public static final RegistryObject<Block> TENT_BLACK = BLOCKS.register("tent_black", TentBlock::new);
     public static final RegistryObject<Block> TENT_GREEN = BLOCKS.register("tent_green", TentBlock::new);
     public static final RegistryObject<Block> TENT_RED = BLOCKS.register("tent_red", TentBlock::new);
+
+    /** Деревянная бочка: декоративная модель Blockbench, не полный куб. */
+    public static final RegistryObject<Block> BARREL = BLOCKS.register("barrel", BarrelBlock::new);
 
     // === Модульные ограждения по спеке v1.1.7-final ===
     // Единственная система ограждений. Legacy camp_fence / camp_fence_post /

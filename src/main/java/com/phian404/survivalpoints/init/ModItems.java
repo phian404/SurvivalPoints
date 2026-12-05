@@ -45,6 +45,9 @@ public final class ModItems {
     public static final RegistryObject<Item> TENT_RED_ITEM =
             ITEMS.register("tent_red", () -> new BlockItem(ModBlocks.TENT_RED.get(), new Item.Properties()));
 
+    public static final RegistryObject<Item> BARREL_ITEM =
+            ITEMS.register("barrel", () -> new BlockItem(ModBlocks.BARREL.get(), new Item.Properties()));
+
     public static final RegistryObject<Item> POST_ITEM =
             ITEMS.register("post", () -> new BlockItem(ModBlocks.POST.get(), new Item.Properties()));
 

@@ -21,5 +21,6 @@
   "entity.survivalpoints.base_survivor": "Выживший",
   "block.survivalpoints.tent_black": "Палатка (чёрная)",
   "block.survivalpoints.tent_green": "Палатка (зелёная)",
-  "block.survivalpoints.tent_red": "Палатка (красная)"
+  "block.survivalpoints.tent_red": "Палатка (красная)",
+  "block.survivalpoints.barrel": "Бочка"
 }
