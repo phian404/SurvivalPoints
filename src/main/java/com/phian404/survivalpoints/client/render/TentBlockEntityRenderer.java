@@ -22,8 +22,8 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 public final class TentBlockEntityRenderer implements BlockEntityRenderer<TentBlockEntity> {
     private static final Material WHITE_BED = Sheets.BED_TEXTURES[DyeColor.WHITE.getId()];
 
-    // The vanilla bed texture and BedRenderer model use a 64x64 texture.
-    private static final float BED_TEXTURE_SIZE = 64.0F;
+    // BlockFaceUV coordinates are expressed in the model's 0..16 UV space.
+    private static final float MODEL_UV_SIZE = 16.0F;
 
     public TentBlockEntityRenderer(BlockEntityRendererProvider.Context context) {
     }
@@ -116,7 +116,7 @@ public final class TentBlockEntityRenderer implements BlockEntityRenderer<TentBl
             consumer.vertex(pose.pose(), vertices[i][0] / 16.0F, vertices[i][1] / 16.0F,
                             vertices[i][2] / 16.0F)
                     .color(255, 255, 255, 255)
-                    .uv(u / BED_TEXTURE_SIZE, v / BED_TEXTURE_SIZE)
+                    .uv(u / MODEL_UV_SIZE, v / MODEL_UV_SIZE)
                     .overlayCoords(overlay)
                     .uv2(light)
                     .normal(pose.normal(), nx, ny, nz)
