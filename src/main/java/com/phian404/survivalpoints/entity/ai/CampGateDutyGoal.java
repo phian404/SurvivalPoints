@@ -1,0 +1,296 @@
+package com.phian404.survivalpoints.entity.ai;
+
+import com.phian404.survivalpoints.camp.CampManager;
+import com.phian404.survivalpoints.camp.gate.CampGateManager;
+import com.phian404.survivalpoints.camp.model.CampRecord;
+import com.phian404.survivalpoints.entity.BaseSurvivorEntity;
+import com.phian404.survivalpoints.entity.ai.task.NpcTask;
+import com.phian404.survivalpoints.entity.ai.task.NpcTaskController;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.goal.Goal;
+import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
+
+import javax.annotation.Nullable;
+import java.util.UUID;
+
+/**
+ * Подойти к калитке и переключить створку.
+ *
+ * <p>Задача приходит от {@link CampGateManager}: житель берёт её сам, когда
+ * створка расходится с расписанием. Гол не решает, кому идти — это уже сделано
+ * резервацией, поэтому к калитке идёт ровно один житель.
+ *
+ * <p>Створка переключается тем же {@link DoorBlock#setOpen}, что и по клику
+ * игрока. Перед этим гол ждёт, пока проём освободится: закрывать дверь на
+ * стоящем в ней жителе нельзя.
+ */
+public final class CampGateDutyGoal extends Goal {
+
+    private static final double SPEED = 1.0D;
+    /** Допуск прибытия: pathfinder часто останавливается на диагональной клетке. */
+    private static final double ARRIVE_SQR = 2.25D;
+    private static final int ARRIVE_DY = 1;
+    private static final int MOVE_TIMEOUT = 300;
+    private static final int REPATH_INTERVAL = 10;
+    /** Сколько тиков стоять у створки, прежде чем тянуться к ней. */
+    private static final int ACT_TICKS = 5;
+    /** Сколько ещё ждать освобождения проёма, прежде чем уступить другому. */
+    private static final int ACT_WAIT_MAX = 100;
+
+    private final BaseSurvivorEntity npc;
+
+    @Nullable
+    private CampGateManager manager;
+    @Nullable
+    private NpcTask task;
+    @Nullable
+    private BlockPos approach;
+    private boolean opening;
+    private int moveTicks;
+    private int repathIn;
+    private int actTicks;
+
+    public CampGateDutyGoal(BaseSurvivorEntity npc) {
+        this.npc = npc;
+        setFlags(java.util.EnumSet.of(Goal.Flag.MOVE, Goal.Flag.LOOK));
+    }
+
+    @Override
+    public boolean canUse() {
+        ServerLevel level = serverLevel();
+        if (level == null || this.npc.getTarget() != null) {
+            return false;
+        }
+        UUID campId = this.npc.getCampId();
+        if (campId == null) {
+            return false;
+        }
+        CampRecord record = CampManager.getCamp(level, campId);
+        if (record == null || record.getGatePos() == null) {
+            return false;
+        }
+        CampGateManager gate = CampManager.gateManager(record);
+        NpcTask offered = gate.take(record, this.npc, level.getGameTime());
+        if (offered == null) {
+            return false;
+        }
+        BlockPos cell = approachCell(level, record.getGatePos());
+        if (cell == null) {
+            gate.release(offered);
+            return false;
+        }
+        NpcTaskController controller = CampManager.taskController(this.npc.getIdentityId());
+        if (!controller.tryStart(offered, () -> gate.release(offered))) {
+            gate.release(offered);
+            return false;
+        }
+        this.manager = gate;
+        this.task = offered;
+        this.approach = cell;
+        this.opening = CampGateManager.TYPE_OPEN.equals(offered.getType());
+        this.moveTicks = 0;
+        this.repathIn = 0;
+        this.actTicks = 0;
+        return true;
+    }
+
+    @Override
+    public boolean canContinueToUse() {
+        if (this.task == null || this.manager == null) {
+            return false;
+        }
+        NpcTaskController controller = CampManager.taskController(this.npc.getIdentityId());
+        // Задачу могли снять при смене роли или забрать под бой.
+        return controller.current() == this.task && this.manager.isCurrent(this.task.getId());
+    }
+
+    @Override
+    public void start() {
+        this.moveTicks = 0;
+        this.repathIn = 0;
+        this.actTicks = 0;
+        goTo();
+    }
+
+    @Override
+    public void tick() {
+        if (this.task == null || this.approach == null) {
+            return;
+        }
+        ServerLevel level = serverLevel();
+        if (level == null) {
+            return;
+        }
+        BlockPos gatePos = this.task.getTarget();
+        if (gatePos == null) {
+            abandon();
+            return;
+        }
+        BlockState state = level.getBlockState(gatePos);
+        if (!(state.getBlock() instanceof DoorBlock door)) {
+            abandon();
+            return;
+        }
+        if (state.getValue(DoorBlock.OPEN) == this.opening) {
+            // Кто-то уже переключил створку — задача выполнена.
+            succeed();
+            return;
+        }
+
+        if (!arrived()) {
+            this.moveTicks++;
+            if (this.moveTicks > MOVE_TIMEOUT) {
+                fail(level);
+                return;
+            }
+            if (--this.repathIn <= 0) {
+                this.repathIn = REPATH_INTERVAL;
+                goTo();
+            }
+            return;
+        }
+
+        this.npc.getNavigation().stop();
+        this.npc.getLookControl().setLookAt(
+                gatePos.getX() + 0.5D, gatePos.getY() + 0.5D, gatePos.getZ() + 0.5D);
+        this.actTicks++;
+        if (this.actTicks < ACT_TICKS) {
+            return;
+        }
+        if (this.actTicks > ACT_WAIT_MAX) {
+            fail(level);
+            return;
+        }
+        if (!doorwayClear(level, gatePos)) {
+            return;
+        }
+        door.setOpen(null, level, state, gatePos, this.opening);
+        this.npc.swing(InteractionHand.MAIN_HAND);
+        succeed();
+    }
+
+    @Override
+    public void stop() {
+        if (this.task != null) {
+            // Гол прервали (бой, смена роли): резервацию снимаем, работу нет.
+            CampManager.taskController(this.npc.getIdentityId()).complete();
+        }
+        this.npc.getNavigation().stop();
+        forget();
+    }
+
+    private void succeed() {
+        if (this.task != null) {
+            CampManager.taskController(this.npc.getIdentityId()).complete();
+            if (this.manager != null) {
+                this.manager.complete(this.task);
+            }
+        }
+        forget();
+    }
+
+    private void fail(ServerLevel level) {
+        if (this.task != null) {
+            CampManager.taskController(this.npc.getIdentityId()).complete();
+            if (this.manager != null) {
+                this.manager.markFailed(this.task, level.getGameTime());
+            }
+        }
+        forget();
+    }
+
+    private void abandon() {
+        if (this.task != null) {
+            CampManager.taskController(this.npc.getIdentityId()).complete();
+        }
+        forget();
+    }
+
+    private void forget() {
+        this.manager = null;
+        this.task = null;
+        this.approach = null;
+        this.moveTicks = 0;
+        this.repathIn = 0;
+        this.actTicks = 0;
+    }
+
+    private boolean goTo() {
+        BlockPos cell = this.approach;
+        if (cell == null) {
+            return false;
+        }
+        double x = cell.getX() + 0.5D;
+        double z = cell.getZ() + 0.5D;
+        if (this.npc.getNavigation().moveTo(x, cell.getY(), z, SPEED)) {
+            return true;
+        }
+        // Pathfinder иногда не строит маршрут к клетке у створки (дверь рядом),
+        // поэтому шагаем напрямую — как страж, которого доводят до клетки поста.
+        this.npc.getMoveControl().setWantedPosition(x, cell.getY(), z, SPEED);
+        return true;
+    }
+
+    private boolean arrived() {
+        BlockPos cell = this.approach;
+        if (cell == null) {
+            return false;
+        }
+        BlockPos pos = this.npc.blockPosition();
+        double dx = cell.getX() - pos.getX();
+        double dz = cell.getZ() - pos.getZ();
+        return dx * dx + dz * dz <= ARRIVE_SQR && Math.abs(cell.getY() - pos.getY()) <= ARRIVE_DY;
+    }
+
+    /** Проём свободен: никто, кроме нас, не стоит в створке. */
+    private boolean doorwayClear(ServerLevel level, BlockPos gatePos) {
+        AABB box = new AABB(
+                gatePos.getX(), gatePos.getY(), gatePos.getZ(),
+                gatePos.getX() + 1.0D, gatePos.getY() + 2.0D, gatePos.getZ() + 1.0D)
+                .inflate(0.05D);
+        for (LivingEntity entity : level.getEntitiesOfClass(LivingEntity.class, box)) {
+            if (entity != this.npc && entity.isAlive()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Клетка перед створкой со стороны двора.
+     *
+     * <p>{@code FACING} створки смотрит наружу: её ставит генератор тем же
+     * направлением, куда смотрит пост стража снаружи. Открытая створка
+     * занимает клетку у проёма, поэтому если она занята — отступаем на клетку
+     * внутрь.
+     */
+    @Nullable
+    private static BlockPos approachCell(ServerLevel level, BlockPos gatePos) {
+        BlockState state = level.getBlockState(gatePos);
+        if (!(state.getBlock() instanceof DoorBlock)) {
+            return null;
+        }
+        Direction inside = state.getValue(DoorBlock.FACING).getOpposite();
+        BlockPos cell = gatePos.relative(inside);
+        if (isFree(level, cell)) {
+            return cell;
+        }
+        cell = cell.relative(inside);
+        return isFree(level, cell) ? cell : null;
+    }
+
+    private static boolean isFree(ServerLevel level, BlockPos pos) {
+        return level.getBlockState(pos).getCollisionShape(level, pos).isEmpty();
+    }
+
+    @Nullable
+    private ServerLevel serverLevel() {
+        return this.npc.level() instanceof ServerLevel level ? level : null;
+    }
+}

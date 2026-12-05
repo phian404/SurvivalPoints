@@ -1,5 +1,6 @@
 package com.phian404.survivalpoints.entity;
 
+import com.phian404.survivalpoints.entity.ai.CampGateDutyGoal;
 import com.phian404.survivalpoints.entity.ai.CampRestGoal;
 import com.phian404.survivalpoints.entity.ai.CampWanderGoal;
 import com.phian404.survivalpoints.entity.ai.FarmerStandWorkGoal;
@@ -51,6 +52,10 @@ public class BaseSurvivorNpcEntity extends BaseSurvivorEntity {
         FarmerStandWorkGoal workGoal = new FarmerStandWorkGoal(this);
         this.workGoal = workGoal;
         this.goalSelector.addGoal(1, workGoal);
+        // Временная обязанность у калитки: вечером закрыть створку, утром
+        // открыть. Тот же приоритет, что у работы (её не прерывает), но выше
+        // отдыха: вечером житель сначала закрывает калитку, потом идёт спать.
+        this.goalSelector.addGoal(1, new CampGateDutyGoal(this));
         // Вечером и ночью житель идёт к своему месту отдыха и спит там.
         this.goalSelector.addGoal(2, new CampRestGoal(this));
         this.goalSelector.addGoal(2, new CampWanderGoal(this));

@@ -19,7 +19,10 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.ai.goal.WrappedGoal;
@@ -30,6 +33,7 @@ import net.minecraft.world.level.block.CropBlock;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
+import net.minecraft.world.phys.AABB;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
 
@@ -165,6 +169,145 @@ public class CampScheduleGameTests {
         expectGate(level, gatePos, 23999L, false, "23:59 — ночь");
         expectGate(level, gatePos, 0L, true, "06:00 — утро, ворота открыты");
         helper.succeed();
+    }
+
+    /**
+     * Вечером створку закрывает житель, а не тик лагеря: гол доводит его до
+     * калитки и переключает её на месте. Бюджет короче авто-fallback, поэтому
+     * успех означает, что створку закрыл именно NPC.
+     */
+    @GameTest(template = "empty3x3x3", timeoutTicks = 400, batch = "campGateDutyClose")
+    public static void civilian_closes_gate_at_evening(GameTestHelper helper) {
+        platform(helper, 5);
+        ServerLevel level = helper.getLevel();
+        BlockPos center = helper.absolutePos(new BlockPos(2, 1, 2));
+        BlockPos gatePos = helper.absolutePos(new BlockPos(2, 1, 0));
+        placeGate(level, gatePos, true);
+
+        CampRecord camp = freshCamp(helper, "gametest_gate_duty_close", center, 2, gatePos);
+        // Закрытый лагерь требует закрытую калитку в любую фазу суток. Время в
+        // GameTest общее для всех сцен, и расписание здесь не проверить: вечер
+        // может переключить соседняя сцена. Связь «вечер → закрыть» проверяет
+        // gate_closes_from_evening_and_opens_by_day.
+
+        BaseSurvivorNpcEntity npc = spawnNpc(helper, new BlockPos(2, 1, 3));
+        npc.setCampId(camp.getId());
+        camp.setClosed(true);
+
+        pollUntil(helper, 150, "житель закрыл калитку", helper::succeed, () -> {
+            CampManager.tickCamps(level);
+            if (gateOpen(level, gatePos)) {
+                throw new IllegalStateException("калитка ещё открыта: " + describe(npc));
+            }
+            if (horizontalSqr(npc.blockPosition(), gatePos) > 9) {
+                throw new IllegalStateException("калитку закрыли не подходя к ней: " + describe(npc));
+            }
+        });
+    }
+
+    /**
+     * Пока житель за забором, створка не должна шевелиться: иначе он остался
+     * бы снаружи до утра. Как только он во дворе, калитка закрывается.
+     */
+    @GameTest(template = "empty3x3x3", timeoutTicks = 700, batch = "campGateDutyWait")
+    public static void gate_waits_for_resident_outside(GameTestHelper helper) {
+        platform(helper, 6);
+        ServerLevel level = helper.getLevel();
+        BlockPos center = helper.absolutePos(new BlockPos(2, 1, 2));
+        BlockPos gatePos = helper.absolutePos(new BlockPos(2, 1, 0));
+        placeGate(level, gatePos, true);
+
+        CampRecord camp = freshCamp(helper, "gametest_gate_duty_wait", center, 2, gatePos);
+
+        BaseSurvivorNpcEntity npc = spawnNpc(helper, new BlockPos(2, 1, 5));
+        npc.setCampId(camp.getId());
+        camp.setClosed(true);
+
+        CampManager.tickCamps(level);
+        if (!gateOpen(level, gatePos)) {
+            helper.fail("калитка закрылась, хотя житель стоял за забором: " + describe(npc));
+            return;
+        }
+
+        npc.moveTo(center.getX() + 0.5D, center.getY(), center.getZ() + 0.5D);
+        npc.getNavigation().stop();
+        pollUntil(helper, 500, "вошедший житель закрыл калитку", helper::succeed, () -> {
+            CampManager.tickCamps(level);
+            if (gateOpen(level, gatePos)) {
+                throw new IllegalStateException("калитка ещё открыта: " + describe(npc));
+            }
+        });
+    }
+
+    /** Утром створку открывает житель — иначе снаружи не выйти на пост. */
+    @GameTest(template = "empty3x3x3", timeoutTicks = 400, batch = "campGateDutyOpen")
+    public static void civilian_opens_gate_by_day(GameTestHelper helper) {
+        platform(helper, 5);
+        ServerLevel level = helper.getLevel();
+        BlockPos center = helper.absolutePos(new BlockPos(2, 1, 2));
+        BlockPos gatePos = helper.absolutePos(new BlockPos(2, 1, 0));
+        placeGate(level, gatePos, false);
+
+        CampRecord camp = freshCamp(helper, "gametest_gate_duty_open", center, 2, gatePos);
+
+        BaseSurvivorNpcEntity npc = spawnNpc(helper, new BlockPos(2, 1, 3));
+        npc.setCampId(camp.getId());
+
+        level.setDayTime(DAY_TIME);
+        pollUntil(helper, 150, "утром житель открыл калитку", helper::succeed, () -> {
+            // Время в GameTest общее: соседние сцены его переставляют, поэтому
+            // день выставляем перед каждой сверкой.
+            level.setDayTime(DAY_TIME);
+            CampManager.tickCamps(level);
+            if (!gateOpen(level, gatePos)) {
+                throw new IllegalStateException("калитка ещё закрыта: " + describe(npc));
+            }
+        });
+    }
+
+    /**
+     * Свежая сцена: без NPC прошлых прогонов и без старых записей лагеря.
+     *
+     * <p>Мир GameTest переживает перезапуск, а записи лагерей хранятся в
+     * {@code CampSavedData} вечно. Старая запись, указывающая на ту же створку,
+     * переключала бы её напрямую — и проверка «закрыл житель» ничего не значила.
+     */
+    private static CampRecord freshCamp(GameTestHelper helper, String name,
+                                        BlockPos center, int radius, BlockPos gatePos) {
+        BlockPos from = helper.absolutePos(new BlockPos(-1, -2, -1));
+        BlockPos to = helper.absolutePos(new BlockPos(7, 4, 7)).offset(1, 1, 1);
+        AABB area = new AABB(from, to);
+        for (Entity leftover : helper.getLevel().getEntitiesOfClass(Entity.class, area,
+                entity -> entity instanceof Mob || entity instanceof ItemEntity)) {
+            leftover.discard();
+        }
+        CampSavedData data = CampSavedData.get(helper.getLevel());
+        for (CampRecord other : new ArrayList<>(data.getCamps())) {
+            if (name.equals(other.getName()) || gatePos.equals(other.getGatePos())) {
+                data.removeCamp(other.getId());
+            }
+        }
+        CampRecord camp = new CampRecord(name, center, radius, null);
+        camp.setGatePos(gatePos);
+        data.addCamp(camp);
+        return camp;
+    }
+
+    /** Створка с обеими половинами: тестовая арена не строит лагерь целиком. */
+    private static void placeGate(ServerLevel level, BlockPos gatePos, boolean open) {
+        level.setBlock(gatePos, Blocks.OAK_DOOR.defaultBlockState()
+                .setValue(DoorBlock.OPEN, open), 3);
+        level.setBlock(gatePos.above(), Blocks.OAK_DOOR.defaultBlockState()
+                .setValue(DoorBlock.HALF, DoubleBlockHalf.UPPER)
+                .setValue(DoorBlock.OPEN, open), 3);
+    }
+
+    private static boolean gateOpen(ServerLevel level, BlockPos gatePos) {
+        BlockState state = level.getBlockState(gatePos);
+        if (!(state.getBlock() instanceof DoorBlock)) {
+            throw new IllegalStateException("в точке ворот не дверь: " + gatePos);
+        }
+        return state.getValue(DoorBlock.OPEN);
     }
 
     private static void expectGate(ServerLevel level, BlockPos pos, long time,
