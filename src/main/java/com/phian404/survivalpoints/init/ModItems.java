@@ -38,6 +38,13 @@ public final class ModItems {
             ITEMS.register("mesh_gate", () -> new BlockItem(ModBlocks.MESH_GATE.get(),
                     new Item.Properties()));
 
+    public static final RegistryObject<Item> TENT_BLACK_ITEM =
+            ITEMS.register("tent_black", () -> new BlockItem(ModBlocks.TENT_BLACK.get(), new Item.Properties()));
+    public static final RegistryObject<Item> TENT_GREEN_ITEM =
+            ITEMS.register("tent_green", () -> new BlockItem(ModBlocks.TENT_GREEN.get(), new Item.Properties()));
+    public static final RegistryObject<Item> TENT_RED_ITEM =
+            ITEMS.register("tent_red", () -> new BlockItem(ModBlocks.TENT_RED.get(), new Item.Properties()));
+
     public static final RegistryObject<Item> POST_ITEM =
             ITEMS.register("post", () -> new BlockItem(ModBlocks.POST.get(), new Item.Properties()));
 
