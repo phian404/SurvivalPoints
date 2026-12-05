@@ -4,7 +4,9 @@ import com.phian404.survivalpoints.client.gun.NativeGunAimPose;
 import com.phian404.survivalpoints.client.gun.NpcReloadClientEvents;
 import com.phian404.survivalpoints.client.render.GuardianRenderer;
 import com.phian404.survivalpoints.client.render.SurvivorNpcRenderer;
+import com.phian404.survivalpoints.client.render.TentBlockEntityRenderer;
 import com.phian404.survivalpoints.init.ModBlocks;
+import com.phian404.survivalpoints.init.ModBlockEntities;
 import com.phian404.survivalpoints.init.ModEntities;
 import net.minecraft.client.renderer.ItemBlockRenderTypes;
 import net.minecraft.client.renderer.RenderType;
@@ -65,6 +67,7 @@ public final class ModEntityRenderers {
     public static void registerEntityRenderers(EntityRenderersEvent.RegisterRenderers event) {
         event.registerEntityRenderer(ModEntities.BASE_GUARDIAN.get(), GuardianRenderer::new);
         event.registerEntityRenderer(ModEntities.BASE_SURVIVOR.get(), SurvivorNpcRenderer::new);
+        event.registerBlockEntityRenderer(ModBlockEntities.TENT_BE.get(), TentBlockEntityRenderer::new);
     }
 
     /**
