@@ -1020,12 +1020,14 @@ public class CampGenerator {
      * @param plan   план (для позиции ворот и пола двора)
      */
     public static void createPostsFromPois(CampRecord record, CampSitePlanner.Plan plan) {
-        // Пост у ворот: на шаг внутрь двора от проёма. Створки ворот закрыты
-        // (DoorBlock с open=false), поэтому клетка снаружи недостижима для
-        // навигации: страж не мог встать на пост и оставался у стены. Внутри
-        // двора пол выровнен, и пост всегда достижим; смотрит страж наружу.
+        // Пост у ворот: снаружи, сбоку от проёма. Днём створка открыта
+        // (CampManager.updateGate), поэтому страж сам выходит из лагеря и
+        // встаёт рядом с калиткой, а не остаётся во дворе. Клетка лежит в
+        // коридоре подхода шириной CampSitePlanner.APPROACH_WIDTH, который
+        // редактор местности выравнивает по порогу двора.
         Direction gateFacing = plan.getGateFacing();
-        BlockPos gatePost = plan.getGatePos().relative(gateFacing.getOpposite());
+        BlockPos gatePost = plan.getGatePos().relative(gateFacing)
+                .relative(gateFacing.getClockWise());
         record.addPost(new CampPost(CampPost.Type.GATE, gatePost,
                 BaseGuardianEntity.yawToTarget(gateFacing.getStepX(), gateFacing.getStepZ())));
 

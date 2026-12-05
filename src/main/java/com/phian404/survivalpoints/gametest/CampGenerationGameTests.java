@@ -369,12 +369,17 @@ public class CampGenerationGameTests {
 
     /**
      * Пост у ворот создан из плана, а не из шаблона: он нужен всегда.
+     *
+     * <p>Страж стоит снаружи, сбоку от проёма: днём створка открыта, и он
+     * выходит из лагеря.
      */
     private static void expectGatePostExists(GameTestHelper helper, CampRecord record,
                                              CampSitePlanner.Plan plan) {
+        BlockPos expected = plan.getGatePos().relative(plan.getGateFacing())
+                .relative(plan.getGateFacing().getClockWise());
         for (CampPost post : record.getPosts()) {
             if (post.getType() == CampPost.Type.GATE) {
-                if (!post.getPos().equals(plan.getGatePos().relative(plan.getGateFacing().getOpposite()))) {
+                if (!post.getPos().equals(expected)) {
                     helper.fail("пост у ворот стоит не там: " + post.getPos());
                 }
                 return;
