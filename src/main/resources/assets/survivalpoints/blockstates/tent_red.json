@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "survivalpoints:block/tent_red"
+    },
+    "facing=east": {
+      "model": "survivalpoints:block/tent_red",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "survivalpoints:block/tent_red",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "survivalpoints:block/tent_red",
+      "y": 270
+    }
+  }
+}

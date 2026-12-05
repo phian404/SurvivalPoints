@@ -17,6 +17,9 @@ public class ModCreativeTabs {
                     .icon(() -> new ItemStack(ModItems.CAMP_RADIO_ITEM.get()))
                     .displayItems((params, output) -> {
                         output.accept(ModItems.CAMP_RADIO_ITEM.get());
+                        output.accept(ModItems.TENT_BLACK_ITEM.get());
+                        output.accept(ModItems.TENT_GREEN_ITEM.get());
+                        output.accept(ModItems.TENT_RED_ITEM.get());
                         output.accept(ModItems.POST_ITEM.get());
                         output.accept(ModItems.PLANK_SECTION_ITEM.get());
                         output.accept(ModItems.WIRE_SECTION_ITEM.get());

@@ -18,5 +18,8 @@
   "item.survivalpoints.base_survivor_spawn_egg": "Яйцо призыва выжившего",
   "item.survivalpoints.npc_debug_wand": "Палочка диагностики NPC",
   "item.survivalpoints.npc_role_swap_debug": "[DEBUG] Смена роли NPC",
-  "entity.survivalpoints.base_survivor": "Выживший"
+  "entity.survivalpoints.base_survivor": "Выживший",
+  "block.survivalpoints.tent_black": "Палатка (чёрная)",
+  "block.survivalpoints.tent_green": "Палатка (зелёная)",
+  "block.survivalpoints.tent_red": "Палатка (красная)"
 }

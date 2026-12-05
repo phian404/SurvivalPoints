@@ -4,6 +4,7 @@ import com.phian404.survivalpoints.SurvivalPointsMod;
 import com.phian404.survivalpoints.camp.block.CampGateBlock;
 import com.phian404.survivalpoints.camp.block.CampRadioBlock;
 import com.phian404.survivalpoints.camp.block.MeshGateBlock;
+import com.phian404.survivalpoints.camp.block.TentBlock;
 import com.phian404.survivalpoints.camp.block.fence.MeshSectionBlock;
 import com.phian404.survivalpoints.camp.block.fence.PlankSectionBlock;
 import com.phian404.survivalpoints.camp.block.fence.PostBlock;
@@ -36,6 +37,11 @@ public final class ModBlocks {
     /** Калитка из сетки: та же дверь 1×2, полотно — рабица лагеря. */
     public static final RegistryObject<Block> MESH_GATE =
             BLOCKS.register("mesh_gate", MeshGateBlock::new);
+
+    /** Три цветовых варианта одной палатки Blockbench. */
+    public static final RegistryObject<Block> TENT_BLACK = BLOCKS.register("tent_black", TentBlock::new);
+    public static final RegistryObject<Block> TENT_GREEN = BLOCKS.register("tent_green", TentBlock::new);
+    public static final RegistryObject<Block> TENT_RED = BLOCKS.register("tent_red", TentBlock::new);
 
     // === Модульные ограждения по спеке v1.1.7-final ===
     // Единственная система ограждений. Legacy camp_fence / camp_fence_post /
