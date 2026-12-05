@@ -155,8 +155,21 @@ public class GuardPostGoal extends Goal {
             return false;
         }
         // Смена фазы суток меняет и пост: гол уступает, canUse выберет новый.
-        return CampSchedule.of(level) == this.phase
-                && (this.derived || this.postStillInCamp(level));
+        CampSchedule current = CampSchedule.of(level);
+        if (current != this.phase) {
+            return false;
+        }
+        // Ночью, войдя во двор, страж меняет клетку у калитки на вышку.
+        if (this.derived && current == CampSchedule.NIGHT) {
+            CampRecord camp = camp(level);
+            if (camp != null && insideYard(camp, this.guardian.blockPosition())) {
+                CampPost tower = towerFor(camp);
+                if (tower != null && !towerAlreadyFailed(tower)) {
+                    return false;
+                }
+            }
+        }
+        return this.derived || this.postStillInCamp(level);
     }
 
     @Override
@@ -341,12 +354,12 @@ public class GuardPostGoal extends Goal {
     /**
      * Пост на текущую фазу суток.
      *
-     * <p>Днём — свой назначенный пост у ворот или стены; ночью — место во дворе
-     * у калитки изнутри (вышка только там, где двора нет вовсе); вечером постов
-     * нет — стража отдыхает.
+     * <p>Днём — свой назначенный пост у ворот или стены; ночью — вышка, но
+     * заходить на неё страж идёт изнутри двора (пока он за забором, его пост —
+     * клетка у калитки изнутри); вечером постов нет — стража отдыхает.
      *
-     * <p>Ночью страж обязан оказаться во дворе: пост за воротами и вышка без
-     * подъёма заменяются клеткой у калитки изнутри.
+     * <p>Недостижимая вышка запоминается до конца фазы, и тогда страж остаётся
+     * на ночной клетке у калитки, а не обходит забор снаружи.
      */
     @Nullable
     private Choice preferredPost(ServerLevel level, CampRecord camp, CampSchedule current) {
@@ -358,15 +371,20 @@ public class GuardPostGoal extends Goal {
             own = null;
         }
         if (current == CampSchedule.NIGHT) {
-            // Ночью страж несёт службу только во дворе: пост за воротами —
-            // дневной, а поход на вышку без подъёма уводил его за забор мимо
-            // створки, и калитка оставалась открытой.
+            // Ночной пост — вышка, но брать её страж идёт только изнутри двора:
+            // пока он за забором, дорога к настилу уводит его мимо створки, и
+            // калитка остаётся открытой. Войдя, он сменит клетку у калитки на
+            // вышку — canContinueToUse перезапускает гол.
+            CampPost tower = towerFor(camp);
+            boolean towerReady = tower != null && !towerAlreadyFailed(tower);
+            if (towerReady && insideYard(camp, this.guardian.blockPosition())) {
+                return new Choice(tower, false);
+            }
             CampPost inside = insidePost(level, camp);
             if (inside != null) {
                 return new Choice(inside, true);
             }
-            CampPost tower = towerFor(camp);
-            if (tower != null && !towerAlreadyFailed(tower)) {
+            if (towerReady) {
                 return new Choice(tower, false);
             }
             return own == null ? null : new Choice(own, false);

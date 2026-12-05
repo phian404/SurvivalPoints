@@ -319,8 +319,8 @@
 			}
 		},
 		{
-			"from": [3, 0.5, 8],
-			"to": [13, 22, 8],
+			"from": [5, 0.5, 8],
+			"to": [11, 9, 8],
 			"rotation": {"origin": [8, 8, 8], "axis": "y", "angle": 45, "rescale": true},
 			"shade": false,
 			"faces": {
@@ -329,8 +329,8 @@
 			}
 		},
 		{
-			"from": [8, 0.5, 3],
-			"to": [8, 22, 13],
+			"from": [8, 0.5, 5],
+			"to": [8, 9, 11],
 			"rotation": {"origin": [8, 8, 8], "axis": "y", "angle": 45, "rescale": true},
 			"shade": false,
 			"faces": {

@@ -51,27 +51,27 @@ public final class BarrelBlock extends Block {
         double fire = pos.getY() + FIRE_Y;
         double rim = pos.getY() + RIM_Y;
 
-        // Пламя на дне: частицы поднимаются изнутри бочки и выходят над кромкой.
-        if (random.nextInt(3) == 0) {
-            int count = 1 + random.nextInt(2);
-            for (int i = 0; i < count; i++) {
-                level.addParticle(ParticleTypes.FLAME,
+        // Пламя небольшое и только на дне: сама бочка костром не становится.
+        if (random.nextInt(6) == 0) {
+            level.addParticle(ParticleTypes.FLAME,
+                    x + (random.nextDouble() - 0.5D) * SPREAD,
+                    fire + random.nextDouble() * 0.1D,
+                    z + (random.nextDouble() - 0.5D) * SPREAD,
+                    0.0D, 0.02D, 0.0D);
+        }
+        // Дым гуще, чем у костра: клубы идут из горловины пачками, а не по одному.
+        if (random.nextFloat() < 0.5F) {
+            int puffs = 2 + random.nextInt(2);
+            for (int i = 0; i < puffs; i++) {
+                level.addParticle(ParticleTypes.CAMPFIRE_COSY_SMOKE,
                         x + (random.nextDouble() - 0.5D) * SPREAD,
-                        fire + random.nextDouble() * 0.15D,
+                        rim - RIM_INWARD + random.nextDouble() * 0.4D,
                         z + (random.nextDouble() - 0.5D) * SPREAD,
-                        0.0D, 0.02D, 0.0D);
+                        0.0D, 0.06D + random.nextDouble() * 0.04D, 0.0D);
             }
         }
-        // Дым — с частотой костра: косой дым и обычный дымок.
-        if (random.nextInt(4) == 0) {
-            level.addParticle(ParticleTypes.CAMPFIRE_COSY_SMOKE,
-                    x + (random.nextDouble() - 0.5D) * SPREAD * 0.5D,
-                    rim - RIM_INWARD,
-                    z + (random.nextDouble() - 0.5D) * SPREAD * 0.5D,
-                    0.0D, 0.07D, 0.0D);
-        }
-        if (random.nextInt(4) == 0) {
-            level.addParticle(ParticleTypes.SMOKE,
+        if (random.nextInt(3) == 0) {
+            level.addParticle(ParticleTypes.LARGE_SMOKE,
                     x + (random.nextDouble() - 0.5D) * SPREAD,
                     rim - RIM_INWARD,
                     z + (random.nextDouble() - 0.5D) * SPREAD,
