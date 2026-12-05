@@ -306,6 +306,47 @@ public class CampScheduleGameTests {
     }
 
     /**
+     * Открыв калитку утром, страж сразу уходит на пост снаружи.
+     *
+     * <p>Пост у ворот стоит за забором, поэтому после открытия страж должен
+     * выйти из лагеря, а не стоять у створки несколько секунд.
+     */
+    @GameTest(template = "empty3x3x3", timeoutTicks = 900, batch = "campGateDutyMorning")
+    public static void guard_reaches_post_after_opening(GameTestHelper helper) {
+        platform(helper, 7);
+        ServerLevel level = helper.getLevel();
+        BlockPos center = helper.absolutePos(new BlockPos(3, 1, 3));
+        BlockPos gatePos = helper.absolutePos(new BlockPos(3, 1, 1));
+        BlockPos postPos = helper.absolutePos(new BlockPos(3, 1, 0));
+        placeGate(level, gatePos, false);
+
+        CampRecord camp = freshCamp(helper, "gametest_gate_morning", center, 3, gatePos);
+        CampPost post = new CampPost(CampPost.Type.GATE, postPos, 180.0F);
+        camp.addPost(post);
+
+        BaseGuardianEntity guard = spawnGuardian(helper, new BlockPos(3, 1, 5));
+        camp.assignGuardian(guard.getIdentityId(), post);
+        guard.setCampId(camp.getId());
+        guard.setCampPostId(post.getId());
+
+        level.setDayTime(DAY_TIME);
+        pollUntil(helper, 200, "утром страж открыл калитку", () -> {
+            pollUntil(helper, 100, "после открытия страж сразу вышел на пост", helper::succeed, () -> {
+                level.setDayTime(DAY_TIME);
+                if (horizontalSqr(guard.blockPosition(), postPos) > 4.0D) {
+                    throw new IllegalStateException("страж ещё не на посту: " + describeGuard(guard));
+                }
+            });
+        }, () -> {
+            level.setDayTime(DAY_TIME);
+            CampManager.tickCamps(level);
+            if (!gateOpen(level, gatePos)) {
+                throw new IllegalStateException("калитка ещё закрыта: " + describeGuard(guard));
+            }
+        });
+    }
+
+    /**
      * Закрыв створку ночью, житель ложится спать, а не стоит во дворе.
      *
      * <p>Дежурство — временная задача: после неё житель обязан вернуться к
