@@ -4,7 +4,7 @@
     "0": "minecraft:block/green_wool",
     "1": "minecraft:block/white_wool",
     "2": "minecraft:block/oak_planks",
-    "3": "minecraft:block/white_wool",
+    "3": "minecraft:entity/bed/white",
     "particle": "minecraft:block/green_wool"
   },
   "elements": [
