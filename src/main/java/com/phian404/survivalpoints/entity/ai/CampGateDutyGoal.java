@@ -41,7 +41,7 @@ public final class CampGateDutyGoal extends Goal {
     /** Сколько тиков стоять у створки, прежде чем тянуться к ней. */
     private static final int ACT_TICKS = 5;
     /** Сколько ещё ждать освобождения проёма, прежде чем уступить другому. */
-    private static final int ACT_WAIT_MAX = 100;
+    private static final int ACT_WAIT_MAX = 400;
 
     private final BaseSurvivorEntity npc;
 

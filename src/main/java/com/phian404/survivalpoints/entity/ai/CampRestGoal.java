@@ -34,7 +34,7 @@ public class CampRestGoal extends Goal {
     private static final int REPATH_TICKS = 20;
 
     /** Сколько тиков идти к месту отдыха, прежде чем остановиться на месте. */
-    private static final int GATHER_TIMEOUT = 400;
+    private static final int GATHER_TIMEOUT = 120;
 
     /** Радиус разброса мест отдыха вокруг центра лагеря (блоки). */
     private static final int SPREAD = 2;
@@ -119,6 +119,15 @@ public class CampRestGoal extends Goal {
         if (this.walkingTicks > GATHER_TIMEOUT) {
             // Не дошёл: путь перекрыт или место занято. Отдыхаем там, где стоим,
             // но не кружим по лагерю всю ночь.
+            this.arrived = true;
+            rest();
+            return;
+        }
+        if (this.npc.getNavigation().isDone() && this.walkingTicks > REPATH_TICKS
+                && this.npc.position().distanceToSqr(this.spot.getX() + 0.5D, this.spot.getY(),
+                        this.spot.getZ() + 0.5D) <= 16.0D) {
+            // Место занято или путь упёрся: уже стоим в кругу отдыхающих —
+            // ложимся рядом, а не ждём у моря погоды.
             this.arrived = true;
             rest();
             return;
