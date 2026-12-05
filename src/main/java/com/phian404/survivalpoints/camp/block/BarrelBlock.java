@@ -113,9 +113,9 @@ public final class BarrelBlock extends Block {
                     z + (random.nextDouble() - 0.5D) * SPREAD,
                     0.0D, 0.02D, 0.0D);
         }
-        // Дым гуще, чем у костра: клубы идут из горловины пачками, а не по одному.
-        if (random.nextFloat() < 0.5F) {
-            int puffs = 2 + random.nextInt(2);
+        // Дым из горловины пачками, но заметно реже прежнего.
+        if (random.nextFloat() < 0.3F) {
+            int puffs = 1 + random.nextInt(2);
             for (int i = 0; i < puffs; i++) {
                 level.addParticle(ParticleTypes.CAMPFIRE_COSY_SMOKE,
                         x + (random.nextDouble() - 0.5D) * SPREAD,
@@ -124,7 +124,7 @@ public final class BarrelBlock extends Block {
                         0.0D, 0.06D + random.nextDouble() * 0.04D, 0.0D);
             }
         }
-        if (random.nextInt(3) == 0) {
+        if (random.nextInt(5) == 0) {
             level.addParticle(ParticleTypes.LARGE_SMOKE,
                     x + (random.nextDouble() - 0.5D) * SPREAD,
                     rim - RIM_INWARD,
