@@ -3,6 +3,7 @@ package com.phian404.survivalpoints.camp;
 import com.phian404.survivalpoints.camp.farm.CampFarmManager;
 import com.phian404.survivalpoints.camp.gen.CampGenerator;
 import com.phian404.survivalpoints.camp.gen.CampPopulation;
+import com.phian404.survivalpoints.camp.layout.CampBorder;
 import com.phian404.survivalpoints.camp.model.CampModuleSlot;
 import com.phian404.survivalpoints.camp.model.CampRecord;
 import com.phian404.survivalpoints.camp.model.CampSavedData;
@@ -18,6 +19,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 import javax.annotation.Nullable;
@@ -419,6 +421,15 @@ public static void clearRuntimeState() {
 
 
     /**
+     * Насколько далеко от забора искать жителя, чтобы не запереть его снаружи.
+     *
+     * <p>С запасом на погоню: цель страж сбрасывает дальше
+     * {@code GuardianTuning.TARGET_DROP_DISTANCE} (24), а сама территория
+     * лагеря выходит за забор на {@code CampTuning.CAMP_TERRITORY_MARGIN}.
+     */
+    private static final int GATE_RETURN_REACH = 48;
+
+    /**
      * Ворота: с 18:00 (фаза EVENING) закрыты, открываются при переходе в DAY.
      *
      * <p>Створка одна, в центре проёма. {@code setOpen} переключает обе
@@ -428,10 +439,47 @@ public static void clearRuntimeState() {
      *
      * <p>Расписание важнее «ночи»: так створки не закрываются позже, чем
      * темнеет, и открываются ровно утром, а не по {@code isNight()}.
+     *
+     * <p>Закрытая створка не запирает жителя снаружи: пока кто-то из лагеря
+     * стоит за забором (днём это страж на посту у ворот), калитка ждёт его
+     * возвращения. Иначе вечером он оказался бы отрезан до утра.
      */
     private static void updateGate(ServerLevel level, CampRecord record, CampSchedule schedule) {
         boolean open = schedule == CampSchedule.DAY && !record.isClosed();
+        if (!open && !record.isClosed() && npcOutside(level, record)) {
+            open = true;
+        }
         setGateOpen(level, record.getGatePos(), open);
+    }
+
+    /**
+     * Есть ли житель этого лагеря за забором.
+     *
+     * <p>Полоса в одну клетку внутри забора (сам забор и клетка под ним)
+     * двором не считается, поэтому житель, идущий через створку, калитку
+     * держит открытой — она закрывается, только когда он действительно вошёл.
+     *
+     * @param level  серверный уровень
+     * @param record лагерь
+     * @return {@code true}, если хотя бы один житель лагеря стоит снаружи
+     */
+    private static boolean npcOutside(ServerLevel level, CampRecord record) {
+        BlockPos center = record.getCenter();
+        int radius = record.getRadius();
+        int reach = radius + GATE_RETURN_REACH;
+        AABB bounds = new AABB(
+                center.getX() - reach, level.getMinBuildHeight(), center.getZ() - reach,
+                center.getX() + reach + 1, level.getMaxBuildHeight(), center.getZ() + reach + 1);
+        for (BaseSurvivorEntity npc : level.getEntitiesOfClass(BaseSurvivorEntity.class, bounds)) {
+            if (!record.getId().equals(npc.getCampId())) {
+                continue;
+            }
+            BlockPos pos = npc.blockPosition();
+            if (!CampBorder.inside(pos.getX() - center.getX(), pos.getZ() - center.getZ(), radius, 1)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
