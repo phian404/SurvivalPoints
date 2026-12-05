@@ -42,4 +42,21 @@ class CampBorderTest {
         assertTrue(CampBorder.inside(9, 9, 10, 1), "внутри отступа");
         assertFalse(CampBorder.inside(10, 10, 10, 1), "сам забор при отступе");
     }
+
+    @Test
+    void territory_is_the_courtyard_plus_the_margin() {
+        // Двор 10 и полоса 10: территория — квадрат со стороной 41 клетка.
+        assertTrue(CampBorder.territory(0, 0, 10, 10), "центр");
+        assertTrue(CampBorder.territory(10, 0, 10, 10), "забор");
+        assertTrue(CampBorder.territory(20, 0, 10, 10), "край полосы за забором");
+        assertTrue(CampBorder.territory(20, -20, 10, 10), "угол территории");
+        assertFalse(CampBorder.territory(21, 0, 10, 10), "за территорией");
+        assertFalse(CampBorder.territory(0, 21, 10, 10), "за территорией");
+    }
+
+    @Test
+    void zero_margin_makes_territory_equal_to_the_courtyard() {
+        assertTrue(CampBorder.territory(10, 10, 10, 0), "угол забора");
+        assertFalse(CampBorder.territory(11, 0, 10, 0), "сразу за забором");
+    }
 }
