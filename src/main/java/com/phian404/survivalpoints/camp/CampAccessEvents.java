@@ -1,0 +1,113 @@
+package com.phian404.survivalpoints.camp;
+
+import com.phian404.survivalpoints.SurvivalPointsMod;
+import com.phian404.survivalpoints.camp.model.CampRecord;
+import net.minecraft.ChatFormatting;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.Container;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.block.AbstractFurnaceBlock;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraftforge.common.capabilities.ForgeCapabilities;
+import net.minecraftforge.event.entity.player.PlayerInteractEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+
+/**
+ * Ограничение доступа к интерактивным блокам в чужих лагерях.
+ *
+ * <p>Владелец личного лагеря сохраняет доступ. Общие лагеря (owner == null)
+ * считаются чужими для всех игроков. В творческом режиме ограничение не действует.
+ *
+ * <p>Защита определяется по возможностям блока, а не по списку конкретных
+ * контейнеров: учитываются Container, меню блока и Forge ITEM_HANDLER.
+ * Обычный верстак Minecraft — единственное исключение среди блоков с меню.
+ */
+@Mod.EventBusSubscriber(modid = SurvivalPointsMod.MOD_ID, bus = Mod.EventBusSubscriber.Bus.FORGE)
+public final class CampAccessEvents {
+
+    private static final Component DENIED_MESSAGE = Component.literal(
+            "Вы не можете пользоваться этим в чужих лагерях"
+    ).withStyle(ChatFormatting.RED);
+
+    private static final ResourceLocation TACZ_GUN_SMITH_TABLE =
+            new ResourceLocation("tacz", "gun_smith_table");
+    private static final ResourceLocation TACZ_AMMO_WORKBENCH =
+            new ResourceLocation("tacz", "ammo_workbench");
+
+    private CampAccessEvents() {
+    }
+
+    @SubscribeEvent
+    public static void onRightClickBlock(PlayerInteractEvent.RightClickBlock event) {
+        Player player = event.getEntity();
+
+        if (player.level().isClientSide || player.isCreative()
+                || !(player instanceof ServerPlayer serverPlayer)
+                || !(player.level() instanceof ServerLevel level)) {
+            return;
+        }
+
+        BlockPos pos = event.getPos();
+        CampRecord camp = CampManager.findCampAt(level, pos);
+        if (camp == null || serverPlayer.getUUID().equals(camp.getOwner())) {
+            return;
+        }
+
+        BlockState state = level.getBlockState(pos);
+        if (!isRestrictedBlock(level, pos, state, event)) {
+            return;
+        }
+
+        event.setCanceled(true);
+        event.setUseBlock(net.minecraftforge.eventbus.api.Event.Result.DENY);
+        event.setUseItem(net.minecraftforge.eventbus.api.Event.Result.DENY);
+        serverPlayer.displayClientMessage(DENIED_MESSAGE, true);
+    }
+
+    private static boolean isRestrictedBlock(ServerLevel level, BlockPos pos,
+                                             BlockState state,
+                                             PlayerInteractEvent.RightClickBlock event) {
+        // Разрешён только стандартный верстак Minecraft.
+        if (state.is(Blocks.CRAFTING_TABLE)) {
+            return false;
+        }
+
+        // Явная страховка для верстаков TaCZ: они блокируются даже если
+        // конкретная версия мода не предоставляет стандартный MenuProvider.
+        ResourceLocation blockId = BuiltInRegistries.BLOCK.getKey(state.getBlock());
+        if (TACZ_GUN_SMITH_TABLE.equals(blockId) || TACZ_AMMO_WORKBENCH.equals(blockId)) {
+            return true;
+        }
+
+        // Ванильные печи, коптильни и плавильные печи.
+        if (state.getBlock() instanceof AbstractFurnaceBlock) {
+            return true;
+        }
+
+        // Контейнерные BlockEntity (сундуки, бочки и большинство модовых хранилищ).
+        BlockEntity blockEntity = level.getBlockEntity(pos);
+        if (blockEntity instanceof Container) {
+            return true;
+        }
+
+        // Любой блок, открывающий собственное меню, закрыт по умолчанию.
+        // Это покрывает модовые хранилища, печи и интерактивные рабочие станции.
+        if (state.getMenuProvider(level, pos) != null) {
+            return true;
+        }
+
+        // Дополнительная поддержка модовых хранилищ, реализованных через
+        // Forge capability, но не через Container или MenuProvider.
+        return blockEntity != null
+                && (blockEntity.getCapability(ForgeCapabilities.ITEM_HANDLER, event.getFace()).isPresent()
+                || blockEntity.getCapability(ForgeCapabilities.ITEM_HANDLER, null).isPresent());
+    }
+}
