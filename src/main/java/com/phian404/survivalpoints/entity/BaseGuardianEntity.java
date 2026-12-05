@@ -11,6 +11,7 @@ import com.phian404.survivalpoints.entity.role.SurvivorRole;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.damagesource.DamageSource;
 
+import com.phian404.survivalpoints.entity.ai.CampGateDutyGoal;
 import com.phian404.survivalpoints.entity.ai.GuardianEatBreadGoal;
 import com.phian404.survivalpoints.entity.ai.GuardianLookAtPlayerGoal;
 import com.phian404.survivalpoints.entity.ai.GuardianMeleeAttackGoal;
@@ -532,6 +533,9 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         this.goalSelector.addGoal(1, new GuardianMeleeAttackGoal(this));   // меч
         this.goalSelector.addGoal(2, new GuardianRangedAttackGoal(this));  // арбалет
         this.goalSelector.addGoal(3, new GuardianEatBreadGoal(this));      // еда
+        // Калитка: сразу после еды и выше отдыха. Днём страж открывает её,
+        // чтобы выйти на пост, вечером закрывает за собой, возвращаясь в лагерь.
+        this.goalSelector.addGoal(3, new CampGateDutyGoal(this));
         this.goalSelector.addGoal(4, new CampRestGoal(this, true));        // вечерний отдых
         this.goalSelector.addGoal(4, new GuardPostGoal(this));             // пост
         this.goalSelector.addGoal(4, new CampRestrictedRandomStrollGoal(this, 1.0D));     // покой

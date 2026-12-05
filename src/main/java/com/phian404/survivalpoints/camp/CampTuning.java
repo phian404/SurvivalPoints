@@ -143,6 +143,38 @@ public final class CampTuning {
     /** Радиус, в котором вышка считается ретранслятором чужого лагеря. */
     public static final int CAMP_RETRANSMITTER_RADIUS = 48;
 
+    // ==================== Калитка ====================
+
+    /**
+     * Сколько тиков задача о створке ждёт свободного жителя.
+     *
+     * <p>Потом створка переключается напрямую: лучше страж без прохода через
+     * створку, чем открытая на ночь калитка. 200 тиков — те же 10 секунд, что
+     * у резервации фермы.
+     */
+    public static final int CAMP_GATE_DUTY_TIMEOUT = 200;
+
+    /** Сколько тиков первое окно задачи принадлежит стражу лагеря. */
+    public static final int CAMP_GATE_GUARD_WINDOW = 100;
+
+    /** Сколько тиков створка не предлагается жителю, отказавшемуся от задачи. */
+    public static final int CAMP_GATE_DUTY_COOLDOWN = 200;
+
+    /** Предельный cooldown отказа: житель не зацикливается на одной створке. */
+    public static final int CAMP_GATE_DUTY_MAX_COOLDOWN = 600;
+
+    /** Сколько тиков резервация исполнителя считается живой. */
+    public static final int CAMP_GATE_RESERVATION_TTL = 200;
+
+    /**
+     * Насколько далеко от забора искать жителя, чтобы не запереть его снаружи.
+     *
+     * <p>С запасом на погоню: цель страж сбрасывает дальше
+     * {@code GuardianTuning.TARGET_DROP_DISTANCE} (24), а сама территория
+     * лагеря выходит за забор на {@code CampTuning.CAMP_TERRITORY_MARGIN}.
+     */
+    public static final int CAMP_GATE_RETURN_REACH = 48;
+
     // ==================== Прочее ====================
 
     /** Как часто тикают лагеря (раз в секунду). */
