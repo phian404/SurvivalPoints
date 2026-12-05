@@ -7,6 +7,9 @@ import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.EntityBlock;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import com.phian404.survivalpoints.camp.blockentity.TentBlockEntity;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.RenderShape;
@@ -21,13 +24,18 @@ import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
 /** Большая палатка, размещаемая одним блоком-якорем в центре footprint 3×3. */
-public final class TentBlock extends Block {
+public final class TentBlock extends Block implements EntityBlock {
     public static final DirectionProperty FACING = BlockStateProperties.HORIZONTAL_FACING;
     private static final VoxelShape TENT_SHAPE = Block.box(-15.0D, 0.0D, -16.0D, 31.0D, 30.0D, 32.0D);
 
     public TentBlock() {
         super(BlockBehaviour.Properties.of().strength(0.8F).sound(SoundType.WOOL).noOcclusion());
         registerDefaultState(stateDefinition.any().setValue(FACING, Direction.NORTH));
+    }
+
+    @Override
+    public BlockEntity newBlockEntity(BlockPos pos, BlockState state) {
+        return new TentBlockEntity(pos, state);
     }
 
     @Override
