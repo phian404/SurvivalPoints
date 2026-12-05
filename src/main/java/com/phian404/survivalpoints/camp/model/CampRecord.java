@@ -99,6 +99,9 @@ public class CampRecord {
      */
     private boolean populationInitialized = false;
 
+    /** Был ли в лагере хотя бы один успешно созданный житель. */
+    private boolean hadResidents = false;
+
     /** Отношения с другими лагерями: id лагеря → отношение. */
     private final Map<UUID, CampRelation> relations = new HashMap<>();
 
@@ -388,6 +391,7 @@ public class CampRecord {
     public void addResident(UUID identityId) {
         if (!this.residents.contains(identityId)) {
             this.residents.add(identityId);
+            this.hadResidents = true;
         }
     }
 
@@ -456,6 +460,11 @@ public class CampRecord {
 
     public void setPopulationInitialized(boolean populationInitialized) {
         this.populationInitialized = populationInitialized;
+    }
+
+    /** Был ли лагерь хотя бы однажды заселён успешно созданным NPC. */
+    public boolean hasEverHadResidents() {
+        return this.hadResidents;
     }
 
     // ==================== Ресурсы ====================
@@ -628,6 +637,7 @@ public class CampRecord {
             tag.putUUID("Leader", this.leaderIdentityId);
         }
         tag.putBoolean("PopulationInitialized", this.populationInitialized);
+        tag.putBoolean("HadResidents", this.hadResidents);
 
         ListTag relationList = new ListTag();
         for (Map.Entry<UUID, CampRelation> entry : this.relations.entrySet()) {
@@ -699,6 +709,9 @@ public class CampRecord {
         }
         record.leaderIdentityId = tag.hasUUID("Leader") ? tag.getUUID("Leader") : null;
         record.populationInitialized = tag.getBoolean("PopulationInitialized");
+        // Совместимость со старыми сохранениями: наличие текущих жителей
+        // однозначно подтверждает, что лагерь уже был заселён.
+        record.hadResidents = tag.getBoolean("HadResidents") || !record.residents.isEmpty();
 
         ListTag relationList = tag.getList("Relations", Tag.TAG_COMPOUND);
         for (int i = 0; i < relationList.size(); i++) {
