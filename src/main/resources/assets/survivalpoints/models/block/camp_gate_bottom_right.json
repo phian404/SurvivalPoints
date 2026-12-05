@@ -1,7 +1,21 @@
 {
-  "parent": "minecraft:block/iron_door_bottom_right",
+  "ambientocclusion": false,
   "textures": {
+    "particle": "#bottom",
     "bottom": "minecraft:block/iron_door_bottom",
     "top": "minecraft:block/iron_door_top"
-  }
+  },
+  "elements": [
+    {
+      "from": [6.5, 0, 0],
+      "to": [9.5, 16, 16],
+      "faces": {
+        "down": {"uv": [0, 13, 16, 16], "texture": "#bottom", "rotation": 90},
+        "north": {"uv": [3, 0, 0, 16], "texture": "#bottom"},
+        "south": {"uv": [0, 0, 3, 16], "texture": "#bottom"},
+        "west": {"uv": [16, 0, 0, 16], "texture": "#bottom"},
+        "east": {"uv": [0, 0, 16, 16], "texture": "#bottom"}
+      }
+    }
+  ]
 }

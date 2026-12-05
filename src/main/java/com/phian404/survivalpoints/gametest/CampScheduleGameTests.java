@@ -266,6 +266,83 @@ public class CampScheduleGameTests {
     }
 
     /**
+     * Ночью створку закрывает страж, а не ждёт до предохранителя.
+     *
+     * <p>Страж стоит снаружи у ворот; задача должна доводить его до створки
+     * через двор, а не оставлять топтаться у поста.
+     */
+    @GameTest(template = "empty3x3x3", timeoutTicks = 900, batch = "campGateDutyGuard")
+    public static void guard_closes_gate_at_night(GameTestHelper helper) {
+        platform(helper, 7);
+        ServerLevel level = helper.getLevel();
+        BlockPos center = helper.absolutePos(new BlockPos(3, 1, 3));
+        BlockPos gatePos = helper.absolutePos(new BlockPos(3, 1, 0));
+        BlockPos towerPos = helper.absolutePos(new BlockPos(6, 1, 3));
+        placeGate(level, gatePos, true);
+
+        CampRecord camp = freshCamp(helper, "gametest_gate_guard", center, 3, gatePos);
+        CampPost gate = new CampPost(CampPost.Type.GATE, gatePos, 0.0F);
+        CampPost tower = new CampPost(CampPost.Type.TOWER, towerPos, 0.0F);
+        camp.addPost(gate);
+        camp.addPost(tower);
+
+        BaseGuardianEntity guard = spawnGuardian(helper, new BlockPos(5, 1, 5));
+        camp.assignGuardian(guard.getIdentityId(), gate);
+        guard.setCampId(camp.getId());
+        guard.setCampPostId(gate.getId());
+
+        level.setDayTime(NIGHT_TIME);
+        pollUntil(helper, 600, "ночью страж закрыл калитку", helper::succeed, () -> {
+            level.setDayTime(NIGHT_TIME);
+            CampManager.tickCamps(level);
+            if (gateOpen(level, gatePos)) {
+                throw new IllegalStateException("калитка ещё открыта: " + describeGuard(guard));
+            }
+            if (guard.blockPosition().distSqr(gatePos) > 9) {
+                throw new IllegalStateException("створку закрыл предохранитель, страж далеко: "
+                        + describeGuard(guard));
+            }
+        });
+    }
+
+    /**
+     * Закрыв створку ночью, житель ложится спать, а не стоит во дворе.
+     *
+     * <p>Дежурство — временная задача: после неё житель обязан вернуться к
+     * обычному распорядку, иначе он торчит посреди лагеря всю ночь.
+     */
+    @GameTest(template = "empty3x3x3", timeoutTicks = 900, batch = "campGateDutySleep")
+    public static void civilian_sleeps_after_closing_gate(GameTestHelper helper) {
+        platform(helper, 5);
+        ServerLevel level = helper.getLevel();
+        BlockPos center = helper.absolutePos(new BlockPos(2, 1, 2));
+        BlockPos gatePos = helper.absolutePos(new BlockPos(2, 1, 0));
+        placeGate(level, gatePos, true);
+
+        CampRecord camp = freshCamp(helper, "gametest_gate_duty_sleep", center, 2, gatePos);
+
+        BaseSurvivorNpcEntity npc = spawnNpc(helper, new BlockPos(2, 1, 3));
+        npc.setCampId(camp.getId());
+
+        level.setDayTime(NIGHT_TIME);
+        pollUntil(helper, 300, "ночью житель закрыл калитку", () -> {
+            pollUntil(helper, 300, "после дежурства житель лёг спать", helper::succeed, () -> {
+                level.setDayTime(NIGHT_TIME);
+                if (npc.getPose() != Pose.SLEEPING || restGoal(npc) == null) {
+                    throw new IllegalStateException("житель не спит: " + describe(npc)
+                            + " isSleeping=" + npc.isSleeping());
+                }
+            });
+        }, () -> {
+            level.setDayTime(NIGHT_TIME);
+            CampManager.tickCamps(level);
+            if (gateOpen(level, gatePos)) {
+                throw new IllegalStateException("калитка ещё открыта: " + describe(npc));
+            }
+        });
+    }
+
+    /**
      * Свежая сцена: без NPC прошлых прогонов и без старых записей лагеря.
      *
      * <p>Мир GameTest переживает перезапуск, а записи лагерей хранятся в
