@@ -43,6 +43,10 @@ public final class ModEntityRenderers {
         cutout(ModBlocks.CAMP_GATE.get());
         cutout(ModBlocks.MESH_GATE.get());
 
+        // Бочка: в текстуре есть прозрачная область, поэтому cutout, иначе
+        // на границах UV-областей прозрачные пиксели дают тёмные края.
+        cutout(ModBlocks.BARREL.get());
+
         // Модульные ограждения (спека v1.1.7-final, D-14):
         // wire, mesh и sheet — cutout: в их текстурах есть прозрачные пиксели.
         // При solid-рендере альфа игнорируется и прозрачные пиксели становятся чёрными.
