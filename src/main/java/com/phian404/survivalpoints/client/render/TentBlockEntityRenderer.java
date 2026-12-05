@@ -22,6 +22,9 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 public final class TentBlockEntityRenderer implements BlockEntityRenderer<TentBlockEntity> {
     private static final Material WHITE_BED = Sheets.BED_TEXTURES[DyeColor.WHITE.getId()];
 
+    // The vanilla bed texture and BedRenderer model use a 64x64 texture.
+    private static final float BED_TEXTURE_SIZE = 64.0F;
+
     public TentBlockEntityRenderer(BlockEntityRendererProvider.Context context) {
     }
 
@@ -48,7 +51,7 @@ public final class TentBlockEntityRenderer implements BlockEntityRenderer<TentBl
         VertexConsumer consumer = WHITE_BED.buffer(bufferSource, RenderType::entityCutoutNoCull);
 
         // These are the two original #3 elements from tent_base.json.
-        // Coordinates and per-face UV rectangles are kept in Blockbench units.
+        // UV rectangles and per-face rotations are copied from the Blockbench source.
         renderBox(poseStack, consumer, packedLight, packedOverlay,
                 0, 1, 9, 16, 2, 25,
                 new FaceUv(
@@ -104,18 +107,16 @@ public final class TentBlockEntityRenderer implements BlockEntityRenderer<TentBl
     private static void face(PoseStack.Pose pose, VertexConsumer consumer,
                              int light, int overlay, float[][] vertices,
                              float[] uv, int rotation, float nx, float ny, float nz) {
-        int offset = (rotation / 90) & 3;
-        float[][] uvCorners = {
-                {uv[0], uv[1]}, {uv[2], uv[1]},
-                {uv[2], uv[3]}, {uv[0], uv[3]}
-        };
-
         for (int i = 0; i < 4; i++) {
-            float[] tex = uvCorners[(i + offset) & 3];
+            // Match Minecraft's BlockFaceUV#getU/getV corner selection exactly.
+            int shiftedIndex = (i + rotation / 90) & 3;
+            float u = shiftedIndex == 0 || shiftedIndex == 1 ? uv[0] : uv[2];
+            float v = shiftedIndex == 0 || shiftedIndex == 3 ? uv[1] : uv[3];
+
             consumer.vertex(pose.pose(), vertices[i][0] / 16.0F, vertices[i][1] / 16.0F,
                             vertices[i][2] / 16.0F)
                     .color(255, 255, 255, 255)
-                    .uv(tex[0] / 16.0F, tex[1] / 16.0F)
+                    .uv(u / BED_TEXTURE_SIZE, v / BED_TEXTURE_SIZE)
                     .overlayCoords(overlay)
                     .uv2(light)
                     .normal(pose.normal(), nx, ny, nz)
