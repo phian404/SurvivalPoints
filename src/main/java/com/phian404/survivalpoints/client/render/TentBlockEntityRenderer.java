@@ -71,7 +71,7 @@ public final class TentBlockEntityRenderer implements BlockEntityRenderer<TentBl
                         new float[]{5.5F, 6.5F, 9.5F, 6.75F},
                         new float[]{5.5F, 6.5F, 9.5F, 6.75F},
                         new float[]{5.5F, 6.5F, 9.5F, 6.75F},
-                        new float[]{1.5F, 7.0F, 5.5F, 11.0F}, 90,
+                        new float[]{1.5F, 7.0F, 5.5F, 11.0F}, 180,
                         new float[]{0, 0, 4, 4}
                 ));
 
@@ -98,10 +98,10 @@ public final class TentBlockEntityRenderer implements BlockEntityRenderer<TentBl
                 new float[][]{{x1,y2,z2},{x1,y2,z1},{x1,y1,z1},{x1,y1,z2}},
                 uv.west, uv.westRotation, -1, 0, 0);
         face(pose, consumer, light, overlay,
-                new float[][]{{x1,y2,z2},{x2,y2,z2},{x2,y2,z1},{x1,y2,z1}},
+                new float[][]{{x1,y2,z1},{x1,y2,z2},{x2,y2,z2},{x2,y2,z1}},
                 uv.up, uv.upRotation, 0, 1, 0);
         face(pose, consumer, light, overlay,
-                new float[][]{{x1,y1,z1},{x2,y1,z1},{x2,y1,z2},{x1,y1,z2}},
+                new float[][]{{x1,y1,z1},{x1,y1,z2},{x2,y1,z2},{x2,y1,z1}},
                 uv.down, 0, 0, -1, 0);
     }
 
