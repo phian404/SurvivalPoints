@@ -118,7 +118,7 @@ public final class TentBlockEntityRenderer implements BlockEntityRenderer<TentBl
                     .uv(tex[0] / 16.0F, tex[1] / 16.0F)
                     .overlayCoords(overlay)
                     .uv2(light)
-                    .normal(pose, nx, ny, nz)
+                    .normal(pose.normal(), nx, ny, nz)
                     .endVertex();
         }
     }
