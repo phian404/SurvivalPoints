@@ -334,7 +334,7 @@
         "north": "true"
       },
       "apply": {
-        "model": "survivalpoints:block/section_mesh_tongue_bottom"
+        "model": "survivalpoints:block/section_mesh_tongue_bottom_under_beam"
       }
     },
     {
@@ -345,7 +345,7 @@
         "south": "true"
       },
       "apply": {
-        "model": "survivalpoints:block/section_mesh_tongue_bottom",
+        "model": "survivalpoints:block/section_mesh_tongue_bottom_under_beam",
         "y": 180
       }
     },
@@ -357,7 +357,7 @@
         "east": "true"
       },
       "apply": {
-        "model": "survivalpoints:block/section_mesh_tongue_bottom",
+        "model": "survivalpoints:block/section_mesh_tongue_bottom_under_beam",
         "y": 90
       }
     },
@@ -369,7 +369,7 @@
         "west": "true"
       },
       "apply": {
-        "model": "survivalpoints:block/section_mesh_tongue_bottom",
+        "model": "survivalpoints:block/section_mesh_tongue_bottom_under_beam",
         "y": 270
       }
     },
@@ -381,7 +381,7 @@
         "north": "true"
       },
       "apply": {
-        "model": "survivalpoints:block/section_mesh_tongue_middle"
+        "model": "survivalpoints:block/section_mesh_tongue_middle_under_beam"
       }
     },
     {
@@ -392,7 +392,7 @@
         "south": "true"
       },
       "apply": {
-        "model": "survivalpoints:block/section_mesh_tongue_middle",
+        "model": "survivalpoints:block/section_mesh_tongue_middle_under_beam",
         "y": 180
       }
     },
@@ -404,7 +404,7 @@
         "east": "true"
       },
       "apply": {
-        "model": "survivalpoints:block/section_mesh_tongue_middle",
+        "model": "survivalpoints:block/section_mesh_tongue_middle_under_beam",
         "y": 90
       }
     },
@@ -416,7 +416,7 @@
         "west": "true"
       },
       "apply": {
-        "model": "survivalpoints:block/section_mesh_tongue_middle",
+        "model": "survivalpoints:block/section_mesh_tongue_middle_under_beam",
         "y": 270
       }
     }
