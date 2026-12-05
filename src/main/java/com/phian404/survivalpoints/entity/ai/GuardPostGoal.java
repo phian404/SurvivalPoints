@@ -1,12 +1,14 @@
 package com.phian404.survivalpoints.entity.ai;
 
 import com.phian404.survivalpoints.camp.CampManager;
+import com.phian404.survivalpoints.camp.layout.CampBorder;
 import com.phian404.survivalpoints.camp.model.CampPost;
 import com.phian404.survivalpoints.camp.model.CampRecord;
 import com.phian404.survivalpoints.camp.model.CampSchedule;
 import com.phian404.survivalpoints.entity.BaseGuardianEntity;
 import com.phian404.survivalpoints.config.GuardianFeatureFlags;
 import com.phian404.survivalpoints.config.GuardianTuning;
+import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.ai.goal.Goal;
@@ -56,6 +58,9 @@ public class GuardPostGoal extends Goal {
     /** Пауза перед новой попыткой занять недостижимый пост (тики). */
     private static final int RETRY_TICKS = 600;
 
+    /** Короткая пауза, когда вышку сменил пост во дворе (тики). */
+    private static final int TOWER_RETRY_TICKS = 20;
+
     /** Насколько близко к недостижимому посту страж всё же несёт службу (8 блоков²). */
     private static final double STALL_FALLBACK_SQR = 64.0D;
 
@@ -75,6 +80,12 @@ public class GuardPostGoal extends Goal {
     private Vec3 postVec = Vec3.ZERO;
     private float outwardYaw;
     private boolean arrived;
+    /** Пост вычислен на ходу (двор у ворот), поэтому его нет в списке постов лагеря. */
+    private boolean derived;
+    /** Вышка, до которой дойти не удалось: второй раз за ту же ночь не пробуем. */
+    @Nullable
+    private UUID failedTowerId;
+    private CampSchedule failedTowerPhase;
     /** {@code arrived} получен стоя в клетке поста, а не запасным «рядом». */
     private boolean inCellOnArrival;
     private boolean abandoned;
@@ -108,14 +119,15 @@ public class GuardPostGoal extends Goal {
             return false;
         }
         CampSchedule current = CampSchedule.of(level);
-        CampPost preferred = preferredPost(camp, current);
+        Choice preferred = preferredPost(level, camp, current);
         if (preferred == null) {
             return false;
         }
         this.phase = current;
-        this.post = preferred;
-        this.postVec = Vec3.atBottomCenterOf(preferred.getPos());
-        this.outwardYaw = outwardYaw(camp, preferred);
+        this.post = preferred.post();
+        this.derived = preferred.derived();
+        this.postVec = Vec3.atBottomCenterOf(preferred.post().getPos());
+        this.outwardYaw = outwardYaw(camp, preferred.post());
         return true;
     }
 
@@ -143,7 +155,8 @@ public class GuardPostGoal extends Goal {
             return false;
         }
         // Смена фазы суток меняет и пост: гол уступает, canUse выберет новый.
-        return CampSchedule.of(level) == this.phase && this.postStillInCamp(level);
+        return CampSchedule.of(level) == this.phase
+                && (this.derived || this.postStillInCamp(level));
     }
 
     @Override
@@ -210,7 +223,15 @@ public class GuardPostGoal extends Goal {
                 this.standOnPost();
             } else {
                 this.abandoned = true;
-                this.retryAtTick = this.guardian.tickCount + RETRY_TICKS;
+                if (this.post.getType() == CampPost.Type.TOWER) {
+                    // Вышка с этой ночи считается недостижимой: следующая
+                    // попытка сразу берёт пост во дворе, а не бьётся в стену.
+                    this.failedTowerId = this.post.getId();
+                    this.failedTowerPhase = this.phase;
+                    this.retryAtTick = this.guardian.tickCount + TOWER_RETRY_TICKS;
+                } else {
+                    this.retryAtTick = this.guardian.tickCount + RETRY_TICKS;
+                }
             }
         }
     }
@@ -320,12 +341,15 @@ public class GuardPostGoal extends Goal {
     /**
      * Пост на текущую фазу суток.
      *
-     * <p>Днём — свой назначенный пост у ворот или стены; ночью — вышка
-     * (своя, если назначена вышка, иначе одна из вышек лагеря, распределённая
-     * между стражами по порядку); вечером постов нет — стража отдыхает.
+     * <p>Днём — свой назначенный пост у ворот или стены; ночью — место во дворе
+     * у калитки изнутри (вышка только там, где двора нет вовсе); вечером постов
+     * нет — стража отдыхает.
+     *
+     * <p>Ночью страж обязан оказаться во дворе: пост за воротами и вышка без
+     * подъёма заменяются клеткой у калитки изнутри.
      */
     @Nullable
-    private CampPost preferredPost(CampRecord camp, CampSchedule current) {
+    private Choice preferredPost(ServerLevel level, CampRecord camp, CampSchedule current) {
         if (current == CampSchedule.EVENING) {
             return null;
         }
@@ -334,21 +358,87 @@ public class GuardPostGoal extends Goal {
             own = null;
         }
         if (current == CampSchedule.NIGHT) {
-            if (own != null && own.getType() == CampPost.Type.TOWER) {
-                return own;
+            // Ночью страж несёт службу только во дворе: пост за воротами —
+            // дневной, а поход на вышку без подъёма уводил его за забор мимо
+            // створки, и калитка оставалась открытой.
+            CampPost inside = insidePost(level, camp);
+            if (inside != null) {
+                return new Choice(inside, true);
             }
             CampPost tower = towerFor(camp);
-            if (tower != null) {
-                return tower;
+            if (tower != null && !towerAlreadyFailed(tower)) {
+                return new Choice(tower, false);
             }
-            // Вышки нет: ночью страж не уходит за ворота, а остаётся внутри.
-            return own != null && own.getType() == CampPost.Type.WALL ? own : null;
+            return own == null ? null : new Choice(own, false);
         }
         if (own != null && own.getType() != CampPost.Type.TOWER) {
-            return own;
+            return new Choice(own, false);
         }
         CampPost ground = firstGroundPost(camp);
-        return ground != null ? ground : own;
+        if (ground != null) {
+            return new Choice(ground, false);
+        }
+        return own == null ? null : new Choice(own, false);
+    }
+
+    /**
+     * Ночное место внутри двора.
+     *
+     * <p>Берётся первая свободная клетка на шаге от калитки к центру лагеря:
+     * туда страж заходит через створку и стоит до утра. Дальше калитки он не
+     * уходит — ночью страж прикрывает вход изнутри, а не обходит забор снаружи.
+     */
+    @Nullable
+    private CampPost insidePost(ServerLevel level, CampRecord camp) {
+        BlockPos gate = camp.getGatePos();
+        if (gate == null) {
+            return null;
+        }
+        BlockPos center = camp.getCenter();
+        BlockPos cursor = gate;
+        for (int step = 0; step <= camp.getRadius() + 1; step++) {
+            BlockPos next = stepToward(cursor, center);
+            if (next.equals(cursor)) {
+                break;
+            }
+            cursor = next;
+            if (insideYard(camp, cursor) && standable(level, cursor)) {
+                return new CampPost(CampPost.Type.GATE, cursor, 0.0F);
+            }
+        }
+        return null;
+    }
+
+    /** Вышка уже признана недостижимой на этой фазе суток. */
+    private boolean towerAlreadyFailed(CampPost tower) {
+        return tower.getId().equals(this.failedTowerId) && this.failedTowerPhase == CampSchedule.NIGHT;
+    }
+
+    /** Один шаг от клетки к клетке: сначала по большей оси, потом по меньшей. */
+    private static BlockPos stepToward(BlockPos from, BlockPos to) {
+        int dx = to.getX() - from.getX();
+        int dz = to.getZ() - from.getZ();
+        if (Math.abs(dx) >= Math.abs(dz) && dx != 0) {
+            return from.offset(Integer.signum(dx), 0, 0);
+        }
+        if (dz != 0) {
+            return from.offset(0, 0, Integer.signum(dz));
+        }
+        return from;
+    }
+
+    private boolean insideYard(CampRecord camp, BlockPos pos) {
+        BlockPos center = camp.getCenter();
+        return CampBorder.inside(pos.getX() - center.getX(), pos.getZ() - center.getZ(),
+                camp.getRadius(), 1);
+    }
+
+    private static boolean standable(ServerLevel level, BlockPos pos) {
+        return level.getBlockState(pos).isAir() && level.getBlockState(pos.above()).isAir();
+    }
+
+    /** Выбранный пост и признак того, что он вычислен на ходу и не лежит в лагере. */
+    private record Choice(CampPost post, boolean derived) {
     }
 
     /** Вышка для стража: несколько вышек делятся между стражами по порядку. */

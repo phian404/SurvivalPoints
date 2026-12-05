@@ -2,6 +2,7 @@ package com.phian404.survivalpoints.entity.ai;
 
 import com.phian404.survivalpoints.camp.CampManager;
 import com.phian404.survivalpoints.camp.gate.CampGateManager;
+import com.phian404.survivalpoints.camp.layout.CampBorder;
 import com.phian404.survivalpoints.camp.model.CampRecord;
 import com.phian404.survivalpoints.entity.BaseSurvivorEntity;
 import com.phian404.survivalpoints.entity.ai.task.NpcTask;
@@ -51,6 +52,9 @@ public final class CampGateDutyGoal extends Goal {
     private NpcTask task;
     @Nullable
     private BlockPos approach;
+    @Nullable
+    private BlockPos campCenter;
+    private int campRadius;
     private boolean opening;
     private int moveTicks;
     private int repathIn;
@@ -93,6 +97,8 @@ public final class CampGateDutyGoal extends Goal {
         this.manager = gate;
         this.task = offered;
         this.approach = cell;
+        this.campCenter = record.getCenter();
+        this.campRadius = record.getRadius();
         this.opening = CampGateManager.TYPE_OPEN.equals(offered.getType());
         this.moveTicks = 0;
         this.repathIn = 0;
@@ -223,6 +229,8 @@ public final class CampGateDutyGoal extends Goal {
         this.manager = null;
         this.task = null;
         this.approach = null;
+        this.campCenter = null;
+        this.campRadius = 0;
         this.moveTicks = 0;
         this.repathIn = 0;
         this.actTicks = 0;
@@ -250,9 +258,25 @@ public final class CampGateDutyGoal extends Goal {
             return false;
         }
         BlockPos pos = this.npc.blockPosition();
+        if (!this.opening && !insideYard(pos)) {
+            // Закрываем только изнутри двора: снаружи радиус ARRIVE_SQR накрывал
+            // и клетку за проёмом, страж у ворот закрывал створку из-за забора
+            // и запирал себя снаружи.
+            return false;
+        }
         double dx = cell.getX() - pos.getX();
         double dz = cell.getZ() - pos.getZ();
         return dx * dx + dz * dz <= ARRIVE_SQR && Math.abs(cell.getY() - pos.getY()) <= ARRIVE_DY;
+    }
+
+    /** Стоим внутри двора, а не за забором у проёма. */
+    private boolean insideYard(BlockPos pos) {
+        BlockPos center = this.campCenter;
+        if (center == null) {
+            return false;
+        }
+        return CampBorder.inside(pos.getX() - center.getX(), pos.getZ() - center.getZ(),
+                this.campRadius, 1);
     }
 
     /** Проём свободен: никто, кроме нас, не стоит в створке. */

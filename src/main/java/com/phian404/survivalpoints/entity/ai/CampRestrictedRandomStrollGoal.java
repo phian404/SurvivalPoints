@@ -1,8 +1,10 @@
 package com.phian404.survivalpoints.entity.ai;
 
 import com.phian404.survivalpoints.camp.CampManager;
+import com.phian404.survivalpoints.camp.layout.CampBorder;
 import com.phian404.survivalpoints.camp.model.CampRecord;
 import com.phian404.survivalpoints.entity.BaseSurvivorEntity;
+import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.ai.goal.RandomStrollGoal;
 import net.minecraft.world.level.pathfinder.Path;
@@ -59,6 +61,20 @@ public class CampRestrictedRandomStrollGoal extends RandomStrollGoal {
             return true;
         }
         Path path = this.npc.getNavigation().getPath();
-        return path == null || CampWorkZoneAccess.isWanderPathAllowed(this.npc, camp, path);
+        if (path == null) {
+            return true;
+        }
+        if (!wanderTargetInside(camp, path)) {
+            return false;
+        }
+        return CampWorkZoneAccess.isWanderPathAllowed(this.npc, camp, path);
+    }
+
+    /** Свободная прогулка не выводит жителя за забор: цель остаётся во дворе. */
+    private static boolean wanderTargetInside(CampRecord camp, Path path) {
+        BlockPos target = path.getTarget();
+        BlockPos center = camp.getCenter();
+        return CampBorder.inside(target.getX() - center.getX(), target.getZ() - center.getZ(),
+                camp.getRadius(), 1);
     }
 }

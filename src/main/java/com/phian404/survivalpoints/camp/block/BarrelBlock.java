@@ -19,12 +19,13 @@ import net.minecraft.world.phys.shapes.VoxelShape;
  * поэтому блок не является полным кубом: {@code noOcclusion} и собственный
  * {@link VoxelShape} вместо стандартного куба.
  *
- * <p>Внутри горит огонь: сверху идёт дым, как у костра.
+ * <p>Огонь лежит на дне бочки, дым валит из неё так же часто, как из костра.
  */
 public final class BarrelBlock extends Block {
     private static final VoxelShape SHAPE = Block.box(3.5D, 0.0D, 3.5D, 12.5D, 12.0D, 12.5D);
 
-    private static final double TOP_Y = 20.0D / 16.0D;
+    private static final double FIRE_Y = 0.5D / 16.0D;
+    private static final double RIM_Y = 20.0D / 16.0D;
     private static final double RIM_INWARD = 0.06D;
     private static final double SPREAD = 0.2D;
 
@@ -47,25 +48,34 @@ public final class BarrelBlock extends Block {
     public void animateTick(BlockState state, Level level, BlockPos pos, RandomSource random) {
         double x = pos.getX() + 0.5D;
         double z = pos.getZ() + 0.5D;
-        double top = pos.getY() + TOP_Y;
+        double fire = pos.getY() + FIRE_Y;
+        double rim = pos.getY() + RIM_Y;
 
+        // Пламя на дне: частицы поднимаются изнутри бочки и выходят над кромкой.
         if (random.nextInt(3) == 0) {
-            level.addParticle(ParticleTypes.FLAME,
-                    x + (random.nextDouble() - 0.5D) * SPREAD,
-                    top - RIM_INWARD,
-                    z + (random.nextDouble() - 0.5D) * SPREAD,
-                    0.0D, 0.01D, 0.0D);
+            int count = 1 + random.nextInt(2);
+            for (int i = 0; i < count; i++) {
+                level.addParticle(ParticleTypes.FLAME,
+                        x + (random.nextDouble() - 0.5D) * SPREAD,
+                        fire + random.nextDouble() * 0.15D,
+                        z + (random.nextDouble() - 0.5D) * SPREAD,
+                        0.0D, 0.02D, 0.0D);
+            }
         }
-        if (random.nextFloat() < 0.11F) {
+        // Дым — с частотой костра: косой дым и обычный дымок.
+        if (random.nextInt(4) == 0) {
             level.addParticle(ParticleTypes.CAMPFIRE_COSY_SMOKE,
-                    x, top + 0.05D, z, 0.0D, 0.07D, 0.0D);
+                    x + (random.nextDouble() - 0.5D) * SPREAD * 0.5D,
+                    rim - RIM_INWARD,
+                    z + (random.nextDouble() - 0.5D) * SPREAD * 0.5D,
+                    0.0D, 0.07D, 0.0D);
         }
-        if (random.nextInt(8) == 0) {
+        if (random.nextInt(4) == 0) {
             level.addParticle(ParticleTypes.SMOKE,
                     x + (random.nextDouble() - 0.5D) * SPREAD,
-                    top - RIM_INWARD,
+                    rim - RIM_INWARD,
                     z + (random.nextDouble() - 0.5D) * SPREAD,
-                    0.0D, 0.03D, 0.0D);
+                    0.0D, 0.05D, 0.0D);
         }
     }
 }

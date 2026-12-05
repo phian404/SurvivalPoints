@@ -2,6 +2,7 @@ package com.phian404.survivalpoints.gametest;
 
 import com.phian404.survivalpoints.camp.CampManager;
 import com.phian404.survivalpoints.camp.gen.CampStructurePlacer;
+import com.phian404.survivalpoints.camp.layout.CampBorder;
 import com.phian404.survivalpoints.camp.model.CampPoi;
 import com.phian404.survivalpoints.camp.model.CampPost;
 import com.phian404.survivalpoints.camp.model.CampRecord;
@@ -15,6 +16,7 @@ import com.phian404.survivalpoints.entity.ai.FarmerStandWorkGoal;
 import com.phian404.survivalpoints.entity.ai.GuardPostGoal;
 import com.phian404.survivalpoints.entity.role.SurvivorProfession;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerLevel;
@@ -33,6 +35,7 @@ import net.minecraft.world.level.block.CropBlock;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
+
 import net.minecraft.world.phys.AABB;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
@@ -141,6 +144,120 @@ public class CampScheduleGameTests {
                 });
             }, () -> requireInCell(guard, towerPos, "ночью"));
         }, () -> requireInCell(guard, gatePos, "днём"));
+    }
+
+    /**
+     * Ночью страж не остаётся за воротами: если на вышку нет подъёма,
+     * он берёт пост во дворе у калитки изнутри.
+     *
+     * <p>Поиск пути в песочнице GameTest не работает (проверено ванильным
+     * жителем в той же клетке), поэтому сценарий проверяет выбор поста, а не
+     * сам проход через створку — его стража ведёт навигация в игре.
+     */
+    @GameTest(template = "empty3x3x3", timeoutTicks = 800, batch = "campGuardNightInside")
+    public static void guard_takes_post_inside_at_night(GameTestHelper helper) {
+        platform(helper, 9);
+        // Мир GameTest местами заходит в грунт: без чистки страж появляется
+        // внутри блока.
+        clearArena(helper, 9, 4);
+        ServerLevel level = helper.getLevel();
+        level.setDayTime(DAY_TIME);
+
+        BlockPos center = helper.absolutePos(new BlockPos(4, 1, 4));
+        // Мир GameTest живёт между прогонами: лагеря прошлых запусков в той же
+        // точке мешали бы соседним сценам генерации.
+        for (CampRecord stale : java.util.List.copyOf(CampSavedData.get(level).getCamps())) {
+            if (stale.getCenter().equals(center)) {
+                CampManager.removeCamp(level, stale.getId());
+            }
+        }
+
+        BlockPos gatePos = helper.absolutePos(new BlockPos(4, 1, 7));
+        BlockPos outerPost = helper.absolutePos(new BlockPos(5, 1, 8));
+        BlockPos insideCell = helper.absolutePos(new BlockPos(4, 1, 6));
+        wallRing(level, center, 3, gatePos);
+        // FACING наружу, как у лагерной калитки: изнутри — со стороны двора.
+        placeGate(level, gatePos, true, Direction.SOUTH);
+        // Вышка без подъёма: пост на столбе, дойти до него нельзя.
+        for (int y = 1; y <= 3; y++) {
+            level.setBlock(helper.absolutePos(new BlockPos(4, y, 3)),
+                    Blocks.STONE.defaultBlockState(), 3);
+        }
+
+        BaseGuardianEntity guard = spawnGuardian(helper, new BlockPos(5, 1, 8));
+
+        CampRecord camp = new CampRecord("gametest_night_inside", center, 3, null);
+        camp.setGatePos(gatePos);
+        CampPost gate = new CampPost(CampPost.Type.GATE, outerPost, 180.0F);
+        CampPost tower = new CampPost(CampPost.Type.TOWER,
+                helper.absolutePos(new BlockPos(4, 4, 3)), 0.0F);
+        camp.addPost(gate);
+        camp.addPost(tower);
+        camp.assignGuardian(guard.getIdentityId(), gate);
+        CampSavedData.get(level).addCamp(camp);
+        guard.setCampId(camp.getId());
+        guard.setCampPostId(gate.getId());
+
+        pollUntil(helper, 400, "днём страж на внешнем посту", () -> {
+            level.setDayTime(NIGHT_TIME);
+            pollUntil(helper, 400, "ночью страж взял пост во дворе", () -> {
+                CampManager.removeCamp(level, camp.getId());
+                helper.succeed();
+            }, () -> {
+                GuardPostGoal goal = postGoal(guard);
+                if (goal == null) {
+                    throw new IllegalStateException("ночью у стража нет поста: "
+                            + describeGuard(guard));
+                }
+                BlockPos post = goal.getPost().getPos();
+                if (!insideYard(camp, post)) {
+                    throw new IllegalStateException("ночью пост за забором: " + post
+                            + " " + describeGuard(guard));
+                }
+                if (!post.equals(insideCell)) {
+                    throw new IllegalStateException("ночью страж встал не у калитки изнутри: "
+                            + post + " вместо " + insideCell + " " + describeGuard(guard));
+                }
+            });
+        }, () -> requireInCell(guard, outerPost, "днём"));
+    }
+
+    /** Двор должен быть пустым: грунт мира GameTest оставляет блоки над полом. */
+    private static void clearArena(GameTestHelper helper, int size, int height) {
+        for (int x = 0; x <= size; x++) {
+            for (int z = 0; z <= size; z++) {
+                for (int y = 1; y <= height; y++) {
+                    helper.getLevel().setBlock(helper.absolutePos(new BlockPos(x, y, z)),
+                            Blocks.AIR.defaultBlockState(), 3);
+                }
+            }
+        }
+    }
+
+    /** Клетка внутри двора, а не в полосе за забором. */
+    private static boolean insideYard(CampRecord camp, BlockPos pos) {
+        BlockPos center = camp.getCenter();
+        return CampBorder.inside(pos.getX() - center.getX(), pos.getZ() - center.getZ(),
+                camp.getRadius(), 1);
+    }
+
+    /** Забор высотой 2 по краю двора с проёмом под створку. */
+    private static void wallRing(ServerLevel level, BlockPos center, int radius,
+                                 BlockPos gatePos) {
+        for (int dx = -radius; dx <= radius; dx++) {
+            for (int dz = -radius; dz <= radius; dz++) {
+                if (Math.abs(dx) != radius && Math.abs(dz) != radius) {
+                    continue;
+                }
+                for (int dy = 0; dy <= 1; dy++) {
+                    BlockPos pos = center.offset(dx, dy, dz);
+                    if (pos.equals(gatePos) || pos.equals(gatePos.above())) {
+                        continue;
+                    }
+                    level.setBlock(pos, Blocks.OAK_FENCE.defaultBlockState(), 3);
+                }
+            }
+        }
     }
 
     /**
@@ -413,9 +530,16 @@ public class CampScheduleGameTests {
 
     /** Створка с обеими половинами: тестовая арена не строит лагерь целиком. */
     private static void placeGate(ServerLevel level, BlockPos gatePos, boolean open) {
+        placeGate(level, gatePos, open, Direction.NORTH);
+    }
+
+    private static void placeGate(ServerLevel level, BlockPos gatePos, boolean open,
+                                  Direction facing) {
         level.setBlock(gatePos, Blocks.OAK_DOOR.defaultBlockState()
+                .setValue(DoorBlock.FACING, facing)
                 .setValue(DoorBlock.OPEN, open), 3);
         level.setBlock(gatePos.above(), Blocks.OAK_DOOR.defaultBlockState()
+                .setValue(DoorBlock.FACING, facing)
                 .setValue(DoorBlock.HALF, DoubleBlockHalf.UPPER)
                 .setValue(DoorBlock.OPEN, open), 3);
     }
@@ -520,8 +644,17 @@ public class CampScheduleGameTests {
 
     private static String describeGuard(BaseGuardianEntity guard) {
         GuardPostGoal goal = postGoal(guard);
+        StringBuilder goals = new StringBuilder();
+        for (WrappedGoal wrapped : guard.goalSelector.getRunningGoals().toList()) {
+            if (goals.length() > 0) {
+                goals.append(',');
+            }
+            goals.append(wrapped.getGoal().getClass().getSimpleName());
+        }
         return "[pos=" + guard.blockPosition()
-                + " goal=" + (goal == null ? "нет" : goal.getPost() + " onPost=" + goal.isAtPost())
+                + " goal=" + (goal == null ? "нет" : goal.getPost().getType() + "@"
+                + goal.getPost().getPos() + " onPost=" + goal.isAtPost())
+                + " goals=" + goals
                 + " time=" + guard.level().getDayTime() % 24000L
                 + " phase=" + CampSchedule.of(guard.level()) + "]";
     }
