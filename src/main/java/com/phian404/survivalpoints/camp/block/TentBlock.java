@@ -23,7 +23,7 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 /** Большая палатка, размещаемая одним блоком-якорем в центре footprint 3×3. */
 public final class TentBlock extends Block {
     public static final DirectionProperty FACING = BlockStateProperties.HORIZONTAL_FACING;
-    private static final VoxelShape TENT_SHAPE = Block.box(-15.0D, 0.0D, -16.0D, 31.0D, 32.0D, 32.0D);
+    private static final VoxelShape TENT_SHAPE = Block.box(-15.0D, 0.0D, -16.0D, 31.0D, 30.0D, 32.0D);
 
     public TentBlock() {
         super(BlockBehaviour.Properties.of().strength(0.8F).sound(SoundType.WOOL).noOcclusion());
