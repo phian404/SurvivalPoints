@@ -172,6 +172,12 @@ public final class CampGateDutyGoal extends Goal {
         }
         door.setOpen(null, level, state, gatePos, this.opening);
         this.npc.swing(InteractionHand.MAIN_HAND);
+        if (this.opening) {
+            // Шаг наружу сразу: иначе страж стоит в проёме, пока подбирается путь.
+            BlockPos outside = gatePos.relative(state.getValue(DoorBlock.FACING).getOpposite().getOpposite());
+            this.npc.getMoveControl().setWantedPosition(outside.getX() + 0.5D, outside.getY(),
+                    outside.getZ() + 0.5D, 1.0D);
+        }
         succeed();
     }
 
