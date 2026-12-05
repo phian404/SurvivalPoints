@@ -83,7 +83,7 @@ public final class TentBlockEntityRenderer implements BlockEntityRenderer<TentBl
 
         face(pose, consumer, light, overlay,
                 new float[][]{{x1,y2,z1},{x2,y2,z1},{x2,y1,z1},{x1,y1,z1}},
-                uv.north, 0, 0, -1);
+                uv.north, 0, 0, 0, -1);
         face(pose, consumer, light, overlay,
                 new float[][]{{x2,y2,z1},{x2,y2,z2},{x2,y1,z2},{x2,y1,z1}},
                 uv.east, uv.eastRotation, 1, 0, 0);
@@ -112,7 +112,7 @@ public final class TentBlockEntityRenderer implements BlockEntityRenderer<TentBl
 
         for (int i = 0; i < 4; i++) {
             float[] tex = uvCorners[(i + offset) & 3];
-            consumer.vertex(pose, vertices[i][0] / 16.0F, vertices[i][1] / 16.0F,
+            consumer.vertex(pose.pose(), vertices[i][0] / 16.0F, vertices[i][1] / 16.0F,
                             vertices[i][2] / 16.0F)
                     .color(255, 255, 255, 255)
                     .uv(tex[0] / 16.0F, tex[1] / 16.0F)
