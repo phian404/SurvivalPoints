@@ -60,8 +60,7 @@ public final class TentBlock extends Block {
     @Override
     public BlockState updateShape(BlockState state, Direction direction, BlockState neighborState,
                                   LevelAccessor level, BlockPos pos, BlockPos neighborPos) {
-        return canSurvive(state,level,pos) ? super.updateShape(state,direction,neighborState,level,pos,neighborPos)
-                : Blocks.AIR.defaultBlockState();
+        return canSurvive(state, level, pos) ? state : Blocks.AIR.defaultBlockState();
     }
 
     @Override
@@ -74,12 +73,6 @@ public final class TentBlock extends Block {
 
     @Override
     public VoxelShape getOcclusionShape(BlockState state, BlockGetter level, BlockPos pos) { return Shapes.empty(); }
-
-    @Override
-    public boolean isSuffocating(BlockState state, BlockGetter level, BlockPos pos) { return false; }
-
-    @Override
-    public boolean isViewBlocking(BlockState state, BlockGetter level, BlockPos pos) { return false; }
 
     @Override
     public RenderShape getRenderShape(BlockState state) { return RenderShape.MODEL; }
