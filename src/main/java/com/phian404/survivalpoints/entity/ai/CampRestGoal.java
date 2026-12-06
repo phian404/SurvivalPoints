@@ -170,9 +170,9 @@ public class CampRestGoal extends Goal {
             Direction facing = inTent ? state.getValue(TentBlock.FACING) : Direction.NORTH;
             // Голова к задней стенке палатки, ноги к входу: тело вдоль оси палатки.
             Direction sleepFacing = inTent ? facing.getOpposite() : null;
-            // Тело ложится на кровать: над матрасом и сдвинутое на 14 px
-            // в сторону входа.
-            double shift = inTent ? 14.0D / 16.0D : 0.0D;
+            // Тело ложится на матрас и стоит по центру палатки: 2 px в сторону
+            // задней стенки, иначе голова и плечи выходят за вход.
+            double shift = inTent ? -2.0D / 16.0D : 0.0D;
             this.npc.setNoGravity(true);
             this.npc.setPos(this.spot.getX() + 0.5D + facing.getStepX() * shift,
                     this.spot.getY() + 2.0D / 16.0D,
