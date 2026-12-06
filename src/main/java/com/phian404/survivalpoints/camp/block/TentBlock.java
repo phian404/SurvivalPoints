@@ -56,13 +56,15 @@ public final class TentBlock extends Block implements EntityBlock {
         return rotate(state, mirror.getRotation(state.getValue(FACING)));
     }
 
+    /**
+     * Опора проверяется только под якорем: площадку 3×3 проверяет постановка
+     * ({@code CampTents}), а при каждом обновлении соседей такая проверка
+     * снимала палатку, если рядом ставили блок.
+     */
     @Override
     public boolean canSurvive(BlockState state, LevelReader level, BlockPos pos) {
-        for (int x=-1;x<=1;x++) for (int z=-1;z<=1;z++) {
-            BlockPos support=pos.offset(x,-1,z);
-            if (!level.getBlockState(support).isFaceSturdy(level,support,Direction.UP)) return false;
-        }
-        return true;
+        BlockPos support = pos.below();
+        return level.getBlockState(support).isFaceSturdy(level, support, Direction.UP);
     }
 
     @Override

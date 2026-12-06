@@ -161,6 +161,10 @@ public class CampRestGoal extends Goal {
     private void rest() {
         this.npc.getNavigation().stop();
         if (this.phase == CampSchedule.NIGHT && !this.eveningOnly) {
+            // Ложимся на кровать, а не в землю: тело поднимаем на толщину
+            // матраса, иначе модель проваливается и мигает.
+            this.npc.setPos(this.spot.getX() + 0.5D, this.spot.getY() + 2.0D / 16.0D,
+                    this.spot.getZ() + 0.5D);
             this.npc.setPose(Pose.SLEEPING);
             this.npc.setDeltaMovement(0.0D, 0.0D, 0.0D);
         } else if (this.npc.getPose() == Pose.SLEEPING) {
@@ -189,6 +193,11 @@ public class CampRestGoal extends Goal {
     private BlockPos restSpot(ServerLevel level, CampRecord camp) {
         // Своя палатка важнее любой точки во дворе: житель спит в ней.
         BlockPos tent = CampTents.tentFor(level, camp, this.npc.getIdentityId());
+        if (tent == null) {
+            // Житель мог появиться раньше расстановки палаток: добираем на месте.
+            CampTents.assign(level, camp, this.npc.getIdentityId());
+            tent = CampTents.tentFor(level, camp, this.npc.getIdentityId());
+        }
         if (tent != null) {
             return tent;
         }

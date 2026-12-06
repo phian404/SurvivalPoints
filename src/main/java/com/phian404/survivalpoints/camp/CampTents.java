@@ -3,6 +3,7 @@ package com.phian404.survivalpoints.camp;
 import com.phian404.survivalpoints.camp.block.TentBlock;
 import com.phian404.survivalpoints.camp.blockentity.TentBlockEntity;
 import com.phian404.survivalpoints.camp.model.CampRecord;
+import com.phian404.survivalpoints.camp.CampTuning;
 import com.phian404.survivalpoints.init.ModBlocks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -42,6 +43,11 @@ public final class CampTents {
                     case 2 -> new BlockPos(center.getX() - radius, floorY, center.getZ() + offset);
                     default -> new BlockPos(center.getX() + radius, floorY, center.getZ() + offset);
                 };
+                if (nearModule(record, CampTuning.WATCHTOWER_SLOT, pos, 5)
+                        || nearGate(record, pos, 4)) {
+                    // Палатка не должна перекрывать проход к вышке и калитке.
+                    continue;
+                }
                 if (!canPlaceTent(level, pos)) {
                     continue;
                 }
@@ -73,6 +79,24 @@ public final class CampTents {
             }
         }
         return null;
+    }
+
+    /** Близко ли место к модулю (по горизонтали): там палатку не ставим. */
+    private static boolean nearModule(CampRecord record, String slotId, BlockPos pos, int distance) {
+        var slot = record.getModuleSlot(slotId);
+        if (slot == null) {
+            return false;
+        }
+        return within(slot.getOrigin(), pos, distance);
+    }
+
+    private static boolean nearGate(CampRecord record, BlockPos pos, int distance) {
+        BlockPos gate = record.getGatePos();
+        return gate != null && within(gate, pos, distance);
+    }
+
+    private static boolean within(BlockPos a, BlockPos b, int distance) {
+        return Math.abs(a.getX() - b.getX()) <= distance && Math.abs(a.getZ() - b.getZ()) <= distance;
     }
 
     private static boolean canPlaceTent(ServerLevel level, BlockPos pos) {
