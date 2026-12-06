@@ -1,6 +1,8 @@
 package com.phian404.survivalpoints.gametest;
 
 import com.phian404.survivalpoints.camp.CampManager;
+import com.phian404.survivalpoints.camp.CampTents;
+import com.phian404.survivalpoints.camp.block.TentBlock;
 import com.phian404.survivalpoints.camp.gen.CampGenerator;
 import com.phian404.survivalpoints.camp.gen.CampStructurePlacer;
 import com.phian404.survivalpoints.camp.layout.CampModuleGrid;
@@ -75,6 +77,7 @@ public class CampGenerationGameTests {
             expectFarmPlotsPlaced(helper, record);
             expectWorkshopsPlaced(helper, level, plan);
             expectStoragePlaced(helper, level, plan);
+            expectTentsPlaced(helper, level, plan);
             expectFarmEntrancePath(helper, level, plan);
             expectGatePostExists(helper, record, plan);
         } finally {
@@ -373,6 +376,25 @@ public class CampGenerationGameTests {
      * <p>Страж стоит снаружи, сбоку от проёма: днём створка открыта, и он
      * выходит из лагеря.
      */
+    /** В лагере должно стоять пять палаток: по одной на жителя. */
+    private static void expectTentsPlaced(GameTestHelper helper, ServerLevel level, CampSitePlanner.Plan plan) {
+        int tents = 0;
+        int radius = plan.getRadius();
+        BlockPos center = plan.getCenter();
+        for (int x = center.getX() - radius; x <= center.getX() + radius; x++) {
+            for (int z = center.getZ() - radius; z <= center.getZ() + radius; z++) {
+                for (int y = plan.getFloorY() - 1; y <= plan.getFloorY() + 2; y++) {
+                    if (level.getBlockState(new BlockPos(x, y, z)).getBlock() instanceof TentBlock) {
+                        tents++;
+                    }
+                }
+            }
+        }
+        if (tents < CampTents.TENT_COUNT) {
+            throw new IllegalStateException("палаток в лагере " + tents + " из " + CampTents.TENT_COUNT);
+        }
+    }
+
     private static void expectGatePostExists(GameTestHelper helper, CampRecord record,
                                              CampSitePlanner.Plan plan) {
         BlockPos expected = plan.getGatePos().relative(plan.getGateFacing())

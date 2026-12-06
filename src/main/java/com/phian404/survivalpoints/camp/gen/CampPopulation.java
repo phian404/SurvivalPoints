@@ -1,6 +1,7 @@
 package com.phian404.survivalpoints.camp.gen;
 
 import com.phian404.survivalpoints.camp.CampManager;
+import com.phian404.survivalpoints.camp.CampTents;
 import com.phian404.survivalpoints.camp.layout.CampPopulationLayout;
 import com.phian404.survivalpoints.camp.model.CampModuleSlot;
 import com.phian404.survivalpoints.camp.model.CampPoi;
@@ -128,6 +129,8 @@ public final class CampPopulation {
         if (post != null) {
             record.assignGuardian(identity, post);
         }
+        // Своя палатка: ночью житель спит в ней, а не где попало.
+        CampTents.assign(level, record, identity);
         if (leader) {
             record.setLeaderIdentityId(identity);
         }

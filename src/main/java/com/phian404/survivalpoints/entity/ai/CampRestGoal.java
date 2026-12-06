@@ -1,6 +1,7 @@
 package com.phian404.survivalpoints.entity.ai;
 
 import com.phian404.survivalpoints.camp.CampManager;
+import com.phian404.survivalpoints.camp.CampTents;
 import com.phian404.survivalpoints.camp.model.CampRecord;
 import com.phian404.survivalpoints.camp.model.CampSchedule;
 import com.phian404.survivalpoints.entity.BaseSurvivorEntity;
@@ -186,6 +187,11 @@ public class CampRestGoal extends Goal {
      */
     @Nullable
     private BlockPos restSpot(ServerLevel level, CampRecord camp) {
+        // Своя палатка важнее любой точки во дворе: житель спит в ней.
+        BlockPos tent = CampTents.tentFor(level, camp, this.npc.getIdentityId());
+        if (tent != null) {
+            return tent;
+        }
         BlockPos center = camp.getCenter();
         long seed = this.npc.getIdentityId().getLeastSignificantBits();
         for (int attempt = 0; attempt < 9; attempt++) {

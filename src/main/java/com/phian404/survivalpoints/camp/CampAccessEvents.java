@@ -2,6 +2,7 @@ package com.phian404.survivalpoints.camp;
 
 import com.phian404.survivalpoints.SurvivalPointsMod;
 import com.phian404.survivalpoints.camp.block.CampGateBlock;
+import com.phian404.survivalpoints.camp.block.TentBlock;
 import com.phian404.survivalpoints.camp.model.CampRecord;
 import com.phian404.survivalpoints.camp.model.CampSchedule;
 import net.minecraft.ChatFormatting;
@@ -115,6 +116,28 @@ public final class CampAccessEvents {
         event.setUseBlock(net.minecraftforge.eventbus.api.Event.Result.DENY);
         event.setUseItem(net.minecraftforge.eventbus.api.Event.Result.DENY);
         serverPlayer.displayClientMessage(NIGHT_DENIED_MESSAGE, true);
+    }
+
+    /** Палатки заняты жителями: игрок с ними не взаимодействует (кроме креатива). */
+    @SubscribeEvent
+    public static void onTentUse(PlayerInteractEvent.RightClickBlock event) {
+        Player player = event.getEntity();
+        if (player.level().isClientSide || player.isCreative()
+                || !(player instanceof ServerPlayer serverPlayer)
+                || !(player.level() instanceof ServerLevel level)) {
+            return;
+        }
+        BlockPos pos = event.getPos();
+        if (!(level.getBlockState(pos).getBlock() instanceof TentBlock)) {
+            return;
+        }
+        if (CampManager.findCampAt(level, pos) == null) {
+            return;
+        }
+        event.setCanceled(true);
+        event.setUseBlock(net.minecraftforge.eventbus.api.Event.Result.DENY);
+        event.setUseItem(net.minecraftforge.eventbus.api.Event.Result.DENY);
+        serverPlayer.displayClientMessage(DENIED_MESSAGE, true);
     }
 
     private static boolean isRestrictedBlock(ServerLevel level, BlockPos pos,

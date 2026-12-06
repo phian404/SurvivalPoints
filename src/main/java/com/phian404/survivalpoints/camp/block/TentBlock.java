@@ -75,9 +75,10 @@ public final class TentBlock extends Block implements EntityBlock {
     public VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos,
                                net.minecraft.world.phys.shapes.CollisionContext context) { return TENT_SHAPE; }
 
+    /** Внутрь палатки можно войти: коллизии нет, стоят на земле под ней. */
     @Override
     public VoxelShape getCollisionShape(BlockState state, BlockGetter level, BlockPos pos,
-                                        net.minecraft.world.phys.shapes.CollisionContext context) { return TENT_SHAPE; }
+                                        net.minecraft.world.phys.shapes.CollisionContext context) { return Shapes.empty(); }
 
     @Override
     public VoxelShape getOcclusionShape(BlockState state, BlockGetter level, BlockPos pos) { return Shapes.empty(); }

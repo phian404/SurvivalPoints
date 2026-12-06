@@ -1,6 +1,7 @@
 package com.phian404.survivalpoints.camp.gen;
 
 import com.phian404.survivalpoints.camp.CampManager;
+import com.phian404.survivalpoints.camp.CampTents;
 import com.phian404.survivalpoints.camp.CampTuning;
 import com.phian404.survivalpoints.camp.block.fence.SectionBlock;
 import com.phian404.survivalpoints.camp.blockentity.CampRadioBlockEntity;
@@ -779,6 +780,7 @@ public class CampGenerator {
         placeStorage(level, data, record, plan);
         placeFarmDressing(level, plan);
         placeEntranceBarrel(level, plan);
+        CampTents.place(level, record, plan.getFloorY());
     }
 
     /**
