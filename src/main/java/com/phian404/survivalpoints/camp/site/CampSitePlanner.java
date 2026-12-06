@@ -5,7 +5,9 @@ import com.phian404.survivalpoints.camp.CampTuning;
 import com.phian404.survivalpoints.camp.gen.CampGenerator;
 import com.phian404.survivalpoints.camp.layout.CampModuleGrid;
 import com.phian404.survivalpoints.camp.layout.CampPerimeterLayout;
+import com.phian404.survivalpoints.camp.layout.CampShape;
 import com.phian404.survivalpoints.camp.layout.CampSpanLayout;
+import com.phian404.survivalpoints.camp.layout.CampWallPlan;
 import com.phian404.survivalpoints.camp.layout.CampWatchtowerLayout;
 import com.phian404.survivalpoints.camp.model.CampRecord;
 import com.phian404.survivalpoints.camp.model.CampSavedData;
@@ -172,6 +174,8 @@ public final class CampSitePlanner {
         private final BlockState[] surfaceStates;
         private final CampSpanLayout.Spans spans;
         private final CampModuleGrid.Layout layout;
+        private final CampShape shape;
+        private final CampWallPlan wall;
 
         private Plan(BlockPos requestPos, BlockPos center, int radius, int floorY, int medianY,
                      Rotation layoutRotation, Rotation watchtowerRotation, Rotation farmRotation,
@@ -181,7 +185,8 @@ public final class CampSitePlanner {
                      BlockPos farmPos, BlockPos storagePos, BlockPos warehousePos,
                      CampWatchtowerLayout watchtower,
                      int[] surfaceAirY, BlockState[] surfaceStates,
-                     CampSpanLayout.Spans spans, CampModuleGrid.Layout layout) {
+                     CampSpanLayout.Spans spans, CampModuleGrid.Layout layout,
+                     CampShape shape, CampWallPlan wall) {
             this.requestPos = requestPos;
             this.center = center;
             this.radius = radius;
@@ -203,6 +208,8 @@ public final class CampSitePlanner {
             this.surfaceStates = surfaceStates;
             this.spans = spans;
             this.layout = layout;
+            this.shape = shape;
+            this.wall = wall;
         }
 
         /**
@@ -235,6 +242,26 @@ public final class CampSitePlanner {
          */
         public CampSpanLayout.Spans getSpans() {
             return this.spans;
+        }
+
+        /**
+         * Форма двора в локальных клетках.
+         *
+         * <p>Пока это весь квадрат двора: забор идёт по его краю. Следующий шаг
+         * сужает форму до застройки, и тогда обвод станет ступенчатым.
+         */
+        public CampShape getShape() {
+            return this.shape;
+        }
+
+        /**
+         * Раскладка стены по обводу формы: опоры, панели, проволока и ворота.
+         *
+         * <p>Генератор ставит забор только по этой раскладке. Ворота закреплены
+         * на южной клетке {@code (radius, 2*radius)}, пока форма квадратная.
+         */
+        public CampWallPlan getWall() {
+            return this.wall;
         }
 
         /** Исходная точка запроса; не является центром площадки или якорем. */
@@ -790,6 +817,9 @@ public final class CampSitePlanner {
                 .orElseThrow(() -> new IllegalStateException("в раскладке лагеря нет склада-ангара"));
         BlockPos gatePos = worldFromLocal(center, radius, layoutRotation, radius, side, floorY);
         CampWatchtowerLayout watchtower = watchtowerFor(side, radius, layout, center);
+        CampShape shape = courtyardShape(side);
+        CampWallPlan wall = CampWallPlan.of(shape, new Random(center.asLong()),
+                radius, side, watchtower);
         BlockPos watchtowerPos = worldFromLocal(center, radius, layoutRotation,
                 watchtower.centerX(), watchtower.centerZ(), floorY);
         BlockPos farmPos = worldFromLocal(center, radius, layoutRotation,
@@ -815,7 +845,19 @@ public final class CampSitePlanner {
                 workshopRotation,
                 gatePos, watchtowerPos,
                 farmPos, storagePos, warehousePos, watchtower,
-                surfaceAirY, surfaceStates, spansFor(side, radius, center), layout);
+                surfaceAirY, surfaceStates, spansFor(side, radius, center), layout,
+                shape, wall);
+    }
+
+    /**
+     * Форма двора в локальных клетках.
+     *
+     * <p>Сейчас забор идёт по краю всего квадрата {@code 0..side}. Следующий
+     * шаг — форма от застройки: прямоугольники модулей плюс площадка костра,
+     * расширенные на {@link CampModuleGrid#FENCE_GAP}.
+     */
+    private static CampShape courtyardShape(int side) {
+        return CampShape.of(List.of(new CampShape.Rect(0, 0, side + 1, side + 1)));
     }
 
     /**

@@ -9,8 +9,8 @@ import com.phian404.survivalpoints.camp.farm.FarmUpgradeRules;
 import com.phian404.survivalpoints.camp.layout.CampModuleFootprint;
 import com.phian404.survivalpoints.camp.layout.CampModuleGrid;
 import com.phian404.survivalpoints.camp.layout.CampPathLayout;
-import com.phian404.survivalpoints.camp.layout.CampPerimeterLayout;
-import com.phian404.survivalpoints.camp.layout.CampSpanLayout;
+import com.phian404.survivalpoints.camp.layout.CampShape;
+import com.phian404.survivalpoints.camp.layout.CampWallPlan;
 import com.phian404.survivalpoints.camp.layout.CampWatchtowerLayout;
 import com.phian404.survivalpoints.camp.layout.CampWorkshopLayout;
 import com.phian404.survivalpoints.camp.model.CampModuleSlot;
@@ -69,9 +69,6 @@ import static com.phian404.survivalpoints.camp.CampTuning.WORKSHOP_SLOT_PREFIX;
  * ({@link CampSitePlanner#plan}): здесь уже нет причин отказа — только застройка.
  */
 public class CampGenerator {
-
-    /** Шаг опор периметра в локальных клетках — из {@link CampPerimeterLayout}. */
-    private static final int POST_STEP = CampPerimeterLayout.POST_STEP;
 
     /**
      * Высота периметра в блоках над полом двора.
@@ -428,19 +425,21 @@ public class CampGenerator {
     }
 
     /**
-     * Периметр компактного аванпоста 21×21.
+     * Периметр компактного аванпоста.
      *
      * <p>Геометрия описана в локальных клетках {@code 0..side}, где
-     * {@code side == 2*radius}:
+     * {@code side == 2*radius}. Клетки стены берутся из раскладки
+     * {@link CampWallPlan} по обводу {@link CampShape}:
      * <ul>
-     *     <li>опоры периметра через каждые 4 клетки: {@code 0, 4, 8, 12, 16, 20};</li>
-     *     <li>пролёт между опорами — 3 блока панели на ярусах 0 и 1;</li>
-     *     <li>юго-западный угол {@code 0..4 × 16..20} занимает вышка — периметр
-     *     там пропускается, стены вышки продолжают стены лагеря;</li>
-     *     <li>южный центр {@code 9..11} — ворота: опоры {@code 8} и {@code 12}
-     *     высотой 4 (на блок выше стены), клетки {@code 9} и {@code 11} —
-     *     сплошные панели, клетка {@code 10} — единственная створка двери;</li>
-     *     <li>ярус 2 — проволока по всему периметру, включая клетки над опорами.</li>
+     *     <li>опоры стоят по отрезкам обвода с пролётами 5–6 клеток;</li>
+     *     <li>между опорами — панели на ярусах 0 и 1;</li>
+     *     <li>квадрат вышки периметр пропускает: там стоят её собственные
+     *     столбы и забор, стены вышки продолжают стены лагеря;</li>
+     *     <li>южный центр — ворота шириной пять клеток: опоры проёма высотой 4
+     *     (на блок выше стены), глухие панели по бокам и единственная створка
+     *     посередине;</li>
+     *     <li>ярус 2 — проволока по панелям и поверх опор (линия непрерывная);
+     *     над проёмом — своя проволока на ярусе 3 поверх рамы.</li>
      * </ul>
      *
      * <p>Порядок обхода: сначала опоры, потом панели, потом проволока.
@@ -452,20 +451,30 @@ public class CampGenerator {
      * @param plan  план
      */
     private static void generatePerimeter(ServerLevel level, CampSitePlanner.Plan plan) {
-        int side = plan.getSide() - 1;
         int floorY = plan.getFloorY();
+        CampWallPlan wall = plan.getWall();
 
         // === 1. Опоры периметра и рама проёма ===
-        placePerimeterPosts(level, plan, side, floorY);
+        // Опоры идут первыми: SectionBlock.canSurvive требует соседа вдоль оси
+        // или несущий блок снизу, иначе секция рассыпается.
+        for (int[] cell : wall.posts()) {
+            placePostColumn(level, plan, cell[0], cell[1], floorY, 2);
+        }
+        placeGateFrame(level, plan, floorY);
 
         // === 2. Панели (ярусы 0 и 1) ===
-        fillWallPanels(level, plan, side, floorY);
+        fillWallPanels(level, plan, floorY);
 
         // === 3. Проволока (ярус 2) ===
-        fillWallWire(level, plan, side, floorY);
+        fillWallWire(level, plan, floorY);
 
         // === 4. Створка ворот, перемычка и проволока над проёмом ===
-        placeGate(level, plan, side, floorY);
+        placeGate(level, plan, floorY);
+    }
+
+    /** Ось клеток стены: северная и южная идут по X, западная и восточная — по Z. */
+    private static Direction.Axis wallAxis(CampShape.Side side) {
+        return side.runsAlongX() ? Direction.Axis.X : Direction.Axis.Z;
     }
 
     /**
@@ -558,76 +567,35 @@ public class CampGenerator {
     }
 
     /**
-     * Шаг 1: опоры по сторонам, опоры проёма и глухие панели рамы.
+     * Рама проёма: поднятые опоры и глухие панели по бокам створки.
      *
-     * <p>Опоры идут первыми: {@code SectionBlock.canSurvive} требует соседа
-     * вдоль оси или несущий блок снизу, поэтому колонны должны стоять до панелей
-     * и проволоки — иначе они не найдут опоры и будут уничтожены.
+     * <p>Опоры проёма выше стены на два блока (ярусы 0..3) и несут проволоку,
+     * идущую над воротами поверх панелей; нижние два яруса уже поставлены
+     * общим циклом опор. Клетки между ними обшиты до яруса 2, иначе проём
+     * между опорами читается как дыра, а не как ворота.
      *
      * @param level  серверный уровень
      * @param plan   план
-     * @param side   последняя локальная клетка стороны
      * @param floorY ярус пола двора
      */
-    private static void placePerimeterPosts(ServerLevel level, CampSitePlanner.Plan plan,
-                                            int side, int floorY) {
-        // Шаг 4 клетки. Опоры стоят на y = 0 и y = 1: верхний ярус выносит
-        // проволоку над пролётами, и она крепится к настоящей опоре, а не
-        // висит в воздухе. Углы ставятся один раз — обход северной и южной
-        // сторон идёт целиком, западной и восточной — только внутренние клетки.
-        //
-        // Опоры внутри квадрата вышки пропускаются: там стоят её собственные
-        // угловые столбы, и вторая колонна в той же клетке заменила бы их.
-        CampWatchtowerLayout tower = plan.getWatchtowerLayout();
-        CampSpanLayout.Spans spans = plan.getSpans();
-        for (int i : CampPerimeterLayout.outerPostIndices(
-                CampPerimeterLayout.spansForWall(spans, CampPerimeterLayout.Wall.NORTH, tower))) {
-            if (!tower.onWall(CampPerimeterLayout.Wall.NORTH, i)) {
-                placePostColumn(level, plan, i, 0, floorY, 2);
-            }
+    private static void placeGateFrame(ServerLevel level, CampSitePlanner.Plan plan, int floorY) {
+        CampWallPlan.Gate gate = plan.getWall().gate();
+        if (gate == null) {
+            return;
         }
-        for (int i : CampPerimeterLayout.outerPostIndices(
-                CampPerimeterLayout.spansForWall(spans, CampPerimeterLayout.Wall.SOUTH, tower))) {
-            if (!tower.onWall(CampPerimeterLayout.Wall.SOUTH, i)) {
-                placePostColumn(level, plan, i, side, floorY, 2);
-            }
+        CampShape.Segment segment = gate.segment();
+        Direction.Axis localAxis = wallAxis(segment.side());
+        for (int i : new int[] {gate.from(), gate.to()}) {
+            placePost(level, plan.localToWorld(segment.xAt(i), segment.zAt(i), floorY + 2));
+            placePost(level, plan.localToWorld(segment.xAt(i), segment.zAt(i), floorY + 3));
         }
-        for (int i : CampPerimeterLayout.innerPostIndices(
-                CampPerimeterLayout.spansForWall(spans, CampPerimeterLayout.Wall.WEST, tower))) {
-            if (!tower.onWall(CampPerimeterLayout.Wall.WEST, i)) {
-                placePostColumn(level, plan, 0, i, floorY, 2);
+        for (int i = gate.from() + 1; i < gate.to(); i++) {
+            if (i == gate.center()) {
+                continue;
             }
-        }
-        for (int i : CampPerimeterLayout.innerPostIndices(
-                CampPerimeterLayout.spansForWall(spans, CampPerimeterLayout.Wall.EAST, tower))) {
-            if (!tower.onWall(CampPerimeterLayout.Wall.EAST, i)) {
-                placePostColumn(level, plan, side, i, floorY, 2);
-            }
-        }
-
-        // Опоры по краям проёма (клетки 8 и 12) поднимаются на четвёртый ярус:
-        // они выше стены на блок (y = 0, 1, 2, 3) и несут проволоку, идущую
-        // над воротами поверх панелей. Нижние два яруса уже поставлены общим
-        // циклом опор.
-        for (int x : CampPerimeterLayout.gatePostIndices(side)) {
-            if (!tower.onWall(CampPerimeterLayout.Wall.SOUTH, x)) {
-                placePost(level, plan.localToWorld(x, side, floorY + 2));
-                placePost(level, plan.localToWorld(x, side, floorY + 3));
-            }
-        }
-
-        // Клетки 9 и 11 проёма — глухие панели на ярусах 0..2. Это рама
-        // единственной створки в клетке 10: она должна быть обшита с обеих
-        // сторон, иначе проём между опорами 8 и 12 читается как дыра, а не
-        // как ворота. Ставятся здесь, а не в общем цикле панелей, потому что
-        // проём целиком исключён из него (см. isGateSpan).
-        for (int y = 0; y <= 2; y++) {
-            for (int x : CampPerimeterLayout.gateBlindIndices(side)) {
-                if (tower.onWall(CampPerimeterLayout.Wall.SOUTH, x)) {
-                    continue;
-                }
-                placeMesh(level, plan.localToWorld(x, side, floorY + y),
-                        plan.worldAxis(Direction.Axis.X), y + x);
+            for (int y = 0; y <= 2; y++) {
+                placeMesh(level, plan.localToWorld(segment.xAt(i), segment.zAt(i), floorY + y),
+                        plan.worldAxis(localAxis), y + i);
             }
         }
     }
@@ -637,75 +605,38 @@ public class CampGenerator {
      *
      * @param level  серверный уровень
      * @param plan   план
-     * @param side   последняя локальная клетка стороны
      * @param floorY ярус пола двора
      */
-    private static void fillWallPanels(ServerLevel level, CampSitePlanner.Plan plan,
-                                       int side, int floorY) {
+    private static void fillWallPanels(ServerLevel level, CampSitePlanner.Plan plan, int floorY) {
+        CampWallPlan wall = plan.getWall();
         for (int y = 0; y < 2; y++) {
-            int worldY = floorY + y;
-            for (int i = 0; i <= side; i++) {
-                // Северная стена — целиком.
-                if (CampPerimeterLayout.isWallPanelCell(i, side,
-                        CampPerimeterLayout.Wall.NORTH, plan.getSpans(), plan.getWatchtowerLayout())) {
-                    fillSpan(level, plan, i, 0, worldY, Direction.Axis.X, y);
-                }
-                // Южная стена — с проёмом ворот и вышкой в углу.
-                if (CampPerimeterLayout.isWallPanelCell(i, side,
-                        CampPerimeterLayout.Wall.SOUTH, plan.getSpans(), plan.getWatchtowerLayout())) {
-                    fillSpan(level, plan, i, side, worldY, Direction.Axis.X, y);
-                }
-                // Западная и восточная стены.
-                if (CampPerimeterLayout.isWallPanelCell(i, side,
-                        CampPerimeterLayout.Wall.WEST, plan.getSpans(), plan.getWatchtowerLayout())) {
-                    fillSpan(level, plan, 0, i, worldY, Direction.Axis.Z, y);
-                }
-                if (CampPerimeterLayout.isWallPanelCell(i, side,
-                        CampPerimeterLayout.Wall.EAST, plan.getSpans(), plan.getWatchtowerLayout())) {
-                    fillSpan(level, plan, side, i, worldY, Direction.Axis.Z, y);
-                }
+            for (int[] cell : wall.panels()) {
+                fillSpan(level, plan, cell[0], cell[1], floorY + y,
+                        wallAxis(wall.sideOf(cell[0], cell[1])), y);
             }
         }
     }
 
     /**
-     * Шаг 3: проволока поверх панелей.
+     * Шаг 3: проволока на ярусе 2 — поверх панелей и над опорами.
      *
-     * <p>Клетки у ворот пропускаются: опоры 8 и 12 подняты до яруса 3, и
-     * проволока заменила бы их верхний блок, а над клетками 9..11 лежит
-     * проволока проёма на ярусе 3 — здесь она была бы внутри панелей.
+     * <p>Линия непрерывная: проволока накрывает и столб (столб занимает ярусы
+     * 0 и 1), поэтому забор читается единой стеной, а не рядом пролётов.
+     *
+     * <p>Клетки ворот пропущены раскладкой: опоры проёма подняты до яруса 3, и
+     * проволока заменила бы их верхний блок, а над проёмом лежит своя проволока
+     * на ярусе 3 — здесь она была бы внутри панелей.
      *
      * @param level  серверный уровень
      * @param plan   план
-     * @param side   последняя локальная клетка стороны
      * @param floorY ярус пола двора
      */
-    private static void fillWallWire(ServerLevel level, CampSitePlanner.Plan plan,
-                                     int side, int floorY) {
+    private static void fillWallWire(ServerLevel level, CampSitePlanner.Plan plan, int floorY) {
+        CampWallPlan wall = plan.getWall();
         int wireY = floorY + 2;
-        Direction.Axis localX = Direction.Axis.X;
-        Direction.Axis localZ = Direction.Axis.Z;
-        for (int i = 0; i <= side; i++) {
-            if (CampPerimeterLayout.isWallWireCell(i, side,
-                    CampPerimeterLayout.Wall.NORTH, plan.getSpans(), plan.getWatchtowerLayout())) {
-                placeWire(level, plan.localToWorld(i, 0, wireY),
-                        plan.worldAxis(localX));
-            }
-            if (CampPerimeterLayout.isWallWireCell(i, side,
-                    CampPerimeterLayout.Wall.SOUTH, plan.getSpans(), plan.getWatchtowerLayout())) {
-                placeWire(level, plan.localToWorld(i, side, wireY),
-                        plan.worldAxis(localX));
-            }
-            if (CampPerimeterLayout.isWallWireCell(i, side,
-                    CampPerimeterLayout.Wall.WEST, plan.getSpans(), plan.getWatchtowerLayout())) {
-                placeWire(level, plan.localToWorld(0, i, wireY),
-                        plan.worldAxis(localZ));
-            }
-            if (CampPerimeterLayout.isWallWireCell(i, side,
-                    CampPerimeterLayout.Wall.EAST, plan.getSpans(), plan.getWatchtowerLayout())) {
-                placeWire(level, plan.localToWorld(side, i, wireY),
-                        plan.worldAxis(localZ));
-            }
+        for (int[] cell : wall.wires()) {
+            placeWire(level, plan.localToWorld(cell[0], cell[1], wireY),
+                    plan.worldAxis(wallAxis(wall.sideOf(cell[0], cell[1]))));
         }
     }
 
@@ -714,18 +645,20 @@ public class CampGenerator {
      *
      * @param level  серверный уровень
      * @param plan   план
-     * @param side   последняя локальная клетка стороны
      * @param floorY ярус пола двора
      */
-    private static void placeGate(ServerLevel level, CampSitePlanner.Plan plan,
-                                  int side, int floorY) {
+    private static void placeGate(ServerLevel level, CampSitePlanner.Plan plan, int floorY) {
+        CampWallPlan.Gate gate = plan.getWall().gate();
+        if (gate == null) {
+            return;
+        }
         // Порог под створкой — тропинка, а не камень: дорожка двора не должна
         // обрываться у ворот. Кладётся до створки, иначе дверь уже стоит на
         // неподходящем блоке и сломалась бы при проверке опоры.
         level.setBlock(plan.getGatePos().below(), Blocks.DIRT_PATH.defaultBlockState(),
                 Block.UPDATE_ALL);
-        // Одна створка ровно в центре пролёта (клетка 10). Соседние клетки
-        // 9 и 11 обшиты панелями до яруса 2, поэтому створка стоит в раме.
+        // Одна створка ровно в центре пролёта. Соседние клетки обшиты панелями
+        // до яруса 2, поэтому створка стоит в раме.
         placeGateLeaf(level, plan.getGatePos(), plan.getGateFacing(), DoorHingeSide.LEFT);
 
         // Перемычка над створкой — строго на ярусе 2.
@@ -740,10 +673,12 @@ public class CampGenerator {
         // Проволока над проёмом на ярусе 3: идёт над перемычкой и глухими
         // панелями и замыкается на опоры проёма, поднятые до яруса 3 — их
         // верхние блоки стоят на том же ярусе, поэтому линия замкнута.
-        // Сами клетки опор (8 и 12) проволокой не закрываются.
-        for (int x : CampPerimeterLayout.gateSpanIndices(side)) {
-            placeWire(level, plan.localToWorld(x, side, floorY + 3),
-                    plan.worldAxis(Direction.Axis.X));
+        // Сами клетки опор проволокой не закрываются.
+        CampShape.Segment segment = gate.segment();
+        Direction.Axis localAxis = wallAxis(segment.side());
+        for (int i = gate.from() + 1; i < gate.to(); i++) {
+            placeWire(level, plan.localToWorld(segment.xAt(i), segment.zAt(i), floorY + 3),
+                    plan.worldAxis(localAxis));
         }
     }
 
