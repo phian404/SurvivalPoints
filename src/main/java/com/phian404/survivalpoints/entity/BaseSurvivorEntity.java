@@ -139,6 +139,16 @@ public abstract class BaseSurvivorEntity extends PathfinderMob {
     private UUID campPostId;
 
     /**
+     * Направление «голова к стене» во время сна в палатке.
+     *
+     * <p>Ванильный рендер спящего берёт поворот тела не из yaw сущности, а из
+     * {@link #getBedOrientation()}; у палатки кровати-блока нет, поэтому
+     * направление задаёт цель отдыха.
+     */
+    @Nullable
+    private Direction sleepFacing;
+
+    /**
      * Профессия выжившего. Независима от боевой роли и от лидерства.
      *
      * <p>Старые сохранения без тега получают {@link SurvivorProfession#NONE}.
@@ -526,6 +536,17 @@ public abstract class BaseSurvivorEntity extends PathfinderMob {
 
     public void setCampPostId(@Nullable UUID campPostId) {
         this.campPostId = campPostId;
+    }
+
+    /** Задаёт направление сна в палатке; {@code null} — обычная ванильная логика. */
+    public void setSleepFacing(@Nullable Direction sleepFacing) {
+        this.sleepFacing = sleepFacing;
+    }
+
+    @Nullable
+    @Override
+    public Direction getBedOrientation() {
+        return this.sleepFacing != null ? this.sleepFacing : super.getBedOrientation();
     }
 
     public boolean hasCampBinding() {

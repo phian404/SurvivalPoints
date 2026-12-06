@@ -148,6 +148,7 @@ public class CampRestGoal extends Goal {
             this.npc.setPose(Pose.STANDING);
         }
         this.npc.setNoGravity(false);
+        this.npc.setSleepFacing(null);
     }
 
     /** Место отдыха этого жителя (для отладки и тестов). */
@@ -167,19 +168,21 @@ public class CampRestGoal extends Goal {
             BlockState state = this.npc.level().getBlockState(this.spot);
             boolean inTent = state.getBlock() instanceof TentBlock;
             Direction facing = inTent ? state.getValue(TentBlock.FACING) : Direction.NORTH;
-            // Тело ложится на кровать: над матрасом, сдвинутое на 10 px от
+            // Тело ложится на кровать: над матрасом, сдвинутое на 14 px от
             // задней стенки в сторону входа и развёрнутое по повороту палатки.
-            double shift = inTent ? 10.0D / 16.0D : 0.0D;
+            double shift = inTent ? 14.0D / 16.0D : 0.0D;
             this.npc.setNoGravity(true);
             this.npc.setPos(this.spot.getX() + 0.5D + facing.getStepX() * shift,
                     this.spot.getY() + 2.0D / 16.0D,
                     this.spot.getZ() + 0.5D + facing.getStepZ() * shift);
             this.npc.setYRot(facing.toYRot() + (inTent ? 90.0F : 0.0F));
             this.npc.setYHeadRot(this.npc.getYRot());
+            this.npc.setSleepFacing(inTent ? facing.getOpposite() : null);
             this.npc.setPose(Pose.SLEEPING);
             this.npc.setDeltaMovement(0.0D, 0.0D, 0.0D);
         } else {
             this.npc.setNoGravity(false);
+            this.npc.setSleepFacing(null);
             if (this.npc.getPose() == Pose.SLEEPING) {
                 this.npc.setPose(Pose.STANDING);
             }
