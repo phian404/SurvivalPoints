@@ -172,7 +172,7 @@ public class CampRestGoal extends Goal {
             Direction sleepFacing = inTent ? facing.getOpposite() : null;
             // Тело ложится на матрас и стоит по центру палатки: 2 px в сторону
             // задней стенки, иначе голова и плечи выходят за вход.
-            double shift = inTent ? -2.0D / 16.0D : 0.0D;
+            double shift = inTent ? -8.0D / 16.0D : 0.0D;
             this.npc.setNoGravity(true);
             this.npc.setPos(this.spot.getX() + 0.5D + facing.getStepX() * shift,
                     this.spot.getY() + 2.0D / 16.0D,
