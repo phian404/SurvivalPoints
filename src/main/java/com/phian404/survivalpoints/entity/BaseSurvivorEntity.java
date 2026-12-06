@@ -164,6 +164,11 @@ public abstract class BaseSurvivorEntity extends PathfinderMob {
 
     protected BaseSurvivorEntity(EntityType<? extends PathfinderMob> type, Level level) {
         super(type, level);
+        // Свой костёр не должен калечить: клетки огня житель обходит, а не
+        // наступает в них. Отрицательная «плата» пути в ванильной навигации
+        // означает «сюда нельзя», поэтому маршрут через костёр не строится.
+        this.setPathfindingMalus(net.minecraft.world.level.pathfinder.BlockPathTypes.DAMAGE_FIRE, -1.0F);
+        this.setPathfindingMalus(net.minecraft.world.level.pathfinder.BlockPathTypes.DANGER_FIRE, -1.0F);
     }
 
     // ==================== Снаряжение ====================

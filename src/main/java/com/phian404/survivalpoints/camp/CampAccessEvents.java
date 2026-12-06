@@ -1,7 +1,9 @@
 package com.phian404.survivalpoints.camp;
 
 import com.phian404.survivalpoints.SurvivalPointsMod;
+import com.phian404.survivalpoints.camp.block.CampGateBlock;
 import com.phian404.survivalpoints.camp.model.CampRecord;
+import com.phian404.survivalpoints.camp.model.CampSchedule;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -39,6 +41,10 @@ public final class CampAccessEvents {
 
     private static final Component DENIED_MESSAGE = Component.literal(
             "Вы не можете пользоваться этим в чужих лагерях"
+    ).withStyle(ChatFormatting.RED);
+
+    private static final Component NIGHT_DENIED_MESSAGE = Component.literal(
+            "Лагерь закрыт, возвращайтесь утром"
     ).withStyle(ChatFormatting.RED);
 
     private static final ResourceLocation TACZ_GUN_SMITH_TABLE =
@@ -81,6 +87,34 @@ public final class CampAccessEvents {
         event.setUseBlock(net.minecraftforge.eventbus.api.Event.Result.DENY);
         event.setUseItem(net.minecraftforge.eventbus.api.Event.Result.DENY);
         serverPlayer.displayClientMessage(DENIED_MESSAGE, true);
+    }
+
+    /**
+     * Ночью калитка заперта: открыть её вручную может только игрок в креативе.
+     *
+     * <p>Днём калитка свободна — её закрывает и открывает дежурный. Проверка
+     * идёт по блоку, а не по лагерю: полотна {@link CampGateBlock} ставятся
+     * только генератором лагеря, и ворота с калиткой наследуют его же.
+     */
+    @SubscribeEvent
+    public static void onGateAtNight(PlayerInteractEvent.RightClickBlock event) {
+        Player player = event.getEntity();
+        if (player.level().isClientSide || player.isCreative()
+                || !(player instanceof ServerPlayer serverPlayer)
+                || !(player.level() instanceof ServerLevel level)) {
+            return;
+        }
+        BlockState state = level.getBlockState(event.getPos());
+        if (!(state.getBlock() instanceof CampGateBlock)) {
+            return;
+        }
+        if (CampSchedule.of(level) != CampSchedule.NIGHT) {
+            return;
+        }
+        event.setCanceled(true);
+        event.setUseBlock(net.minecraftforge.eventbus.api.Event.Result.DENY);
+        event.setUseItem(net.minecraftforge.eventbus.api.Event.Result.DENY);
+        serverPlayer.displayClientMessage(NIGHT_DENIED_MESSAGE, true);
     }
 
     private static boolean isRestrictedBlock(ServerLevel level, BlockPos pos,

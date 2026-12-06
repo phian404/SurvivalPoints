@@ -777,6 +777,97 @@ public class CampGenerator {
         // порядок стёр бы полку и вырезал бы угол крыши склада.
         placeFarm(level, data, record, plan);
         placeStorage(level, data, record, plan);
+        placeFarmDressing(level, plan);
+        placeEntranceBarrel(level, plan);
+    }
+
+    /**
+     * Компостница у опоры фермы и фонарь на опоре.
+     *
+     * <p>Опоры шаблона ищутся по миру, а не по номерам клеток: так поворот
+     * модуля не приходится учитывать второй раз, а при смене шаблона фермы
+     * украшения просто переедут на новые опоры.
+     */
+    private static void placeFarmDressing(ServerLevel level, CampSitePlanner.Plan plan) {
+        var templateOpt = level.getStructureManager().get(FARM_LVL1_ID);
+        if (templateOpt.isEmpty()) {
+            return;
+        }
+        StructurePlaceSettings settings = new StructurePlaceSettings().setRotation(plan.getFarmRotation());
+        var probe = templateOpt.get().getBoundingBox(settings, BlockPos.ZERO);
+        CampModuleFootprint.Bounds bounds = CampModuleFootprint.centered(plan.getFarmPos().getX(),
+                plan.getFarmPos().getZ(), probe.maxX() - probe.minX(), probe.maxZ() - probe.minZ());
+
+        BlockPos lanternSpot = null;
+        boolean composterPlaced = false;
+        int baseY = plan.getFarmPos().getY();
+        for (int x = bounds.minX(); x <= bounds.maxX(); x++) {
+            for (int z = bounds.minZ(); z <= bounds.maxZ(); z++) {
+                for (int y = baseY; y <= baseY + 4; y++) {
+                    BlockPos pos = new BlockPos(x, y, z);
+                    if (!level.getBlockState(pos).is(ModBlocks.POST.get())) {
+                        continue;
+                    }
+                    BlockPos above = pos.above();
+                    if (!level.getBlockState(above).isAir()) {
+                        continue;
+                    }
+                    if (lanternSpot == null) {
+                        lanternSpot = above;
+                    } else if (!composterPlaced) {
+                        composterPlaced = placeComposter(level, pos);
+                    }
+                }
+            }
+        }
+        if (lanternSpot != null) {
+            level.setBlock(lanternSpot, Blocks.LANTERN.defaultBlockState(), Block.UPDATE_ALL);
+        }
+    }
+
+    /** Компостница в свободной клетке рядом с опорой; {@code false}, если места нет. */
+    private static boolean placeComposter(ServerLevel level, BlockPos post) {
+        for (Direction side : Direction.Plane.HORIZONTAL) {
+            BlockPos spot = post.relative(side);
+            if (!level.getBlockState(spot).isAir()) {
+                continue;
+            }
+            BlockPos under = spot.below();
+            if (!level.getBlockState(under).isFaceSturdy(level, under, Direction.UP)) {
+                continue;
+            }
+            level.setBlock(spot, Blocks.COMPOSTER.defaultBlockState(), Block.UPDATE_ALL);
+            return true;
+        }
+        return false;
+    }
+
+    /** Стальная бочка внутри лагеря у входа: сбоку от дорожки от калитки. */
+    private static void placeEntranceBarrel(ServerLevel level, CampSitePlanner.Plan plan) {
+        BlockPos gate = plan.getGatePos();
+        BlockPos center = plan.getCenter();
+        int dx = center.getX() - gate.getX();
+        int dz = center.getZ() - gate.getZ();
+        Direction inward = Math.abs(dx) >= Math.abs(dz)
+                ? (dx >= 0 ? Direction.EAST : Direction.WEST)
+                : (dz >= 0 ? Direction.SOUTH : Direction.NORTH);
+
+        BlockPos cursor = gate;
+        for (int step = 1; step <= 4; step++) {
+            cursor = cursor.relative(inward);
+            for (Direction side : new Direction[]{inward.getClockWise(), inward.getCounterClockWise()}) {
+                BlockPos spot = cursor.relative(side);
+                if (!level.getBlockState(spot).isAir()) {
+                    continue;
+                }
+                BlockPos under = spot.below();
+                if (!level.getBlockState(under).isFaceSturdy(level, under, Direction.UP)) {
+                    continue;
+                }
+                level.setBlock(spot, ModBlocks.BARREL.get().defaultBlockState(), Block.UPDATE_ALL);
+                return;
+            }
+        }
     }
 
     /**

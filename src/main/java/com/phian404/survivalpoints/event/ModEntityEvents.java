@@ -11,6 +11,7 @@ import com.phian404.survivalpoints.debug.PerfDiagnostics;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.projectile.AbstractArrow;
 import net.minecraft.world.entity.monster.Monster;
@@ -133,6 +134,15 @@ public class ModEntityEvents {
         if (event.getSource().getDirectEntity() instanceof AbstractArrow arrow
                 && arrow.getOwner() instanceof BaseGuardianEntity shooter) {
             shooter.onArrowHit(event.getAmount());
+        }
+
+        // Лагерь терял людей из-за собственного очага: житель, вставший на
+        // костёр или в огонь, догорал насмерть. Огонь своим не вредит.
+        if (event.getEntity() instanceof BaseSurvivorEntity npc
+                && event.getSource().is(DamageTypeTags.IS_FIRE)) {
+            npc.clearFire();
+            event.setCanceled(true);
+            return;
         }
 
         if (event.getEntity() instanceof BaseGuardianEntity guardian) {
