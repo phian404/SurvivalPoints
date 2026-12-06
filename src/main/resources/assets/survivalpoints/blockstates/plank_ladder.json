@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=east": {
+      "model": "survivalpoints:block/plank_ladder",
+      "y": 90
+    },
+    "facing=north": {
+      "model": "survivalpoints:block/plank_ladder"
+    },
+    "facing=south": {
+      "model": "survivalpoints:block/plank_ladder",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "survivalpoints:block/plank_ladder",
+      "y": 270
+    }
+  }
+}

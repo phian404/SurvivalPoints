@@ -3,10 +3,12 @@ package com.phian404.survivalpoints.gametest;
 import com.phian404.survivalpoints.camp.CampManager;
 import com.phian404.survivalpoints.camp.CampTents;
 import com.phian404.survivalpoints.camp.block.TentBlock;
+import com.phian404.survivalpoints.camp.block.fence.SectionBlock;
 import com.phian404.survivalpoints.camp.gen.CampGenerator;
 import com.phian404.survivalpoints.camp.gen.CampStructurePlacer;
 import com.phian404.survivalpoints.camp.layout.CampModuleGrid;
 import com.phian404.survivalpoints.camp.layout.CampPathLayout;
+import com.phian404.survivalpoints.camp.layout.CampWatchtowerLayout;
 import com.phian404.survivalpoints.camp.model.CampPoi;
 import com.phian404.survivalpoints.camp.model.CampPost;
 import com.phian404.survivalpoints.camp.model.CampRecord;
@@ -15,11 +17,13 @@ import com.phian404.survivalpoints.camp.site.CampSiteRequest;
 import com.phian404.survivalpoints.camp.blockentity.CampRadioBlockEntity;
 import com.phian404.survivalpoints.init.ModBlocks;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.LadderBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
@@ -70,6 +74,7 @@ public class CampGenerationGameTests {
             CampGenerator.generate(level, plan, record);
             CampGenerator.createPostsFromPois(record, plan);
 
+            expectTowerFenceAndLadderSide(helper, level, plan);
             expectCourtyardFloor(helper, level, plan);
             expectGateIsClosed(helper, level, plan);
             expectGateThreshold(helper, level, plan);
@@ -269,6 +274,74 @@ public class CampGenerationGameTests {
                     level.setBlock(new BlockPos(x, y, z), Blocks.AIR.defaultBlockState(), 2);
                 }
             }
+        }
+    }
+
+    /**
+     * Между опорами вышки стоит забор с колючкой, а лестница смотрит на костёр.
+     *
+     * <p>Вышка занимает пять клеток линии стены: по краям — её ноги, три
+     * внутренние клетки зашиты панелями и проволокой, как соседние пролёты.
+     * Колонка лестницы в шаблоне смещена к стороне, обращённой во двор, поэтому
+     * её горизонтальное расстояние до костра меньше, чем у центра вышки.
+     */
+    private static void expectTowerFenceAndLadderSide(GameTestHelper helper, ServerLevel level,
+                                                      CampSitePlanner.Plan plan) {
+        CampWatchtowerLayout tower = plan.getWatchtowerLayout();
+        int floorY = plan.getFloorY();
+        BlockPos center = plan.getCenter();
+        int whole = CampWatchtowerLayout.FOOTPRINT;
+        int half = whole / 2;
+        int panels = 0;
+        int wires = 0;
+        BlockPos ladder = null;
+        for (int dx = -half; dx <= half; dx++) {
+            for (int dz = -half; dz <= half; dz++) {
+                int lx = tower.centerX() + dx;
+                int lz = tower.centerZ() + dz;
+                for (int y = 0; y < 2; y++) {
+                    if (level.getBlockState(plan.localToWorld(lx, lz, floorY + y)).getBlock()
+                            instanceof SectionBlock) {
+                        panels++;
+                    }
+                }
+                if (level.getBlockState(plan.localToWorld(lx, lz, floorY + 2))
+                        .is(ModBlocks.WIRE_SECTION.get())) {
+                    wires++;
+                }
+                for (int y = 0; y <= 3; y++) {
+                    if (level.getBlockState(plan.localToWorld(lx, lz, floorY + y))
+                            .is(ModBlocks.PLANK_LADDER.get())) {
+                        ladder = plan.localToWorld(lx, lz, floorY + y);
+                    }
+                }
+            }
+        }
+        if (panels != 6 || wires != 3) {
+            helper.fail("между опорами вышки нет забора с колючкой: панелей " + panels
+                    + ", проволоки " + wires + " при ожидаемых 6 и 3");
+            return;
+        }
+        if (ladder == null) {
+            helper.fail("в квадрате вышки не нашлось лестницы");
+            return;
+        }
+        double ladderDist = Math.hypot(ladder.getX() + 0.5D - center.getX(),
+                ladder.getZ() + 0.5D - center.getZ());
+        BlockPos towerCenter = plan.localToWorld(tower.centerX(), tower.centerZ(), floorY);
+        double towerDist = Math.hypot(towerCenter.getX() + 0.5D - center.getX(),
+                towerCenter.getZ() + 0.5D - center.getZ());
+        if (ladderDist > towerDist - 0.5D) {
+            helper.fail("лестница вышки смотрит не на костёр: " + ladder + " на " + ladderDist
+                    + " блока от центра против " + towerDist + " у вышки");
+            return;
+        }
+        Direction ladderFacing = level.getBlockState(ladder).getValue(LadderBlock.FACING);
+        int toX = Integer.signum(center.getX() - ladder.getX());
+        int toZ = Integer.signum(center.getZ() - ladder.getZ());
+        if (ladderFacing.getStepX() * toX + ladderFacing.getStepZ() * toZ <= 0) {
+            helper.fail("лицо лестницы вышки отвернулось от костра: " + ladderFacing
+                    + " в " + ladder);
         }
     }
 

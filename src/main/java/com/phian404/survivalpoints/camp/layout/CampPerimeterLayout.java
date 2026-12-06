@@ -1,5 +1,8 @@
 package com.phian404.survivalpoints.camp.layout;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * Раскладка клеток периметра лагеря в локальной сетке.
  *
@@ -158,7 +161,9 @@ public final class CampPerimeterLayout {
      */
     public static boolean isWallPanelCell(int index, int side, Wall wall, CampSpanLayout.Spans spans,
                                           CampWatchtowerLayout tower) {
-        if (spans.isPost(index)) {
+        // Расстановка берётся с поправкой на вышку: опоры у её квадрата сняты,
+        // их клетки остаются панельными — иначе на стене появилась бы дыра.
+        if (spansForWall(spans, wall, tower).isPost(index)) {
             return false;
         }
         if (wall == Wall.SOUTH && isGateSpan(index, side)) {
@@ -170,6 +175,42 @@ public final class CampPerimeterLayout {
     /** Опоры стены по расстановке пролётов: углы и всё, что между ними. */
     public static int[] outerPostIndices(CampSpanLayout.Spans spans) {
         return spans.posts();
+    }
+
+    /**
+     * Расстановка опор стены с поправкой на вышку.
+     *
+     * <p>Клетки своей стены вышка забирает под себя — опоры внутри её квадрата
+     * не ставятся, их место занимают её угловые столбы. Убираются и опоры,
+     * соседние с квадратом: нога вышки стоит на клетке {@code along±2}, и опора
+     * пролёта в {@code along±3} встала бы с ней вплотную, читаясь как сдвоенный
+     * столб. Клетка снятой опоры остаётся панельной, поэтому дыры в полотне
+     * стены не появляется. Угловые опоры не снимаются никогда.
+     *
+     * @param spans расстановка пролётов стены
+     * @param wall  стена
+     * @param tower место вышки
+     * @return расстановка без опор у квадрата вышки (или исходная)
+     */
+    public static CampSpanLayout.Spans spansForWall(CampSpanLayout.Spans spans, Wall wall,
+                                                    CampWatchtowerLayout tower) {
+        if (tower == null || tower.wall() != wall) {
+            return spans;
+        }
+        int[] posts = spans.posts();
+        List<Integer> kept = new ArrayList<>();
+        for (int post : posts) {
+            boolean corner = post == 0 || post == spans.side();
+            if (!corner && (tower.onWall(wall, post - 1) || tower.onWall(wall, post + 1))) {
+                continue;
+            }
+            kept.add(post);
+        }
+        if (kept.size() == posts.length) {
+            return spans;
+        }
+        return new CampSpanLayout.Spans(spans.side(),
+                kept.stream().mapToInt(Integer::intValue).toArray());
     }
 
     /** Опоры западной и восточной стен по расстановке: без углов. */

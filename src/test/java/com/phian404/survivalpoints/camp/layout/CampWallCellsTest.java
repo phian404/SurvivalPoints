@@ -60,9 +60,14 @@ class CampWallCellsTest {
                         "проволока на клетке ворот: " + i);
             }
         }
-        int center = SIDE / 2;
-        assertTrue(CampPerimeterLayout.isWallWireCell(center - 3, SIDE,
-                CampPerimeterLayout.Wall.SOUTH, TOWER), "рядом с воротами проволока должна идти");
+        int nearGate = 0;
+        while (nearGate <= SIDE && (CampPerimeterLayout.isGateSpan(nearGate, SIDE)
+                || CampPerimeterLayout.isGatePostCell(nearGate, SIDE)
+                || TOWER.onWall(CampPerimeterLayout.Wall.SOUTH, nearGate))) {
+            nearGate++;
+        }
+        assertTrue(CampPerimeterLayout.isWallWireCell(nearGate, SIDE,
+                CampPerimeterLayout.Wall.SOUTH, TOWER), "вне ворот и вышки проволока должна идти");
     }
 
     @Test

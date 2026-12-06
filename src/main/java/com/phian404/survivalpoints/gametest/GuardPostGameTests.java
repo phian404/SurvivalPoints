@@ -1,5 +1,6 @@
 package com.phian404.survivalpoints.gametest;
 
+import com.phian404.survivalpoints.camp.gen.CampStructurePlacer;
 import com.phian404.survivalpoints.camp.model.CampPost;
 import com.phian404.survivalpoints.camp.model.CampRecord;
 import com.phian404.survivalpoints.camp.model.CampSavedData;
@@ -321,10 +322,17 @@ public class GuardPostGameTests {
         StructureTemplate template = level.getStructureManager()
                 .get(new ResourceLocation("survivalpoints", "watchtower"))
                 .orElseThrow(() -> new IllegalStateException("шаблон вышки не читается"));
-        template.placeInWorld(level, origin, origin,
-                new StructurePlaceSettings().setIgnoreEntities(true), level.random, 3);
+        StructurePlaceSettings settings = new StructurePlaceSettings().setIgnoreEntities(true);
+        template.placeInWorld(level, origin, origin, settings, level.random, 3);
 
-        BlockPos postPos = origin.offset(2, 4, 3);
+        // Клетка поста берётся из маркера шаблона: при смене модели вышки
+        // координаты меняются, и зашитое смещение разошлось бы с шаблоном.
+        BlockPos postPos = template.filterBlocks(origin, settings, Blocks.STRUCTURE_BLOCK).stream()
+                .filter(info -> info.nbt() != null && CampStructurePlacer.POI_PREFIX.concat("guard_post")
+                        .equals(info.nbt().getString("metadata")))
+                .map(StructureTemplate.StructureBlockInfo::pos)
+                .findFirst()
+                .orElseThrow(() -> new IllegalStateException("в шаблоне вышки нет маркера поста"));
         level.setBlock(postPos, Blocks.AIR.defaultBlockState(), 3);
 
         BaseGuardianEntity guard = spawnGuardian(helper, new BlockPos(2, 1, 0));

@@ -48,6 +48,9 @@ public final class ModItems {
     public static final RegistryObject<Item> BARREL_ITEM =
             ITEMS.register("barrel", () -> new BlockItem(ModBlocks.BARREL.get(), new Item.Properties()));
 
+    public static final RegistryObject<Item> PLANK_LADDER_ITEM =
+            ITEMS.register("plank_ladder", () -> new BlockItem(ModBlocks.PLANK_LADDER.get(), new Item.Properties()));
+
     public static final RegistryObject<Item> POST_ITEM =
             ITEMS.register("post", () -> new BlockItem(ModBlocks.POST.get(), new Item.Properties()));
 

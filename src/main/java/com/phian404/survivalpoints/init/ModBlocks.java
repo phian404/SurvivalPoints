@@ -5,6 +5,7 @@ import com.phian404.survivalpoints.camp.block.BarrelBlock;
 import com.phian404.survivalpoints.camp.block.CampGateBlock;
 import com.phian404.survivalpoints.camp.block.CampRadioBlock;
 import com.phian404.survivalpoints.camp.block.MeshGateBlock;
+import com.phian404.survivalpoints.camp.block.PlankLadderBlock;
 import com.phian404.survivalpoints.camp.block.TentBlock;
 import com.phian404.survivalpoints.camp.block.fence.MeshSectionBlock;
 import com.phian404.survivalpoints.camp.block.fence.PlankSectionBlock;
@@ -46,6 +47,15 @@ public final class ModBlocks {
 
     /** Деревянная бочка: декоративная модель Blockbench, не полный куб. */
     public static final RegistryObject<Block> BARREL = BLOCKS.register("barrel", BarrelBlock::new);
+
+    /**
+     * Дощатая лестница: своя логика ({@link PlankLadderBlock}) — опора не нужна,
+     * ставится на верхнюю и нижнюю грань и тянется вниз. Модель Blockbench на
+     * текстуре {@code minecraft:block/stripped_oak_log}. В теге
+     * {@code minecraft:climbable} — без него по блоку нельзя взбираться.
+     */
+    public static final RegistryObject<Block> PLANK_LADDER =
+            BLOCKS.register("plank_ladder", PlankLadderBlock::new);
 
     // === Модульные ограждения по спеке v1.1.7-final ===
     // Единственная система ограждений. Legacy camp_fence / camp_fence_post /

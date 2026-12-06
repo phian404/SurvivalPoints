@@ -51,7 +51,7 @@ public final class CampWatchtowerLayout {
         for (CampPerimeterLayout.Wall wall : CampPerimeterLayout.Wall.values()) {
             for (int along = HALF; along <= last - HALF; along++) {
                 CampWatchtowerLayout tower = new CampWatchtowerLayout(wall, along, last);
-                if (tower.hits(blocked)) {
+                if (tower.hits(blocked) || tower.hugsCorner()) {
                     continue;
                 }
                 if (tower.touchesCorner()) {
@@ -119,6 +119,19 @@ public final class CampWatchtowerLayout {
     private boolean touchesCorner() {
         return covers(0, 0) || covers(this.last, 0) || covers(0, this.last)
                 || covers(this.last, this.last);
+    }
+
+    /**
+     * Квадрат стоит через клетку от угла, не накрывая его.
+     *
+     * <p>Угловая опора периметра остаётся на месте всегда, а нога вышки в
+     * соседней с ней клетке встала бы рядом второй колонной. Место с углом
+     * накрытым ({@link #touchesCorner()}) этим не запрещено: там нога сама
+     * заменяет угловую опору.
+     */
+    private boolean hugsCorner() {
+        return !touchesCorner()
+                && (this.along - HALF == 1 || this.along + HALF == this.last - 1);
     }
 
     private boolean hits(Set<Long> blocked) {

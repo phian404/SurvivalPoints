@@ -7,16 +7,18 @@
 // 2. Создаёт заглушку libs/zombieawareness-1.20.1-1.13.1.jar, если её нет:
 //    без файла в flatDir-репозитории ForgeGradle не собирает deobf-артефакт
 //    tacz и compileJava падает с «Could not find blank:tacz-forge».
-//    После сборки заглушка удаляется, дерево остаётся чистым.
+//    После сборки удаляется только созданная заглушка: настоящий jar не трогается.
 
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 def stubPath = 'libs/zombieawareness-1.20.1-1.13.1.jar'
+def createdStub = false
 
 gradle.projectsLoaded { g ->
     def stubJar = new File(g.rootProject.projectDir, stubPath)
     if (!stubJar.exists()) {
+        createdStub = true
         stubJar.parentFile.mkdirs()
         new ZipOutputStream(new FileOutputStream(stubJar)).withCloseable { zip ->
             zip.putNextEntry(new ZipEntry('META-INF/MANIFEST.MF'))
@@ -27,7 +29,9 @@ gradle.projectsLoaded { g ->
 }
 
 gradle.buildFinished { g ->
-    new File(g.gradle.rootProject.projectDir, stubPath).delete()
+    if (createdStub) {
+        new File(g.gradle.rootProject.projectDir, stubPath).delete()
+    }
 }
 
 gradle.projectsEvaluated {

@@ -82,15 +82,13 @@ public final class CampSitePlanner {
     private static final Direction WORKSHOP_ENTRANCE = Direction.NORTH;
 
     /**
-     * Сторона шаблона вышки, с которой у неё вход.
+     * Сторона шаблона вышки, на которой стоит лестница.
      *
-     * <p>В обновлённом {@code watchtower.nbt} (5×8×5) проёмы открыты на
-     * <b>севере</b> ({@code z = 0} — воздух между угловыми опорами) и на
-     * <b>востоке</b> ({@code x = 4}). Южная и западная стены обшиты листом.
-     * Входом считается северная сторона: она первой принимает игрока,
-     * поднимающегося от ворот.
+     * <p>Вышка поворачивается этой стороной к костру, поэтому лестница всегда
+     * оказывается со стороны двора, на какой бы стене лагеря вышка ни встала.
+     * В {@code watchtower.nbt} колонка лестницы — в западной половине квадрата.
      */
-    private static final Direction WATCHTOWER_ENTRANCE = Direction.NORTH;
+    private static final Direction WATCHTOWER_LADDER_SIDE = Direction.WEST;
 
     /**
      * Ширина габарита вышки по X и Z (шаблон {@code 5×8×5}).
@@ -802,7 +800,7 @@ public final class CampSitePlanner {
                 warehouseCell.centerX(), warehouseCell.centerZ(), floorY - 1);
 
         Rotation watchtowerRotation = rotationForFacing(
-                layoutRotation.rotate(intoCamp(watchtower.wall())), WATCHTOWER_ENTRANCE);
+                layoutRotation.rotate(intoCamp(watchtower.wall())), WATCHTOWER_LADDER_SIDE);
         Rotation farmRotation = rotationForFacing(
                 layoutRotation.rotate(Direction.SOUTH), FARM_ENTRANCE);
         Rotation storageRotation = rotationForFacing(
@@ -842,7 +840,10 @@ public final class CampSitePlanner {
                 blocked.add(CampWatchtowerLayout.cellKey(radius + dx, radius + dz));
             }
         }
-        for (int x = radius - 2; x <= radius + 2; x++) {
+        // Рама ворот шириной пять клеток плюс клетка запаса с каждой стороны:
+        // встань вышка ногой вплотную к опоре створек, на стене оказались бы
+        // две колонны рядом, а глухая панель проёма — внутри квадрата вышки.
+        for (int x = radius - 3; x <= radius + 3; x++) {
             blocked.add(CampWatchtowerLayout.cellKey(x, last));
         }
         return CampWatchtowerLayout.choose(last, blocked, center.asLong());

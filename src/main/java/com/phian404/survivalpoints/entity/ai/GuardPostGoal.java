@@ -10,6 +10,7 @@ import com.phian404.survivalpoints.config.GuardianFeatureFlags;
 import com.phian404.survivalpoints.config.GuardianTuning;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.level.ClipContext;
@@ -73,6 +74,26 @@ public class GuardPostGoal extends Goal {
     /** Скорость оборота на башне (градусы за тик): полный круг примерно за 47 с. */
     private static final float TOWER_SPIN_SPEED = 0.3F;
 
+    /**
+     * Скорость подъёма по лестнице, блоков за тик.
+     *
+     * <p>Гравитация съедает 0.08, поэтому страж поднимается примерно на 0.06
+     * блока за тик — вдвое медленнее прежних 0.12.
+     */
+    private static final double CLIMB_RISE = 0.14D;
+
+    /** Боковое подруливание при подъёме и выходе с лестницы. */
+    private static final double CLIMB_DRIFT = 0.08D;
+
+    /** С какого расстояния страж у колонки начинает подъём, а не идёт к ней (0.6 блока). */
+    private static final double CLIMB_REACH_SQR = 0.36D;
+
+    /** Радиус поиска лестницы вокруг клетки поста (блоки). */
+    private static final int LADDER_SCAN_RADIUS = 3;
+
+    /** Глубина поиска лестницы под постом (блоки). */
+    private static final int LADDER_SCAN_DEPTH = 8;
+
     private final BaseGuardianEntity guardian;
 
     private CampPost post;
@@ -82,6 +103,12 @@ public class GuardPostGoal extends Goal {
     private boolean arrived;
     /** Пост вычислен на ходу (двор у ворот), поэтому его нет в списке постов лагеря. */
     private boolean derived;
+    /** Низ колонки лестницы, по которой страж поднимается к посту. */
+    @Nullable
+    private BlockPos ladderBase;
+    /** Верх колонки лестницы: выше него страж выходит на настил. */
+    @Nullable
+    private BlockPos ladderTop;
     /** Вышка, до которой дойти не удалось: второй раз за ту же ночь не пробуем. */
     @Nullable
     private UUID failedTowerId;
@@ -138,6 +165,7 @@ public class GuardPostGoal extends Goal {
         this.abandoned = false;
         this.repathTicks = 0;
         this.nudgeTicks = 0;
+        this.forgetLadder();
         this.bestDistSqr = Double.MAX_VALUE;
         this.lastProgressTick = this.guardian.tickCount;
         // Цель прошлого голa (пост, бой, калитка) глушит первый маршрут:
@@ -201,6 +229,9 @@ public class GuardPostGoal extends Goal {
             return;
         }
         double distSqr = this.guardian.position().distanceToSqr(this.postVec);
+        if (this.climbToPost()) {
+            return;
+        }
         if (this.guardian.onGround() && distSqr <= NUDGE_RANGE_SQR && this.nudgeUsable()) {
             this.nudgeTicks++;
             if (this.nudgeTicks <= NUDGE_MAX) {
@@ -320,6 +351,101 @@ public class GuardPostGoal extends Goal {
     private void walkToPost() {
         this.guardian.followPath(this.postVec.x, this.postVec.y, this.postVec.z,
                 GuardianTuning.NAV_BLOCKS_PER_TICK);
+    }
+
+    /**
+     * Подъём к посту по лестнице шаблона (настил вышки на высоте, куда
+     * pathfinder не ведёт).
+     *
+     * <p>Порядок тот же, что у человека: дойти до колонки лестницы, влезть по
+     * ней и только потом шагнуть в клетку поста. Пока страж ниже настила, каждый
+     * тик держится центра колонки и подтягивается вверх; выше верхнего блока
+     * лестницы — перебирается к посту через настил.
+     *
+     * @return {@code true}, если движение в этом тике ведёт подъём
+     */
+    private boolean climbToPost() {
+        if (!(this.guardian.level() instanceof ServerLevel level)) {
+            return false;
+        }
+        BlockPos postPos = this.post.getPos();
+        // Уже на уровне поста и стоим на настиле — дальше обычный маршрут.
+        if (this.guardian.blockPosition().getY() >= postPos.getY() && this.guardian.onGround()) {
+            this.forgetLadder();
+            return false;
+        }
+        if (this.ladderBase == null && !this.findLadder(level)) {
+            return false;
+        }
+        BlockPos column = this.ladderBase;
+        double dx = column.getX() + 0.5D - this.guardian.getX();
+        double dz = column.getZ() + 0.5D - this.guardian.getZ();
+        if (dx * dx + dz * dz > CLIMB_REACH_SQR && !this.onLadder(level)) {
+            this.guardian.followPath(column.getX() + 0.5D, column.getY(), column.getZ() + 0.5D,
+                    GuardianTuning.NAV_BLOCKS_PER_TICK);
+            return true;
+        }
+        this.guardian.getNavigation().stop();
+        this.guardian.resetFallDistance();
+        if (this.guardian.getY() < this.ladderTop.getY() + 1.0D) {
+            // В шахте: держимся центра колонки и тянем вверх.
+            double rise = this.onLadder(level) ? CLIMB_RISE : 0.0D;
+            this.guardian.setDeltaMovement(
+                    Mth.clamp(dx * 0.3D, -CLIMB_DRIFT, CLIMB_DRIFT), rise,
+                    Mth.clamp(dz * 0.3D, -CLIMB_DRIFT, CLIMB_DRIFT));
+            return true;
+        }
+        // Вышли из шахты: перебираемся к посту и чуть держим высоту, пока под
+        // ногами не окажется настил.
+        Vec3 toPost = new Vec3(this.postVec.x - this.guardian.getX(), 0.0D,
+                this.postVec.z - this.guardian.getZ());
+        double flat = Math.sqrt(toPost.x * toPost.x + toPost.z * toPost.z);
+        double drift = flat > 1.0E-3D ? CLIMB_DRIFT : 0.0D;
+        double stepX = flat > 1.0E-3D ? toPost.x / flat * drift : 0.0D;
+        double stepZ = flat > 1.0E-3D ? toPost.z / flat * drift : 0.0D;
+        this.guardian.setDeltaMovement(stepX, this.guardian.onGround() ? 0.0D : 0.02D, stepZ);
+        return true;
+    }
+
+    /** Ищет колонку лестницы в тени поста: ниже него и не дальше трёх блоков. */
+    private boolean findLadder(ServerLevel level) {
+        BlockPos postPos = this.post.getPos();
+        for (int down = 1; down <= LADDER_SCAN_DEPTH; down++) {
+            for (int dx = -LADDER_SCAN_RADIUS; dx <= LADDER_SCAN_RADIUS; dx++) {
+                for (int dz = -LADDER_SCAN_RADIUS; dz <= LADDER_SCAN_RADIUS; dz++) {
+                    BlockPos probe = postPos.offset(dx, -down, dz);
+                    if (!level.getBlockState(probe).is(BlockTags.CLIMBABLE)) {
+                        continue;
+                    }
+                    BlockPos bottom = probe;
+                    while (bottom.getY() > probe.getY() - LADDER_SCAN_DEPTH
+                            && level.getBlockState(bottom.below()).is(BlockTags.CLIMBABLE)) {
+                        bottom = bottom.below();
+                    }
+                    BlockPos top = probe;
+                    while (top.getY() < postPos.getY()
+                            && level.getBlockState(top.above()).is(BlockTags.CLIMBABLE)) {
+                        top = top.above();
+                    }
+                    this.ladderBase = bottom;
+                    this.ladderTop = top;
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** Лестница есть в клетке ног стража или прямо под ней. */
+    private boolean onLadder(ServerLevel level) {
+        BlockPos feet = this.guardian.blockPosition();
+        return level.getBlockState(feet).is(BlockTags.CLIMBABLE)
+                || level.getBlockState(feet.below()).is(BlockTags.CLIMBABLE);
+    }
+
+    private void forgetLadder() {
+        this.ladderBase = null;
+        this.ladderTop = null;
     }
 
     private void standOnPost() {

@@ -21,6 +21,7 @@ public class ModCreativeTabs {
                         output.accept(ModItems.TENT_GREEN_ITEM.get());
                         output.accept(ModItems.TENT_RED_ITEM.get());
                         output.accept(ModItems.BARREL_ITEM.get());
+                        output.accept(ModItems.PLANK_LADDER_ITEM.get());
                         output.accept(ModItems.POST_ITEM.get());
                         output.accept(ModItems.PLANK_SECTION_ITEM.get());
                         output.accept(ModItems.WIRE_SECTION_ITEM.get());

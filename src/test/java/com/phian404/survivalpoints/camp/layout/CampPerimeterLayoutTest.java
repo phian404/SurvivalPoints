@@ -97,4 +97,30 @@ class CampPerimeterLayoutTest {
         assertEquals(CampWatchtowerLayout.FOOTPRINT, covered,
                 "в своей стене вышка закрывает ровно пять клеток забора");
     }
+
+    @Test
+    void posts_next_to_the_watchtower_are_dropped_and_stay_panelled() {
+        CampWatchtowerLayout tower = CampWatchtowerLayout.choose(SIDE, Set.of(), 3L);
+        CampSpanLayout.Spans spans = CampSpanLayout.uniform(SIDE, CampPerimeterLayout.POST_STEP);
+        CampSpanLayout.Spans wall = CampPerimeterLayout.spansForWall(spans, tower.wall(), tower);
+
+        CampPerimeterLayout.Wall other = tower.wall() == CampPerimeterLayout.Wall.NORTH
+                ? CampPerimeterLayout.Wall.SOUTH : CampPerimeterLayout.Wall.NORTH;
+        assertEquals(spans, CampPerimeterLayout.spansForWall(spans, other, tower),
+                "чужие стены вышка не трогает");
+        assertEquals(0, wall.posts()[0], "угловая опора остаётся на месте");
+        assertEquals(SIDE, wall.posts()[wall.posts().length - 1],
+                "угловая опора остаётся на месте");
+        for (int post : wall.posts()) {
+            assertFalse(tower.onWall(tower.wall(), post - 1) || tower.onWall(tower.wall(), post + 1),
+                    "опора не может стоять вплотную к ноге вышки: " + post);
+        }
+        for (int post : spans.posts()) {
+            if (wall.isPost(post) || tower.onWall(tower.wall(), post)) {
+                continue;
+            }
+            assertTrue(CampPerimeterLayout.isWallPanelCell(post, SIDE, tower.wall(), spans, tower),
+                    "клетка снятой опоры должна стать панельной: " + post);
+        }
+    }
 }

@@ -10,6 +10,7 @@ import com.phian404.survivalpoints.camp.layout.CampModuleFootprint;
 import com.phian404.survivalpoints.camp.layout.CampModuleGrid;
 import com.phian404.survivalpoints.camp.layout.CampPathLayout;
 import com.phian404.survivalpoints.camp.layout.CampPerimeterLayout;
+import com.phian404.survivalpoints.camp.layout.CampSpanLayout;
 import com.phian404.survivalpoints.camp.layout.CampWatchtowerLayout;
 import com.phian404.survivalpoints.camp.layout.CampWorkshopLayout;
 import com.phian404.survivalpoints.camp.model.CampModuleSlot;
@@ -30,6 +31,7 @@ import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.LadderBlock;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlaceSettings;
@@ -221,6 +223,12 @@ public class CampGenerator {
 
         generatePerimeter(level, plan);
         placeDefaultModules(level, plan, record);
+        // Забор между опорами вышки — только после модулей: шаблон вышки
+        // приносит на линию стены воздух и стёр бы панели, поставленные раньше.
+        // Сторона — последняя клетка периметра, как у остальных стен: с
+        // getSide() забор южной и восточной стен уезжал на клетку наружу.
+        placeTowerFence(level, plan, plan.getSide() - 1, plan.getFloorY());
+        faceTowerLadderToCenter(level, plan);
 
         // Пересчёт форм по всей площадке — после того, как стоят и периметр,
         // и модули. Секции держат языки и вертикальное сшивание в состоянии,
@@ -461,6 +469,95 @@ public class CampGenerator {
     }
 
     /**
+     * Забор с колючкой между опорами вышки.
+     *
+     * <p>Клетки своей стены вышка забирает под себя, и общий цикл панелей
+     * оставляет их пустыми: между её угловыми столбами зиял бы проём. Закрываем
+     * три внутренние клетки теми же панелями и проволокой, что и соседние
+     * пролёты, — стена идёт через вышку неразрывно.
+     *
+     * @param level  серверный уровень
+     * @param plan   план
+     * @param side   последняя локальная клетка стороны
+     * @param floorY ярус пола двора
+     */
+    private static void placeTowerFence(ServerLevel level, CampSitePlanner.Plan plan,
+                                        int side, int floorY) {
+        CampWatchtowerLayout tower = plan.getWatchtowerLayout();
+        // Опоры-ноги вышки стоят по краям её пяти клеток: зашиваем три внутри.
+        for (int offset = -1; offset <= 1; offset++) {
+            int lx;
+            int lz;
+            Direction.Axis localAxis;
+            switch (tower.wall()) {
+                case NORTH -> {
+                    lx = tower.centerX() + offset;
+                    lz = 0;
+                    localAxis = Direction.Axis.X;
+                }
+                case SOUTH -> {
+                    lx = tower.centerX() + offset;
+                    lz = side;
+                    localAxis = Direction.Axis.X;
+                }
+                case WEST -> {
+                    lx = 0;
+                    lz = tower.centerZ() + offset;
+                    localAxis = Direction.Axis.Z;
+                }
+                default -> {
+                    lx = side;
+                    lz = tower.centerZ() + offset;
+                    localAxis = Direction.Axis.Z;
+                }
+            }
+            for (int y = 0; y < 2; y++) {
+                fillSpan(level, plan, lx, lz, floorY + y, localAxis, y + lx * 3 + lz);
+            }
+            placeWire(level, plan.localToWorld(lx, lz, floorY + 2), plan.worldAxis(localAxis));
+        }
+    }
+
+    /**
+     * Развернуть лестницу вышки лицом к костру.
+     *
+     * <p>Шаблон поворачивается вместе с лагерем, и лицо лестницы уезжало вслед
+     * за поворотом: на одной стороне площадки на неё смотрят со двора, на
+     * другой — в стену вышки. Лицо считается по миру, от клетки лестницы к
+     * центру двора, поэтому подниматься на вышку всегда удобно со стороны
+     * костра.
+     *
+     * @param level серверный уровень
+     * @param plan  план
+     */
+    private static void faceTowerLadderToCenter(ServerLevel level, CampSitePlanner.Plan plan) {
+        BlockPos center = plan.getCenter();
+        BlockPos tower = plan.getWatchtowerPos();
+        int half = CampWatchtowerLayout.FOOTPRINT / 2;
+        for (int dx = -half; dx <= half; dx++) {
+            for (int dz = -half; dz <= half; dz++) {
+                // Лестница в шаблоне занимает четыре нижних блока.
+                for (int y = 0; y < 4; y++) {
+                    BlockPos pos = new BlockPos(tower.getX() + dx, tower.getY() + y, tower.getZ() + dz);
+                    BlockState state = level.getBlockState(pos);
+                    if (!state.is(ModBlocks.PLANK_LADDER.get())) {
+                        continue;
+                    }
+                    int toX = center.getX() - pos.getX();
+                    int toZ = center.getZ() - pos.getZ();
+                    Direction facing = Math.abs(toX) >= Math.abs(toZ)
+                            ? (toX >= 0 ? Direction.EAST : Direction.WEST)
+                            : (toZ >= 0 ? Direction.SOUTH : Direction.NORTH);
+                    // UPDATE_CLIENTS: лестница висит без опоры, соседские
+                    // обновления ей не нужны и только могли бы её снять.
+                    level.setBlock(pos, state.setValue(LadderBlock.FACING, facing),
+                            Block.UPDATE_CLIENTS);
+                }
+            }
+        }
+    }
+
+    /**
      * Шаг 1: опоры по сторонам, опоры проёма и глухие панели рамы.
      *
      * <p>Опоры идут первыми: {@code SectionBlock.canSurvive} требует соседа
@@ -482,18 +579,27 @@ public class CampGenerator {
         // Опоры внутри квадрата вышки пропускаются: там стоят её собственные
         // угловые столбы, и вторая колонна в той же клетке заменила бы их.
         CampWatchtowerLayout tower = plan.getWatchtowerLayout();
-        for (int i : CampPerimeterLayout.outerPostIndices(plan.getSpans())) {
+        CampSpanLayout.Spans spans = plan.getSpans();
+        for (int i : CampPerimeterLayout.outerPostIndices(
+                CampPerimeterLayout.spansForWall(spans, CampPerimeterLayout.Wall.NORTH, tower))) {
             if (!tower.onWall(CampPerimeterLayout.Wall.NORTH, i)) {
                 placePostColumn(level, plan, i, 0, floorY, 2);
             }
+        }
+        for (int i : CampPerimeterLayout.outerPostIndices(
+                CampPerimeterLayout.spansForWall(spans, CampPerimeterLayout.Wall.SOUTH, tower))) {
             if (!tower.onWall(CampPerimeterLayout.Wall.SOUTH, i)) {
                 placePostColumn(level, plan, i, side, floorY, 2);
             }
         }
-        for (int i : CampPerimeterLayout.innerPostIndices(plan.getSpans())) {
+        for (int i : CampPerimeterLayout.innerPostIndices(
+                CampPerimeterLayout.spansForWall(spans, CampPerimeterLayout.Wall.WEST, tower))) {
             if (!tower.onWall(CampPerimeterLayout.Wall.WEST, i)) {
                 placePostColumn(level, plan, 0, i, floorY, 2);
             }
+        }
+        for (int i : CampPerimeterLayout.innerPostIndices(
+                CampPerimeterLayout.spansForWall(spans, CampPerimeterLayout.Wall.EAST, tower))) {
             if (!tower.onWall(CampPerimeterLayout.Wall.EAST, i)) {
                 placePostColumn(level, plan, side, i, floorY, 2);
             }
@@ -517,6 +623,9 @@ public class CampGenerator {
         // проём целиком исключён из него (см. isGateSpan).
         for (int y = 0; y <= 2; y++) {
             for (int x : CampPerimeterLayout.gateBlindIndices(side)) {
+                if (tower.onWall(CampPerimeterLayout.Wall.SOUTH, x)) {
+                    continue;
+                }
                 placeMesh(level, plan.localToWorld(x, side, floorY + y),
                         plan.worldAxis(Direction.Axis.X), y + x);
             }

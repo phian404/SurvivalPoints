@@ -16,8 +16,8 @@ import java.util.Random;
  */
 public final class CampSpanLayout {
 
-    /** Наименьший пролёт: опоры через 4 клетки, между ними 3 панели. */
-    public static final int MIN_INTERVAL = 4;
+    /** Наименьший пролёт: опоры через 5 клеток, между ними 4 панели. */
+    public static final int MIN_INTERVAL = 5;
 
     /** Наибольший пролёт: опоры через 6 клеток, между ними 5 панелей. */
     public static final int MAX_INTERVAL = 6;
