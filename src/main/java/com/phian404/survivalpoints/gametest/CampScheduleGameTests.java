@@ -738,6 +738,37 @@ public class CampScheduleGameTests {
         return guard;
     }
 
+    /**
+     * Спящий житель поворачивается по палатке, а не по yaw.
+     *
+     * <p>Ванильный рендер берёт направление спящего из {@code getBedOrientation()},
+     * поэтому направление сна должно быть задано на сущности и сбрасываться,
+     * когда житель встаёт.
+     */
+    @GameTest(template = "empty3x3x3", timeoutTicks = 100, batch = "tentSleepFacing")
+    public static void sleeping_resident_reports_tent_facing(GameTestHelper helper) {
+        platform(helper, 5);
+        BaseSurvivorNpcEntity npc = spawnNpc(helper, new BlockPos(2, 1, 2));
+        try {
+            // Forge 1.20.1 в отсутствие кровати возвращает Direction.UP, а не null.
+            if (npc.getBedOrientation() != Direction.UP) {
+                throw new IllegalStateException("без палатки ожидался UP, а не " + npc.getBedOrientation());
+            }
+            npc.setPose(Pose.SLEEPING);
+            npc.setSleepFacing(Direction.WEST);
+            if (npc.getBedOrientation() != Direction.WEST) {
+                throw new IllegalStateException("направление сна не задано: " + npc.getBedOrientation());
+            }
+            npc.setSleepFacing(null);
+            if (npc.getBedOrientation() != Direction.UP) {
+                throw new IllegalStateException("направление сна не сброшено: " + npc.getBedOrientation());
+            }
+        } finally {
+            npc.discard();
+        }
+        helper.succeed();
+    }
+
     private static void place(GameTestHelper helper, net.minecraft.world.entity.Entity entity,
                               BlockPos localPos) {
         BlockPos pos = helper.absolutePos(localPos);

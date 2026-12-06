@@ -55,6 +55,18 @@ public abstract class BaseSurvivorEntity extends PathfinderMob {
             SynchedEntityData.defineId(BaseSurvivorEntity.class, EntityDataSerializers.INT);
 
     /**
+     * Направление «голова к стене» во время сна в палатке, как 3D-код
+     * {@link Direction}; {@code -1} — сна в палатке нет.
+     *
+     * <p>Значение синхронизируется, потому что поворот спящего тела ванильный
+     * рендер берёт из {@link #getBedOrientation()}, а не из yaw: без синхронизации
+     * клиентская копия сущности возвращала {@code null} и все жители ложились
+     * в одну сторону.
+     */
+    private static final EntityDataAccessor<Integer> DATA_SLEEP_FACING =
+            SynchedEntityData.defineId(BaseSurvivorEntity.class, EntityDataSerializers.INT);
+
+    /**
      * Синхронизированный пол. Хранится как ordinal {@link SurvivorGender}.
      *
      * <p>Пол — самостоятельное постоянное свойство, а не производная от
@@ -139,16 +151,6 @@ public abstract class BaseSurvivorEntity extends PathfinderMob {
     private UUID campPostId;
 
     /**
-     * Направление «голова к стене» во время сна в палатке.
-     *
-     * <p>Ванильный рендер спящего берёт поворот тела не из yaw сущности, а из
-     * {@link #getBedOrientation()}; у палатки кровати-блока нет, поэтому
-     * направление задаёт цель отдыха.
-     */
-    @Nullable
-    private Direction sleepFacing;
-
-    /**
      * Профессия выжившего. Независима от боевой роли и от лидерства.
      *
      * <p>Старые сохранения без тега получают {@link SurvivorProfession#NONE}.
@@ -174,11 +176,14 @@ public abstract class BaseSurvivorEntity extends PathfinderMob {
 
     protected BaseSurvivorEntity(EntityType<? extends PathfinderMob> type, Level level) {
         super(type, level);
-        // Свой костёр не должен калечить: клетки огня житель обходит, а не
-        // наступает в них. Отрицательная «плата» пути в ванильной навигации
-        // означает «сюда нельзя», поэтому маршрут через костёр не строится.
+        // Свой костёр не должен калечить: в само пламя житель не наступает.
+        // Отрицательная «плата» пути означает «сюда нельзя», поэтому запрещён
+        // только DAMAGE_FIRE — клетки огня. DANGER_FIRE (клетки рядом с огнём)
+        // должна быть дорогой, но проходимой: с -1 навигация отказывалась
+        // строить маршруты во всей округе костра, житель останавливался и
+        // начинал шагать рывками.
         this.setPathfindingMalus(net.minecraft.world.level.pathfinder.BlockPathTypes.DAMAGE_FIRE, -1.0F);
-        this.setPathfindingMalus(net.minecraft.world.level.pathfinder.BlockPathTypes.DANGER_FIRE, -1.0F);
+        this.setPathfindingMalus(net.minecraft.world.level.pathfinder.BlockPathTypes.DANGER_FIRE, 8.0F);
     }
 
     // ==================== Снаряжение ====================
@@ -264,6 +269,7 @@ public abstract class BaseSurvivorEntity extends PathfinderMob {
     protected void defineSynchedData() {
         super.defineSynchedData();
         this.entityData.define(DATA_SKIN, 0);
+        this.entityData.define(DATA_SLEEP_FACING, -1);
         this.entityData.define(DATA_GENDER, (byte) SurvivorGender.MALE.ordinal());
         this.entityData.define(DATA_WEAPON_RAISED, false);
         this.entityData.define(DATA_SCALE, 1.0F);
@@ -540,13 +546,14 @@ public abstract class BaseSurvivorEntity extends PathfinderMob {
 
     /** Задаёт направление сна в палатке; {@code null} — обычная ванильная логика. */
     public void setSleepFacing(@Nullable Direction sleepFacing) {
-        this.sleepFacing = sleepFacing;
+        this.entityData.set(DATA_SLEEP_FACING, sleepFacing == null ? -1 : sleepFacing.get3DDataValue());
     }
 
     @Nullable
     @Override
     public Direction getBedOrientation() {
-        return this.sleepFacing != null ? this.sleepFacing : super.getBedOrientation();
+        int value = this.entityData.get(DATA_SLEEP_FACING);
+        return value >= 0 ? Direction.from3DDataValue(value) : super.getBedOrientation();
     }
 
     public boolean hasCampBinding() {

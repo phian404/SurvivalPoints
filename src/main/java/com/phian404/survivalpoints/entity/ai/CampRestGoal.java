@@ -168,16 +168,24 @@ public class CampRestGoal extends Goal {
             BlockState state = this.npc.level().getBlockState(this.spot);
             boolean inTent = state.getBlock() instanceof TentBlock;
             Direction facing = inTent ? state.getValue(TentBlock.FACING) : Direction.NORTH;
-            // Тело ложится на кровать: над матрасом, сдвинутое на 14 px от
-            // задней стенки в сторону входа и развёрнутое по повороту палатки.
+            // Голова к задней стенке палатки, ноги к входу: тело вдоль оси палатки.
+            Direction sleepFacing = inTent ? facing.getOpposite() : null;
+            // Тело ложится на кровать: над матрасом и сдвинутое на 14 px
+            // в сторону входа.
             double shift = inTent ? 14.0D / 16.0D : 0.0D;
             this.npc.setNoGravity(true);
             this.npc.setPos(this.spot.getX() + 0.5D + facing.getStepX() * shift,
                     this.spot.getY() + 2.0D / 16.0D,
                     this.spot.getZ() + 0.5D + facing.getStepZ() * shift);
-            this.npc.setYRot(facing.toYRot() + (inTent ? 90.0F : 0.0F));
-            this.npc.setYHeadRot(this.npc.getYRot());
-            this.npc.setSleepFacing(inTent ? facing.getOpposite() : null);
+            if (sleepFacing != null) {
+                // Ванильный рендер поворачивает спящее тело по yBodyRot, а не по yRot.
+                float yaw = sleepFacing.toYRot();
+                this.npc.setYRot(yaw);
+                this.npc.setYHeadRot(yaw);
+                this.npc.yBodyRot = yaw;
+                this.npc.yBodyRotO = yaw;
+            }
+            this.npc.setSleepFacing(sleepFacing);
             this.npc.setPose(Pose.SLEEPING);
             this.npc.setDeltaMovement(0.0D, 0.0D, 0.0D);
         } else {
