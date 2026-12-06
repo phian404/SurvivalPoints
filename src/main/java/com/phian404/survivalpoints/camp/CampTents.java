@@ -34,28 +34,32 @@ public final class CampTents {
         BlockPos center = record.getCenter();
         int radius = Math.max(3, record.getRadius() - 2);
         int placed = 0;
-        for (int side = 0; side < 4 && placed < TENT_COUNT; side++) {
-            for (int offset = -radius + 1; offset <= radius - 1 && placed < TENT_COUNT;
-                 offset += TENT_SPACING) {
-                BlockPos pos = switch (side) {
-                    case 0 -> new BlockPos(center.getX() + offset, floorY, center.getZ() - radius);
-                    case 1 -> new BlockPos(center.getX() + offset, floorY, center.getZ() + radius);
-                    case 2 -> new BlockPos(center.getX() - radius, floorY, center.getZ() + offset);
-                    default -> new BlockPos(center.getX() + radius, floorY, center.getZ() + offset);
-                };
-                if (nearModule(record, CampTuning.WATCHTOWER_SLOT, pos, 5)
-                        || nearGate(record, pos, 4)) {
-                    // Палатка не должна перекрывать проход к вышке и калитке.
-                    continue;
+        // Внешнее кольцо могут занимать ангар, склад или калитка, поэтому
+        // перебираем кольца внутрь, пока не наберём пять палаток.
+        for (int ring = radius; ring >= 2 && placed < TENT_COUNT; ring--) {
+            for (int side = 0; side < 4 && placed < TENT_COUNT; side++) {
+                for (int offset = -ring + 1; offset <= ring - 1 && placed < TENT_COUNT;
+                     offset += TENT_SPACING) {
+                    BlockPos pos = switch (side) {
+                        case 0 -> new BlockPos(center.getX() + offset, floorY, center.getZ() - ring);
+                        case 1 -> new BlockPos(center.getX() + offset, floorY, center.getZ() + ring);
+                        case 2 -> new BlockPos(center.getX() - ring, floorY, center.getZ() + offset);
+                        default -> new BlockPos(center.getX() + ring, floorY, center.getZ() + offset);
+                    };
+                    if (nearModule(record, CampTuning.WATCHTOWER_SLOT, pos, 5)
+                            || nearGate(record, pos, 4)) {
+                        // Палатка не должна перекрывать проход к вышке и калитке.
+                        continue;
+                    }
+                    if (!canPlaceTent(level, pos)) {
+                        continue;
+                    }
+                    BlockState tent = tentFor(placed)
+                            .defaultBlockState()
+                            .setValue(TentBlock.FACING, facingCenter(pos, center));
+                    level.setBlock(pos, tent, Block.UPDATE_ALL);
+                    placed++;
                 }
-                if (!canPlaceTent(level, pos)) {
-                    continue;
-                }
-                BlockState tent = tentFor(placed)
-                        .defaultBlockState()
-                        .setValue(TentBlock.FACING, facingCenter(pos, center));
-                level.setBlock(pos, tent, Block.UPDATE_ALL);
-                placed++;
             }
         }
     }

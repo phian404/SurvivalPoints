@@ -955,8 +955,13 @@ public class CampGenerator {
 
         fillModuleBase(level, base, WAREHOUSE_ID, plan.getWarehouseRotation());
 
-        CampStructurePlacer.placeModule(level, data, record, WAREHOUSE_SLOT, WAREHOUSE_ID,
-                0, base, plan.getWarehouseRotation());
+        CampStructurePlacer.PlacementResult result = CampStructurePlacer.placeModule(level, data, record,
+                WAREHOUSE_SLOT, WAREHOUSE_ID, 0, base, plan.getWarehouseRotation());
+        if (!result.isSuccess()) {
+            // Молчаливый отказ оставлял лагерь без ангара: шаблон в неверном
+            // формате (несжатый .nbt) не загружался, а исключений не было.
+            throw new IllegalStateException("Склад-ангар не размещён: " + result.getMessage());
+        }
     }
 
     /**

@@ -77,6 +77,7 @@ public class CampGenerationGameTests {
             expectFarmPlotsPlaced(helper, record);
             expectWorkshopsPlaced(helper, level, plan);
             expectStoragePlaced(helper, level, plan);
+            expectWarehousePlaced(helper, level, plan);
             expectTentsPlaced(helper, level, plan);
             expectFarmEntrancePath(helper, level, plan);
             expectGatePostExists(helper, record, plan);
@@ -129,6 +130,41 @@ public class CampGenerationGameTests {
         }
         if (rooms == 0) {
             helper.fail("в раскладке лагеря нет комнат мастерской");
+        }
+    }
+
+    /**
+     * Склад-ангар встал из шаблона рядом с мастерской.
+     *
+     * <p>{@code warehouse_lvl1} — вырезанная до 5×5 угловая секция: бочки,
+     * печь, верстак и патронный ящик у дальней стены. Ящик TaCZ в облаке
+     * вырезан из прогона, поэтому проверяются печь и бочки.
+     */
+    private static void expectWarehousePlaced(GameTestHelper helper, ServerLevel level,
+                                              CampSitePlanner.Plan plan) {
+        BlockPos base = plan.getWarehousePos();
+        int barrels = 0;
+        boolean furnace = false;
+        boolean craftingTable = false;
+        for (int dx = -2; dx <= 2; dx++) {
+            for (int dz = -2; dz <= 2; dz++) {
+                for (int dy = 0; dy < 5; dy++) {
+                    BlockState state = level.getBlockState(base.offset(dx, dy, dz));
+                    if (state.is(Blocks.BARREL)) {
+                        barrels++;
+                    } else if (state.is(Blocks.FURNACE)) {
+                        furnace = true;
+                    } else if (state.is(Blocks.CRAFTING_TABLE)) {
+                        craftingTable = true;
+                    }
+                }
+            }
+        }
+        if (barrels < 1 || !furnace || !craftingTable) {
+            helper.fail("склад-ангар не встал из шаблона: бочек " + barrels
+                    + ", печь " + (furnace ? "есть" : "нет")
+                    + ", верстак " + (craftingTable ? "есть" : "нет")
+                    + " вокруг " + base);
         }
     }
 
