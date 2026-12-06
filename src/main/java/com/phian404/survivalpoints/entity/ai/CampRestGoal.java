@@ -2,10 +2,12 @@ package com.phian404.survivalpoints.entity.ai;
 
 import com.phian404.survivalpoints.camp.CampManager;
 import com.phian404.survivalpoints.camp.CampTents;
+import com.phian404.survivalpoints.camp.block.TentBlock;
 import com.phian404.survivalpoints.camp.model.CampRecord;
 import com.phian404.survivalpoints.camp.model.CampSchedule;
 import com.phian404.survivalpoints.entity.BaseSurvivorEntity;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.ai.goal.Goal;
@@ -145,6 +147,7 @@ public class CampRestGoal extends Goal {
         if (this.npc.getPose() == Pose.SLEEPING) {
             this.npc.setPose(Pose.STANDING);
         }
+        this.npc.setNoGravity(false);
     }
 
     /** Место отдыха этого жителя (для отладки и тестов). */
@@ -161,14 +164,25 @@ public class CampRestGoal extends Goal {
     private void rest() {
         this.npc.getNavigation().stop();
         if (this.phase == CampSchedule.NIGHT && !this.eveningOnly) {
-            // Ложимся на кровать, а не в землю: тело поднимаем на толщину
-            // матраса, иначе модель проваливается и мигает.
-            this.npc.setPos(this.spot.getX() + 0.5D, this.spot.getY() + 2.0D / 16.0D,
-                    this.spot.getZ() + 0.5D);
+            BlockState state = this.npc.level().getBlockState(this.spot);
+            boolean inTent = state.getBlock() instanceof TentBlock;
+            Direction facing = inTent ? state.getValue(TentBlock.FACING) : Direction.NORTH;
+            // Тело ложится на кровать: над матрасом, сдвинутое на 10 px от
+            // задней стенки в сторону входа и развёрнутое по повороту палатки.
+            double shift = inTent ? 10.0D / 16.0D : 0.0D;
+            this.npc.setNoGravity(true);
+            this.npc.setPos(this.spot.getX() + 0.5D + facing.getStepX() * shift,
+                    this.spot.getY() + 2.0D / 16.0D,
+                    this.spot.getZ() + 0.5D + facing.getStepZ() * shift);
+            this.npc.setYRot(facing.toYRot() + (inTent ? 90.0F : 0.0F));
+            this.npc.setYHeadRot(this.npc.getYRot());
             this.npc.setPose(Pose.SLEEPING);
             this.npc.setDeltaMovement(0.0D, 0.0D, 0.0D);
-        } else if (this.npc.getPose() == Pose.SLEEPING) {
-            this.npc.setPose(Pose.STANDING);
+        } else {
+            this.npc.setNoGravity(false);
+            if (this.npc.getPose() == Pose.SLEEPING) {
+                this.npc.setPose(Pose.STANDING);
+            }
         }
     }
 
