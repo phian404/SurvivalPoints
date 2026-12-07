@@ -612,7 +612,7 @@ public class CampGenerator {
                 if (gateCells.contains(cellKey(lx, lz)) || !seen.add(cellKey(lx, lz))) {
                     continue;
                 }
-                if (tower != null && tower.covers(lx, lz)) {
+                if (tower != null && tower.covers(lx, lz) && !tower.onWallCell(lx, lz)) {
                     continue;
                 }
                 sealOutlineCell(level, plan, lx, lz, floorY);

@@ -434,7 +434,7 @@ public class CampGenerationGameTests {
                 if (gateCells.contains(key) || !seen.add(key)) {
                     continue;
                 }
-                if (tower != null && tower.covers(lx, lz)) {
+                if (tower != null && tower.covers(lx, lz) && !tower.onWallCell(lx, lz)) {
                     continue;
                 }
                 BlockState state = level.getBlockState(plan.localToWorld(lx, lz, floorY));
