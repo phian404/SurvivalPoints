@@ -1,5 +1,6 @@
 package com.phian404.survivalpoints.camp.layout;
 
+import com.phian404.survivalpoints.camp.CampTents;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayDeque;
@@ -256,59 +257,80 @@ class CampModuleGridTest {
     }
 
     @Test
-    void tent_block_has_four_corner_tents_and_one_outside() {
-        for (List<int[]> layout : CampTentBlock.layouts(0, 0, 1, 1)) {
-            assertEquals(5, layout.size(), "четыре палатки в блоке и пятая за ним");
-            assertTrue(footprintsDisjoint(layout), "палатки блока не перекрываются");
-            int[] corner = layout.get(0);
-            assertEquals(CampTentBlock.TENT_SPAN / 2, corner[0],
-                    "угловая палатка отстоит от края блока на половину следа");
-            assertEquals(CampTentBlock.TENT_SPAN / 2, corner[1],
-                    "угловая палатка отстоит от края блока на половину следа");
+    void tent_alley_has_five_disjoint_tents_inside_the_block() {
+        int x0 = 4;
+        int z0 = 7;
+        List<int[]> tents = CampTentBlock.tents(x0, z0);
+        assertEquals(CampTents.TENT_COUNT, tents.size(), "в проулке пять палаток");
+        assertTrue(footprintsDisjoint(tents), "палатки проулка не перекрываются");
+        int half = CampTentBlock.TENT_SPAN / 2;
+        for (int[] tent : tents) {
+            assertTrue(tent[0] - half >= x0, "палатка не выходит западнее блока: " + tent[0]);
+            assertTrue(tent[0] + half < x0 + CampTentBlock.WIDTH,
+                    "палатка не выходит восточнее блока: " + tent[0]);
+            assertTrue(tent[1] - half >= z0, "палатка не выходит севернее блока: " + tent[1]);
+            assertTrue(tent[1] + half < z0 + CampTentBlock.HEIGHT,
+                    "палатка не выходит южнее блока: " + tent[1]);
         }
     }
 
     @Test
-    void corner_tents_span_the_block_and_fifths_stay_outside() {
+    void tent_alley_is_three_tents_west_and_two_east_of_the_trunk() {
+        int trunk = CampTentBlock.trunkX(0);
+        List<int[]> tents = CampTentBlock.tents(0, 0);
+        long west = tents.stream().filter(tent -> tent[0] < trunk).count();
+        long east = tents.stream().filter(tent -> tent[0] > trunk).count();
+        assertEquals(3, west, "три палатки западнее ствола");
+        assertEquals(2, east, "две палатки восточнее ствола");
+    }
+
+    @Test
+    void tent_alley_path_reaches_every_tent() {
+        int x0 = 2;
+        int z0 = 3;
+        Set<Long> path = new HashSet<>();
+        for (int[] cell : CampTentBlock.paths(x0, z0)) {
+            path.add(key(cell[0], cell[1]));
+        }
+        assertEquals(CampTentBlock.HEIGHT + 3, path.size(), "ствол и три ветки без повторов");
+        for (int z = z0; z < z0 + CampTentBlock.HEIGHT; z++) {
+            assertTrue(path.contains(key(CampTentBlock.trunkX(x0), z)),
+                    "ствол идёт по всей высоте блока, z=" + z);
+        }
         int half = CampTentBlock.TENT_SPAN / 2;
-        for (List<int[]> layout : CampTentBlock.layouts(0, 0, 1, 1)) {
-            int west = Integer.MAX_VALUE;
-            int east = Integer.MIN_VALUE;
-            int north = Integer.MAX_VALUE;
-            int south = Integer.MIN_VALUE;
-            for (int i = 0; i < 4; i++) {
-                west = Math.min(west, layout.get(i)[0] - half);
-                east = Math.max(east, layout.get(i)[0] + half);
-                north = Math.min(north, layout.get(i)[1] - half);
-                south = Math.max(south, layout.get(i)[1] + half);
+        for (int[] tent : CampTentBlock.tents(x0, z0)) {
+            boolean reaches = false;
+            for (int dx = -half; dx <= half && !reaches; dx++) {
+                for (int dz = -half; dz <= half && !reaches; dz++) {
+                    int x = tent[0] + dx;
+                    int z = tent[1] + dz;
+                    reaches = path.contains(key(x + 1, z)) || path.contains(key(x - 1, z))
+                            || path.contains(key(x, z + 1)) || path.contains(key(x, z - 1));
+                }
             }
-            assertEquals(CampTentBlock.BLOCK - 1, east - west, "блок ровно 9 клеток в ширину");
-            assertEquals(CampTentBlock.BLOCK - 1, south - north, "блок ровно 9 клеток в глубину");
-            int[] fifth = layout.get(4);
+            assertTrue(reaches, "к палатке " + tent[0] + "," + tent[1] + " идёт ветка");
+        }
+    }
+
+    @Test
+    void tent_alley_keeps_barrel_off_the_tents() {
+        int x0 = 1;
+        int z0 = 1;
+        int[] barrel = CampTentBlock.barrel(x0, z0);
+        Set<Long> tents = new HashSet<>();
+        int half = CampTentBlock.TENT_SPAN / 2;
+        for (int[] tent : CampTentBlock.tents(x0, z0)) {
             for (int dx = -half; dx <= half; dx++) {
                 for (int dz = -half; dz <= half; dz++) {
-                    int x = fifth[0] + dx;
-                    int z = fifth[1] + dz;
-                    assertFalse(x >= west && x <= east && z >= north && z <= south,
-                            "пятая палатка залезла в блок: " + x + "," + z);
+                    tents.add(key(tent[0] + dx, tent[1] + dz));
                 }
             }
         }
-    }
-
-    @Test
-    void fifth_tent_follows_the_inward_side() {
-        List<int[]> east = CampTentBlock.layouts(0, 0, 1, 1).get(0);
-        assertEquals(CampTentBlock.BLOCK + 1, east.get(4)[0], "пятая палатка восточнее блока");
-
-        List<int[]> west = CampTentBlock.layouts(10, 10, -1, -1).get(0);
-        assertEquals(10 - CampTentBlock.TENT_SPAN + 1, west.get(4)[0],
-                "пятая палатка западнее блока");
-
-        List<int[]> south = CampTentBlock.layouts(0, 0, 1, 1).get(1);
-        assertEquals(CampTentBlock.BLOCK + 1, south.get(4)[1], "запасной вариант южнее блока");
-        assertEquals(0 + CampTentBlock.BLOCK / 2, south.get(4)[0],
-                "запасная палатка по центру блока");
+        assertFalse(tents.contains(key(barrel[0], barrel[1])), "бочка не стоит на палатке");
+        assertTrue(barrel[0] >= x0 && barrel[0] < x0 + CampTentBlock.WIDTH,
+                "бочка внутри блока по X");
+        assertTrue(barrel[1] >= z0 && barrel[1] < z0 + CampTentBlock.HEIGHT,
+                "бочка внутри блока по Z");
     }
 
     private static boolean footprintsDisjoint(List<int[]> layout) {

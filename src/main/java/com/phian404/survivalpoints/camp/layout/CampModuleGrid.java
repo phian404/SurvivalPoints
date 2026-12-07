@@ -32,8 +32,11 @@ public final class CampModuleGrid {
     /** Половина модуля костра: от центра до края резерва. */
     public static final int CAMPFIRE_HALF = CAMPFIRE_SIZE / 2;
 
-    /** Глубина кармана под вышку: её тело врезано в забор на три клетки. */
-    public static final int POCKET_DEPTH = 3;
+    /**
+     * Глубина кармана под вышку: ее тело врезано в забор на три клетки, а
+     * четвертая клетка отделяет вышку от резерва костра на западной стороне.
+     */
+    public static final int POCKET_DEPTH = CampWatchtowerLayout.FOOTPRINT / 2 + 2;
 
     private CampModuleGrid() {
     }
@@ -300,6 +303,20 @@ public final class CampModuleGrid {
      */
     public static CampShape courtyard(List<ModuleCell> cells, int radius, int gap,
                                       CampShape.Side towerSide) {
+        return courtyard(cells, radius, gap, towerSide, null);
+    }
+
+    /**
+     * Двор с плацем под палатки.
+     *
+     * <p>Плац — отдельный прямоугольник двора, куда не заходят ни модули, ни
+     * костёр: в нём встаёт проулок палаток ({@link CampTentBlock}). Без него
+     * обвод обнимает только застройку, и пяти палаткам негде стоять.
+     *
+     * @param plaza плац в клетках двора до зазора или {@code null}
+     */
+    public static CampShape courtyard(List<ModuleCell> cells, int radius, int gap,
+                                      CampShape.Side towerSide, CampShape.Rect plaza) {
         if (cells.isEmpty()) {
             throw new IllegalArgumentException("двор без модулей");
         }
@@ -320,6 +337,11 @@ public final class CampModuleGrid {
         }
         int fireMinX = radius - CAMPFIRE_HALF;
         int fireMinZ = radius - CAMPFIRE_HALF;
+        // Проход перед дверями построек. Без него южный край полосы после
+        // зазора оказывается линией забора: столбы встают прямо перед входом
+        // фермы, и дорожка от ворот упирается в стену.
+        rects.add(new CampShape.Rect(bandMinX, bandMaxZ + 1,
+                bandMaxX - bandMinX + 1, 1));
         rects.add(new CampShape.Rect(fireMinX, fireMinZ, CAMPFIRE_SIZE, CAMPFIRE_SIZE));
         int pocketX = towerSide == CampShape.Side.WEST
                 ? fireMinX - POCKET_DEPTH
@@ -339,6 +361,9 @@ public final class CampModuleGrid {
             rects.add(new CampShape.Rect(
                     linkMinX, bandMaxZ + 1,
                     linkMaxX - linkMinX + 1, fireMinZ - bandMaxZ - 1));
+        }
+        if (plaza != null) {
+            rects.add(plaza);
         }
         return CampShape.of(rects).withGap(gap);
     }

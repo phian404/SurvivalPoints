@@ -411,6 +411,11 @@ public class CampGenerator {
         if (insideModuleSlot(record, above)) {
             return;
         }
+        // Палатка — один блок с пологом 3×3: дорожка не должна заползать ни
+        // под неё, ни под её края, иначе палатка стоит прямо на тропинке.
+        if (CampTents.underTent(level, above)) {
+            return;
+        }
         BlockPos ground = above.below();
         BlockState groundState = level.getBlockState(ground);
         if (groundState.is(Blocks.FARMLAND)) {
@@ -811,7 +816,7 @@ public class CampGenerator {
         placeStorage(level, data, record, plan);
         placeFarmDressing(level, plan);
         placeEntranceBarrel(level, plan);
-        CampTents.place(level, record, plan.getFloorY());
+        CampTents.place(level, plan, record);
     }
 
     /**

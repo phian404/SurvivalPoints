@@ -1,65 +1,98 @@
 package com.phian404.survivalpoints.camp.layout;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Клетки углового блока палаток: квадрат 7×7 (две плитки сетки модулей) и
- * четыре палатки по его углам, пятая — сразу за блоком со стороны центра.
+ * Палаточный проулок: прямоугольник 8×9, вдоль которого идёт дорожка-ствол с
+ * ветками к пяти палаткам — три палатки западнее ствола, две восточнее.
  *
- * <p>Класс считает только смещения: где именно встанет блок, решает
- * {@code CampTents}, перебирая свободные места. Поэтому раскладку можно
- * проверить тестом без сервера.
+ * <p>Раскладка повторяет схему с несколькими палатками у одного прохода:
+ * ствол тянется по оси блока, к западным палаткам от него отходят короткие
+ * ветки, восточные стоят вплотную к стволу. Палатки смотрят входом на ствол,
+ * а не в забор. Бочка стоит в западном ряду между средней и нижней палатками.
  *
- * <p>Клетки — локальные, как у {@link CampShape}: {@code 0} — северо-западный
- * край двора. Центр палатки в клетке {@code (x, z)} занимает след 3×3.
+ * <p>Класс считает только смещения в локальных клетках двора (как
+ * {@link CampShape}): где именно встанет проулок, решает план лагеря, а
+ * {@code CampTents} переносит клетки в мир через поворот планировки. Поэтому
+ * раскладку можно проверить тестом без сервера.
  */
 public final class CampTentBlock {
 
-    /**
-     * Сторона блока: меньше двух плиток 5×5, потому что двор 21×21 держит
-     * свободные полосы по семь клеток.
-     */
-    public static final int BLOCK = 7;
+    /** Ширина блока: палатки 3 + ветка + ствол + палатки 3, без зазоров. */
+    public static final int WIDTH = 8;
+
+    /** Высота блока: три палатки западного ряда по три клетки. */
+    public static final int HEIGHT = 9;
 
     /** Сторона следа палатки. */
     public static final int TENT_SPAN = 3;
+
+    /** Ось ствола внутри блока. */
+    private static final int TRUNK = 4;
+
+    /** Колонка веток западного ряда. */
+    private static final int BRANCH_WEST = TRUNK - 1;
 
     private CampTentBlock() {
     }
 
     /**
-     * Раскладка от северо-западной клетки блока.
+     * Пять палаток проулка.
      *
-     * <p>Пятая палатка стоит за блоком: по X, если блок западнее центра
-     * двора, иначе по Z. Оба направления возвращаются, чтобы вызывающий
-     * выбрал свободное.
+     * <p>Западный ряд стоит ровно одна под другой, восточные две палатки
+     * сдвинуты на клетку вниз и вверх — так проулок читается как развилка, а
+     * не как два независимых ряда.
      *
-     * @param x0      северо-западная клетка блока по X
-     * @param z0      северо-западная клетка блока по Z
-     * @param inwardX {@code +1}, если центр двора восточнее блока, иначе {@code -1}
-     * @param inwardZ {@code +1}, если центр двора южнее блока, иначе {@code -1}
-     * @return два варианта по пять клеток: пятая по X и пятая по Z
+     * @param x0 северо-западная клетка блока
+     * @param z0 северо-западная клетка блока
+     * @return центры палаток: три западных, затем две восточных
      */
-    public static List<List<int[]>> layouts(int x0, int z0, int inwardX, int inwardZ) {
-        int[][] corners = {
-                {x0 + 1, z0 + 1},
-                {x0 + BLOCK - 2, z0 + 1},
-                {x0 + 1, z0 + BLOCK - 2},
-                {x0 + BLOCK - 2, z0 + BLOCK - 2}};
-        int midX = x0 + BLOCK / 2;
-        int midZ = z0 + BLOCK / 2;
-        int[] byX = {inwardX > 0 ? x0 + BLOCK + 1 : x0 - 2, midZ};
-        int[] byZ = {midX, inwardZ > 0 ? z0 + BLOCK + 1 : z0 - 2};
-        List<int[]> first = add(corners, byX);
-        List<int[]> second = add(corners, byZ);
-        return List.of(first, second);
+    public static List<int[]> tents(int x0, int z0) {
+        return List.of(
+                new int[]{x0 + 1, z0 + 1},
+                new int[]{x0 + 1, z0 + 4},
+                new int[]{x0 + 1, z0 + 7},
+                new int[]{x0 + 6, z0 + 2},
+                new int[]{x0 + 6, z0 + 6});
     }
 
-    private static List<int[]> add(int[][] corners, int[] fifth) {
-        int[] a = corners[0];
-        int[] b = corners[1];
-        int[] c = corners[2];
-        int[] d = corners[3];
-        return List.of(a, b, c, d, fifth);
+    /**
+     * Клетки дорожки: ствол по оси блока и ветки к западным палаткам.
+     *
+     * @param x0 северо-западная клетка блока
+     * @param z0 северо-западная клетка блока
+     * @return клетки под полотно дорожки
+     */
+    public static List<int[]> paths(int x0, int z0) {
+        List<int[]> cells = new ArrayList<>(HEIGHT + 3);
+        for (int z = 0; z < HEIGHT; z++) {
+            cells.add(new int[]{x0 + TRUNK, z0 + z});
+        }
+        cells.add(new int[]{x0 + BRANCH_WEST, z0 + 1});
+        cells.add(new int[]{x0 + BRANCH_WEST, z0 + 4});
+        cells.add(new int[]{x0 + BRANCH_WEST, z0 + 7});
+        return List.copyOf(cells);
+    }
+
+    /**
+     * Бочка западного ряда: между средней и нижней палатками, у ветки.
+     *
+     * @param x0 северо-западная клетка блока
+     * @param z0 северо-западная клетка блока
+     * @return клетка бочки
+     */
+    public static int[] barrel(int x0, int z0) {
+        return new int[]{x0 + BRANCH_WEST, z0 + 5};
+    }
+
+    /**
+     * Ось ствола: палатки смотрят входом на неё.
+     *
+     * @param x0 северо-западная клетка блока
+     * @return клетка оси по X
+     */
+    public static int trunkX(int x0) {
+        return x0 + TRUNK;
     }
 }

@@ -66,7 +66,8 @@ public class CampGenerationGameTests {
             return;
         }
         CampSitePlanner.Plan plan = outcome.getPlan();
-        CampRecord record = new CampRecord("gametest_generation", plan.getCenter(), RADIUS, null);
+        CampRecord record = new CampRecord("gametest_generation", plan.getCenter(),
+                plan.getRadius(), null);
         record.setCenter(plan.getCenter());
 
         // Порядок как в CampManager.createCamp: запись в CampSavedData идёт до
@@ -219,20 +220,30 @@ public class CampGenerationGameTests {
     public static void auto_camp_is_built_without_radio(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos origin = helper.absolutePos(new BlockPos(0, 0, 0));
-        int centerX = origin.getX() + 16;
-        int centerZ = origin.getZ() + 16;
-        buildFlatPlatform(level, centerX, centerZ);
-
-        BlockPos request = new BlockPos(centerX, PLATFORM_Y + 1, centerZ);
-        CampSitePlanner.Outcome outcome = CampSitePlanner.plan(level,
-                new CampSiteRequest(CampSiteRequest.Source.AUTO_CELL, request, RADIUS),
-                CampSitePlanner.SearchMode.BEST_EFFORT);
-        if (!outcome.isSuccess()) {
-            helper.fail("планировщик отказал: " + outcome.status() + " — " + outcome.getRefusal());
+        // Тесты идут параллельными батчами в общем мире, поэтому рядом может
+        // стоять чужой лагерь и планировщик честно откажет. Сдвигаем площадку,
+        // пока не найдётся свободное место: проверка не про расстояние.
+        CampSitePlanner.Outcome outcome = null;
+        for (int shift : new int[]{0, 16, -16, 32, -32}) {
+            int centerX = origin.getX() + 16 + shift;
+            int centerZ = origin.getZ() + 16;
+            buildFlatPlatform(level, centerX, centerZ);
+            outcome = CampSitePlanner.plan(level,
+                    new CampSiteRequest(CampSiteRequest.Source.AUTO_CELL,
+                            new BlockPos(centerX, PLATFORM_Y + 1, centerZ), RADIUS),
+                    CampSitePlanner.SearchMode.BEST_EFFORT);
+            if (outcome.isSuccess()) {
+                break;
+            }
+        }
+        if (outcome == null || !outcome.isSuccess()) {
+            helper.fail("планировщик отказал: " + (outcome == null ? "нет попытки"
+                    : outcome.status() + " — " + outcome.getRefusal()));
             return;
         }
         CampSitePlanner.Plan plan = outcome.getPlan();
-        CampRecord record = new CampRecord("gametest_auto", plan.getCenter(), RADIUS, null);
+        CampRecord record = new CampRecord("gametest_auto", plan.getCenter(),
+                plan.getRadius(), null);
         record.setCenter(plan.getCenter());
         CampGenerator.prepareTerrain(level, plan);
         CampManager.data(level).addCamp(record);
@@ -479,7 +490,9 @@ public class CampGenerationGameTests {
             BlockPos ground = plan.localToWorld(x, row, plan.getFloorY() - 1);
             BlockState state = level.getBlockState(ground);
             if (!state.is(Blocks.DIRT_PATH)) {
-                helper.fail("перед входом фермы нет дорожки: " + ground + " — " + state);
+                helper.fail("перед входом фермы нет дорожки: " + ground + " — " + state
+                        + " (клетка двора " + x + "," + row + ", ворота " + gateX
+                        + ", ферма " + farmX + ")");
                 return;
             }
         }
@@ -520,14 +533,31 @@ public class CampGenerationGameTests {
             minZ = Math.min(minZ, tent.getZ());
             maxZ = Math.max(maxZ, tent.getZ());
         }
-        int cornerSpan = CampTentBlock.BLOCK - CampTentBlock.TENT_SPAN;
+        int cornerSpan = CampTentBlock.HEIGHT - 3;
         int spanX = maxX - minX;
         int spanZ = maxZ - minZ;
-        boolean block = (spanX == CampTentBlock.BLOCK && spanZ == cornerSpan)
-                || (spanX == cornerSpan && spanZ == CampTentBlock.BLOCK);
+        boolean block = (spanX == CampTentBlock.WIDTH - 3 && spanZ == cornerSpan)
+                || (spanX == cornerSpan && spanZ == CampTentBlock.WIDTH - 3);
         if (!block) {
-            helper.fail("палатки стоят не блоком 7×7: размах якорей " + spanX + "×" + spanZ
+            helper.fail("палатки стоят не проулком 8×9: размах якорей " + spanX + "×" + spanZ
                     + " " + tents);
+        }
+        for (BlockPos tent : tents) {
+            // Форма двора хранит клетки относительно центра, как CampRecord:
+            // мировые координаты сравниваются со смещением на радиус.
+            int localX = tent.getX() - center.getX() + radius;
+            int localZ = tent.getZ() - center.getZ() + radius;
+            if (!plan.getWorldShape().contains(localX, localZ)) {
+                helper.fail("палатка вне двора: " + tent);
+            }
+            for (int dx = -1; dx <= 1; dx++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    BlockPos ground = tent.offset(dx, -1, dz);
+                    if (level.getBlockState(ground).is(net.minecraft.world.level.block.Blocks.DIRT_PATH)) {
+                        helper.fail("дорожка проходит под палаткой: " + tent);
+                    }
+                }
+            }
         }
         boolean barrel = false;
         for (int x = minX - 2; x <= maxX + 2 && !barrel; x++) {

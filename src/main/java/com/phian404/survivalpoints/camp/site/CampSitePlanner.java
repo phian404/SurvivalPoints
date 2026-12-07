@@ -7,6 +7,7 @@ import com.phian404.survivalpoints.camp.layout.CampModuleGrid;
 import com.phian404.survivalpoints.camp.layout.CampPerimeterLayout;
 import com.phian404.survivalpoints.camp.layout.CampShape;
 import com.phian404.survivalpoints.camp.layout.CampSpanLayout;
+import com.phian404.survivalpoints.camp.layout.CampTentBlock;
 import com.phian404.survivalpoints.camp.layout.CampWallPlan;
 import com.phian404.survivalpoints.camp.layout.CampWatchtowerLayout;
 import com.phian404.survivalpoints.camp.model.CampRecord;
@@ -179,6 +180,8 @@ public final class CampSitePlanner {
         private final CampShape shape;
         private final CampShape worldShape;
         private final CampWallPlan wall;
+        private final int tentOriginX;
+        private final int tentOriginZ;
 
         private Plan(BlockPos requestPos, BlockPos center, int radius, int gateLocalX, int gateLocalZ,
                      int floorY, int medianY,
@@ -190,7 +193,8 @@ public final class CampSitePlanner {
                      CampWatchtowerLayout watchtower,
                      int[] surfaceAirY, BlockState[] surfaceStates,
                      CampSpanLayout.Spans spans, CampModuleGrid.Layout layout,
-                     CampShape shape, CampShape worldShape, CampWallPlan wall) {
+                     CampShape shape, CampShape worldShape, CampWallPlan wall,
+                     int tentOriginX, int tentOriginZ) {
             this.requestPos = requestPos;
             this.center = center;
             this.radius = radius;
@@ -217,6 +221,8 @@ public final class CampSitePlanner {
             this.shape = shape;
             this.worldShape = worldShape;
             this.wall = wall;
+            this.tentOriginX = tentOriginX;
+            this.tentOriginZ = tentOriginZ;
         }
 
         /**
@@ -300,6 +306,23 @@ public final class CampSitePlanner {
 
         public int getRadius() {
             return this.radius;
+        }
+
+        /**
+         * Северо-западная клетка плаца под палатки.
+         *
+         * <p>Плац вырезан из двора в свободном углу: между рядом модулей и
+         * костром, у западной или восточной стены. В нём стоит проулок
+         * {@link CampTentBlock}; генератор не ищет место сам, иначе палатки
+         * могли бы встать на дорожку или на костёр.
+         */
+        public int getTentOriginX() {
+            return this.tentOriginX;
+        }
+
+        /** Северо-западная клетка плаца под палатки по Z. */
+        public int getTentOriginZ() {
+            return this.tentOriginZ;
         }
 
         /** Сторона периметра в блоках ({@code 2*radius+1}). */
@@ -659,10 +682,12 @@ public final class CampSitePlanner {
     public static Outcome plan(ServerLevel level, CampSiteRequest request, SearchMode mode) {
         BlockPos requestPos = request.requestPos();
         CampModuleGrid.Layout layout = CampModuleGrid.compose(requestPos.asLong());
-        // Зазор до забора включается вместе с обводом по застройке: пока двор
-        // квадратный, любой отступ кроме минимального лишь растягивает лагерь.
+        // Зазор до забора включается вместе с обводом по застройке. Радиус
+        // держим не меньше аванпоста с плацем: в двор меньше 25 клеток проулок
+        // палаток уже не встаёт между костром и стеной.
         int gap = CampModuleGrid.FENCE_GAP;
-        int radius = layout.requiredRadius(request.radius(), gap);
+        int radius = layout.requiredRadius(
+                Math.max(request.radius(), CampTuning.compactRadius(requestPos.asLong())), gap);
         boolean strict = mode == SearchMode.STRICT;
 
         SiteScore best = null;
@@ -845,13 +870,17 @@ public final class CampSitePlanner {
                 .filter(cell -> cell.module().kind() == CampModuleGrid.Kind.WAREHOUSE)
                 .findFirst()
                 .orElseThrow(() -> new IllegalStateException("в раскладке лагеря нет склада-ангара"));
-        CampShape shape = courtyardShape(side);
+        CampShape.Rect plaza = tentPlaza(radius, gap, side, center.asLong());
+        boolean plazaWest = plaza.x() < radius;
+        CampShape.Side towerSide = plazaWest ? CampShape.Side.EAST : CampShape.Side.WEST;
+        CampShape shape = CampModuleGrid.courtyard(placed, radius, gap, towerSide, plaza);
         // Ворота — на южном крае обвода, ближе к оси лагеря: у ступенчатого
         // двора южная строка короче квадратной, и клетку (radius, side) там
         // просто нет.
         int gateZ = shape.maxZ();
         int gateX = gateCellX(shape, radius);
-        CampWatchtowerLayout watchtower = watchtowerFor(shape, gateX, gateZ, radius, placed, center);
+        CampWatchtowerLayout watchtower = watchtowerFor(shape, gateX, gateZ, radius, placed,
+                center, towerSide);
         CampWallPlan wall = CampWallPlan.of(shape, new Random(center.asLong()),
                 gateX, gateZ, watchtower);
         CampWallPlan.Gate gate = wall.gate();
@@ -885,19 +914,24 @@ public final class CampSitePlanner {
                 gatePos, watchtowerPos,
                 farmPos, storagePos, warehousePos, watchtower,
                 surfaceAirY, surfaceStates, spansFor(side, radius, center), layout,
-                shape, toWorldShape(shape, center, radius, layoutRotation), wall);
+                shape, toWorldShape(shape, center, radius, layoutRotation), wall,
+                plaza.x(), plaza.z());
     }
 
     /**
-     * Форма двора в локальных клетках — пока квадрат {@code 0..side}.
+     * Плац под палатки: {@link CampTentBlock#WIDTH}×{@link CampTentBlock#HEIGHT}
+     * клеток в свободном углу двора.
      *
-     * <p>Ступенчатый двор из {@link CampModuleGrid#courtyard} уже собран и
-     * сохранён в записи лагеря, но переключать контур нельзя: в компактный
-     * двор не встают пять палаток (2 из 5). Сначала нужен плац под палатки и
-     * дорожки к ним, потом {@code courtyardShape} заменяется на форму.
+     * <p>Плац стоит между рядом модулей и костром, у западной или восточной
+     * стены: у палаток остаётся проход до забора, а костёр и постройки не
+     * задеты. Сторону выбирает сид, иначе все лагери были бы зеркальными
+     * копиями друг друга.
      */
-    private static CampShape courtyardShape(int side) {
-        return CampShape.of(List.of(new CampShape.Rect(0, 0, side + 1, side + 1)));
+    private static CampShape.Rect tentPlaza(int radius, int gap, int side, long seed) {
+        boolean west = (seed & 1L) == 0L;
+        int x = west ? gap : side - gap - CampTentBlock.WIDTH + 1;
+        int z = gap + CampModuleGrid.MODULE_WIDTH + 1;
+        return new CampShape.Rect(x, z, CampTentBlock.WIDTH, CampTentBlock.HEIGHT);
     }
 
     /**
@@ -952,7 +986,8 @@ public final class CampSitePlanner {
     private static CampWatchtowerLayout watchtowerFor(CampShape shape, int gateX, int gateZ,
                                                       int radius,
                                                       List<CampModuleGrid.ModuleCell> placed,
-                                                      BlockPos center) {
+                                                      BlockPos center,
+                                                      CampShape.Side towerSide) {
         Set<Long> blocked = new HashSet<>();
         for (CampModuleGrid.ModuleCell cell : placed) {
             for (int dx = 0; dx < CampModuleGrid.MODULE_WIDTH; dx++) {
@@ -972,7 +1007,7 @@ public final class CampSitePlanner {
         for (int x = gateX - 3; x <= gateX + 3; x++) {
             blocked.add(CampWatchtowerLayout.cellKey(x, gateZ));
         }
-        return CampWatchtowerLayout.choose(shape, blocked, center.asLong());
+        return CampWatchtowerLayout.choose(shape, blocked, center.asLong(), towerSide);
     }
 
     /** Направление от обвода внутрь двора — туда смотрит вход вышки. */

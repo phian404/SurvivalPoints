@@ -69,22 +69,48 @@ public final class CampWatchtowerLayout {
      * @return выбранное место
      */
     public static CampWatchtowerLayout choose(CampShape shape, Set<Long> blocked, long seed) {
+        return choose(shape, blocked, seed, null);
+    }
+
+    /**
+     * Место вышки с предпочтительной гранью обвода.
+     *
+     * <p>Карман под вышку {@link CampModuleGrid#courtyard} вырезает в одном
+     * угле двора, поэтому вышка обязана встать на эту грань: иначе её ноги и
+     * лестница окажутся там, где стоит плац палаток. Если на этой грани места
+     * нет (тесный старый двор), выбор идёт по всему обводу.
+     *
+     * @param preferred грань с карманом или {@code null}
+     */
+    public static CampWatchtowerLayout choose(CampShape shape, Set<Long> blocked, long seed,
+                                              CampShape.Side preferred) {
         List<CampWatchtowerLayout> free = new ArrayList<>();
         List<CampWatchtowerLayout> edges = new ArrayList<>();
+        List<CampWatchtowerLayout> nearFree = new ArrayList<>();
+        List<CampWatchtowerLayout> nearEdges = new ArrayList<>();
         for (CampShape.Segment segment : shape.segments()) {
             for (int from = 0; from + FOOTPRINT <= segment.length(); from++) {
                 CampWatchtowerLayout candidate = new CampWatchtowerLayout(segment, from);
                 if (!candidate.fitsBody(shape) || candidate.hits(blocked)) {
                     continue;
                 }
+                boolean near = preferred != null && segment.side() == preferred;
                 if (candidate.touchesEnd()) {
                     edges.add(candidate);
+                    if (near) {
+                        nearEdges.add(candidate);
+                    }
                 } else {
                     free.add(candidate);
+                    if (near) {
+                        nearFree.add(candidate);
+                    }
                 }
             }
         }
-        List<CampWatchtowerLayout> pool = free.isEmpty() ? edges : free;
+        List<CampWatchtowerLayout> pool = !nearFree.isEmpty() ? nearFree
+                : !nearEdges.isEmpty() ? nearEdges
+                : free.isEmpty() ? edges : free;
         if (pool.isEmpty()) {
             throw new IllegalStateException("на обводе двора нет места вышке");
         }
