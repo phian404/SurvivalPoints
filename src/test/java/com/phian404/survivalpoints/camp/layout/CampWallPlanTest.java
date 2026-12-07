@@ -114,51 +114,43 @@ class CampWallPlanTest {
     void tower_takes_its_cells_out_of_the_wall() {
         int last = 20;
         CampShape shape = CampShape.of(List.of(new CampShape.Rect(0, 0, last + 1, last + 1)));
-        CampWatchtowerLayout tower = CampWatchtowerLayout.choose(last, java.util.Set.of(), 5L);
+        CampWatchtowerLayout tower = CampWatchtowerLayout.choose(shape, java.util.Set.of(), 5L);
         CampWallPlan wall = CampWallPlan.of(shape, new Random(9), 10, last, tower);
 
         int hidden = 0;
-        for (int i = 0; i <= last; i++) {
-            if (!tower.onWall(tower.wall(), i)) {
-                continue;
-            }
+        for (int offset = -2; offset <= 2; offset++) {
             hidden++;
-            int[] cell = wallCell(tower.wall(), i, last);
-            assertFalse(wall.isPost(cell[0], cell[1]), "в квадрате вышки опоры нет");
-            assertFalse(wall.isPanel(cell[0], cell[1]), "и панели нет: забор ставит вышка");
+            int x = tower.wallX(offset);
+            int z = tower.wallZ(offset);
+            assertFalse(wall.isPost(x, z), "в клетках вышки опоры нет");
+            assertFalse(wall.isPanel(x, z), "и панели нет: забор ставит вышка");
         }
         assertEquals(CampWatchtowerLayout.FOOTPRINT, hidden, "вышка занимает пять клеток стены");
-
-        CampWallPlan loose = CampWallPlan.of(shape, new Random(9), 10, last);
-        for (int i : new int[] {wallCenter(tower, last) - 3, wallCenter(tower, last) + 3}) {
-            if (i <= 0 || i >= last) {
-                continue;
-            }
-            int[] cell = wallCell(tower.wall(), i, last);
-            if (!loose.isPost(cell[0], cell[1])) {
-                continue;
-            }
-            assertFalse(wall.isPost(cell[0], cell[1]),
-                    "вплотную к ноге вышки второй столб не ставится");
-            assertTrue(wall.isPanel(cell[0], cell[1]),
-                    "вместо столба встаёт панель: стена без дыры");
-        }
         assertNotNull(wall.gate(), "ворота остаются на своём месте");
+        assertFalse(wall.gate().segment().equals(tower.segment())
+                        && wall.gate().from() <= tower.from() + 4
+                        && wall.gate().to() >= tower.from(),
+                "проём не может стоять в пяти клетках вышки");
     }
 
-    private static int wallCenter(CampWatchtowerLayout tower, int last) {
-        return tower.wall() == CampPerimeterLayout.Wall.WEST
-                || tower.wall() == CampPerimeterLayout.Wall.EAST
-                ? tower.centerZ() : tower.centerX();
-    }
-
-    private static int[] wallCell(CampPerimeterLayout.Wall wall, int index, int last) {
-        return switch (wall) {
-            case NORTH -> new int[] {index, 0};
-            case SOUTH -> new int[] {index, last};
-            case WEST -> new int[] {0, index};
-            case EAST -> new int[] {last, index};
-        };
+    @Test
+    void tower_body_stays_inside_the_courtyard() {
+        CampShape shape = CampShape.of(List.of(new CampShape.Rect(0, 0, 21, 21)));
+        for (long seed = 0; seed < 20; seed++) {
+            CampWatchtowerLayout tower = CampWatchtowerLayout.choose(shape, java.util.Set.of(), seed);
+            int cells = 0;
+            for (int lx = 0; lx <= 20; lx++) {
+                for (int lz = 0; lz <= 20; lz++) {
+                    if (tower.covers(lx, lz)) {
+                        cells++;
+                        assertTrue(shape.contains(lx, lz),
+                                "тело вышки за двором: " + lx + "," + lz);
+                    }
+                }
+            }
+            assertEquals(CampWatchtowerLayout.FOOTPRINT * CampWatchtowerLayout.FOOTPRINT, cells,
+                    "вышка занимает ровно свой квадрат");
+        }
     }
 
     @Test

@@ -79,15 +79,68 @@ public final class CampWallPlan {
     }
 
     /**
-     * Разложить стену, обходя клетки вышки.
+     * Разложить стену с воротами в заданной клетке обвода.
      *
-     * <p>Вышка стоит в линии стены и занимает пять клеток: свой забор она
-     * ставит сама, а опоры вплотную к её ногам дали бы вторую колонну рядом.
+     * <p>Клетка закрепляет проём: так его ставят у южной стены по центру
+     * двора, чтобы дорога от ворот шла прямо к костру.
      */
     public static CampWallPlan of(CampShape shape, Random random, int gateX, int gateZ,
                                   CampWatchtowerLayout tower) {
         Pin pin = pin(shape, gateX, gateZ);
         return build(shape, random, pin.segment(), pin.index(), tower);
+    }
+
+    /**
+     * Разложить стену по обводу, выбирая ворота сами.
+     *
+     * <p>Проём ставится на самом длинном отрезке обвода: ворота любят широкий
+     * фронт, и пролёт там всё равно делится опорами. Клетки вышки из выбора
+     * исключаются — проём вплотную к её ногам сломал бы и то и другое.
+     *
+     * @param shape  форма двора
+     * @param random сид лагеря
+     * @param tower  место вышки или {@code null}
+     * @return раскладка стены
+     */
+    public static CampWallPlan of(CampShape shape, Random random, CampWatchtowerLayout tower) {
+        Pin pin = longestFreeSegment(shape, tower);
+        if (pin == null) {
+            return build(shape, random, null, -1, tower);
+        }
+        return build(shape, random, pin.segment(), pin.index(), tower);
+    }
+
+    private static Pin longestFreeSegment(CampShape shape, CampWatchtowerLayout tower) {
+        Pin south = null;
+        Pin any = null;
+        for (CampShape.Segment segment : shape.segments()) {
+            if (segment.length() < GATE_WIDTH) {
+                continue;
+            }
+            if (tower != null && towerNear(tower, segment)) {
+                continue;
+            }
+            if (any == null || segment.length() > any.segment().length()) {
+                any = new Pin(segment, -1);
+            }
+            if (segment.side() == CampShape.Side.SOUTH
+                    && (south == null || segment.length() > south.segment().length())) {
+                south = new Pin(segment, -1);
+            }
+        }
+        return south != null ? south : any;
+    }
+
+    private static boolean towerNear(CampWatchtowerLayout tower, CampShape.Segment segment) {
+        for (int i = 0; i < segment.length(); i++) {
+            if (tower.onWall(segment, i)) {
+                return true;
+            }
+            if (i > 0 && tower.onWall(segment, i - 1)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private record Pin(CampShape.Segment segment, int index) {
@@ -119,6 +172,13 @@ public final class CampWallPlan {
             int gateTo = -1;
             List<Integer> anchors = new ArrayList<>();
             anchors.add(0);
+            if (tower != null && tower.segment().equals(segment)) {
+                // Вышка занимает пролёт целиком: опоры на краях её пяти клеток
+                // ставятся раскладкой, а не вышкой, поэтому рубец идёт ровно
+                // по её ногам.
+                anchors.add(tower.from());
+                anchors.add(tower.from() + CampWatchtowerLayout.FOOTPRINT - 1);
+            }
             if (segment.equals(gateSegment) && last >= GATE_WIDTH - 1) {
                 int centered = (last - (GATE_WIDTH - 1)) / 2;
                 gateFrom = gateIndex < 0 ? centered
@@ -141,7 +201,7 @@ public final class CampWallPlan {
                 }
             }
             for (int index : postIndices) {
-                if (towerBlocksPost(tower, segment.side(), index, last)) {
+                if (towerBlocksPost(tower, segment, index, last)) {
                     continue;
                 }
                 long key = cellKey(segment, index);
@@ -159,7 +219,7 @@ public final class CampWallPlan {
                 if (posts.contains(key) || (gateFrom >= 0 && i == gate.center())) {
                     continue;
                 }
-                if (tower != null && tower.onWall(wallOf(segment.side()), i)) {
+                if (tower != null && tower.onWall(segment, i)) {
                     continue;
                 }
                 panels.add(key);
@@ -172,21 +232,16 @@ public final class CampWallPlan {
         return new CampWallPlan(shape, posts, panels, wires, sides, gate);
     }
 
-    private static boolean towerBlocksPost(CampWatchtowerLayout tower, CampShape.Side side,
+    private static boolean towerBlocksPost(CampWatchtowerLayout tower, CampShape.Segment segment,
                                            int index, int last) {
-        if (tower == null) {
+        if (tower == null || !tower.segment().equals(segment)) {
             return false;
         }
-        CampPerimeterLayout.Wall wall = wallOf(side);
-        if (tower.onWall(wall, index)) {
+        if (tower.onWall(segment, index)) {
             return true;
         }
         return index > 0 && index < last
-                && (tower.onWall(wall, index - 1) || tower.onWall(wall, index + 1));
-    }
-
-    private static CampPerimeterLayout.Wall wallOf(CampShape.Side side) {
-        return CampPerimeterLayout.Wall.valueOf(side.name());
+                && (tower.onWall(segment, index - 1) || tower.onWall(segment, index + 1));
     }
 
     public CampShape shape() {

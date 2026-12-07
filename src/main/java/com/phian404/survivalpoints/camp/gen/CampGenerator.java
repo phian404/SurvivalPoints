@@ -224,7 +224,7 @@ public class CampGenerator {
         // приносит на линию стены воздух и стёр бы панели, поставленные раньше.
         // Сторона — последняя клетка периметра, как у остальных стен: с
         // getSide() забор южной и восточной стен уезжал на клетку наружу.
-        placeTowerFence(level, plan, plan.getSide() - 1, plan.getFloorY());
+        placeTowerFence(level, plan, plan.getFloorY());
         faceTowerLadderToCenter(level, plan);
 
         // Пересчёт форм по всей площадке — после того, как стоят и периметр,
@@ -487,39 +487,15 @@ public class CampGenerator {
      *
      * @param level  серверный уровень
      * @param plan   план
-     * @param side   последняя локальная клетка стороны
      * @param floorY ярус пола двора
      */
-    private static void placeTowerFence(ServerLevel level, CampSitePlanner.Plan plan,
-                                        int side, int floorY) {
+    private static void placeTowerFence(ServerLevel level, CampSitePlanner.Plan plan, int floorY) {
         CampWatchtowerLayout tower = plan.getWatchtowerLayout();
+        Direction.Axis localAxis = wallAxis(tower.side());
         // Опоры-ноги вышки стоят по краям её пяти клеток: зашиваем три внутри.
         for (int offset = -1; offset <= 1; offset++) {
-            int lx;
-            int lz;
-            Direction.Axis localAxis;
-            switch (tower.wall()) {
-                case NORTH -> {
-                    lx = tower.centerX() + offset;
-                    lz = 0;
-                    localAxis = Direction.Axis.X;
-                }
-                case SOUTH -> {
-                    lx = tower.centerX() + offset;
-                    lz = side;
-                    localAxis = Direction.Axis.X;
-                }
-                case WEST -> {
-                    lx = 0;
-                    lz = tower.centerZ() + offset;
-                    localAxis = Direction.Axis.Z;
-                }
-                default -> {
-                    lx = side;
-                    lz = tower.centerZ() + offset;
-                    localAxis = Direction.Axis.Z;
-                }
-            }
+            int lx = tower.wallX(offset);
+            int lz = tower.wallZ(offset);
             for (int y = 0; y < 2; y++) {
                 fillSpan(level, plan, lx, lz, floorY + y, localAxis, y + lx * 3 + lz);
             }

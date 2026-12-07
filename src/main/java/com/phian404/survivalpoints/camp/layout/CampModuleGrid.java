@@ -120,7 +120,17 @@ public final class CampModuleGrid {
          * вверх до чётного — сторона периметра всегда чётная.
          */
         public int requiredSide() {
-            int raw = Math.max(width(), depth()) + FENCE_GAP * 2;
+            return requiredSide(FENCE_GAP);
+        }
+
+        /**
+         * Минимальная сторона двора при отступе до забора {@code gap}.
+         *
+         * @param gap отступ от построек до забора в клетках
+         * @return чётная сторона, в которую постройки входят с этим отступом
+         */
+        public int requiredSide(int gap) {
+            int raw = Math.max(width(), depth()) + gap * 2;
             return raw + (raw & 1);
         }
 
@@ -173,8 +183,19 @@ public final class CampModuleGrid {
          * @return радиус не меньше запрошенного
          */
         public int requiredRadius(int requested) {
-            int forModules = (requiredSide() + 1) / 2;
-            int forCampfire = depth() + FENCE_GAP + CAMPFIRE_HALF;
+            return requiredRadius(requested, FENCE_GAP);
+        }
+
+        /**
+         * Радиус двора при отступе до забора {@code gap}.
+         *
+         * @param requested запрошенный радиус лагеря
+         * @param gap       отступ от построек до забора в клетках
+         * @return радиус не меньше запрошенного
+         */
+        public int requiredRadius(int requested, int gap) {
+            int forModules = (requiredSide(gap) + 1) / 2;
+            int forCampfire = depth() + gap + CAMPFIRE_HALF;
             return Math.max(requested, Math.max(forModules, forCampfire));
         }
 
@@ -192,15 +213,26 @@ public final class CampModuleGrid {
          * @return северо-западный угол каждого модуля в клетках двора
          */
         public List<ModuleCell> cells(int side) {
-            if (side < requiredSide()) {
+            return cells(side, FENCE_GAP);
+        }
+
+        /**
+         * Клетки модулей при отступе наполнителя {@code margin} от края двора.
+         *
+         * @param side   сторона двора в клетках
+         * @param margin отступ от северного края и от боковой стены
+         * @return северо-западный угол каждого модуля в клетках двора
+         */
+        public List<ModuleCell> cells(int side, int margin) {
+            if (side < requiredSide(margin)) {
                 throw new IllegalArgumentException("двор " + side + " уже построек ("
-                        + requiredSide() + ")");
+                        + requiredSide(margin) + ")");
             }
-            int originX = westSide ? FENCE_GAP : side - 1 - width();
-            int originZ = FENCE_GAP;
-            if (originX < FENCE_GAP) {
+            int originX = westSide ? margin : side - margin - width();
+            int originZ = margin;
+            if (originX < margin) {
                 throw new IllegalArgumentException("двор " + side + " уже построек ("
-                        + requiredSide() + ")");
+                        + requiredSide(margin) + ")");
             }
             int baseX = minGridX() * PITCH;
             int baseZ = minGridZ() * PITCH;

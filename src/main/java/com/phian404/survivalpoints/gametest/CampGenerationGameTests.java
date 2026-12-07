@@ -305,8 +305,10 @@ public class CampGenerationGameTests {
                         panels++;
                     }
                 }
-                if (level.getBlockState(plan.localToWorld(lx, lz, floorY + 2))
-                        .is(ModBlocks.WIRE_SECTION.get())) {
+                BlockState wire = level.getBlockState(plan.localToWorld(lx, lz, floorY + 2));
+                if (wire.is(ModBlocks.WIRE_SECTION.get())
+                        || wire.is(ModBlocks.RUSTED_WIRE_0.get())
+                        || wire.is(ModBlocks.RUSTED_WIRE_1.get())) {
                     wires++;
                 }
                 for (int y = 0; y <= 3; y++) {

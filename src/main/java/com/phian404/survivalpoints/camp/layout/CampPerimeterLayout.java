@@ -150,67 +150,27 @@ public final class CampPerimeterLayout {
      *
      * <p>Панели занимают ярусы 0 и 1 и пропускают опоры: опора — отдельный
      * столб, панель поверх неё сломала бы венец стены. Южная стена
-     * дополнительно пропускает проём ворот, а все стены — квадрат вышки:
-     * там стоят её собственные стены.
+     * дополнительно пропускает проём ворот.
+     *
+     * <p>Это сборка квадратного двора — прежняя. Лагерь обводится по форме
+     * застройки, и его стену раскладывает {@code CampWallPlan}.
      *
      * @param index клетка вдоль стены
      * @param side  сторона периметра в клетках
      * @param wall  стена
-     * @param tower место вышки
+     * @param spans расстановка пролётов стены
      * @return {@code true}, если на этой клетке стоит панель
      */
-    public static boolean isWallPanelCell(int index, int side, Wall wall, CampSpanLayout.Spans spans,
-                                          CampWatchtowerLayout tower) {
-        // Расстановка берётся с поправкой на вышку: опоры у её квадрата сняты,
-        // их клетки остаются панельными — иначе на стене появилась бы дыра.
-        if (spansForWall(spans, wall, tower).isPost(index)) {
+    public static boolean isWallPanelCell(int index, int side, Wall wall, CampSpanLayout.Spans spans) {
+        if (spans.isPost(index)) {
             return false;
         }
-        if (wall == Wall.SOUTH && isGateSpan(index, side)) {
-            return false;
-        }
-        return !tower.onWall(wall, index);
+        return !(wall == Wall.SOUTH && isGateSpan(index, side));
     }
 
     /** Опоры стены по расстановке пролётов: углы и всё, что между ними. */
     public static int[] outerPostIndices(CampSpanLayout.Spans spans) {
         return spans.posts();
-    }
-
-    /**
-     * Расстановка опор стены с поправкой на вышку.
-     *
-     * <p>Клетки своей стены вышка забирает под себя — опоры внутри её квадрата
-     * не ставятся, их место занимают её угловые столбы. Убираются и опоры,
-     * соседние с квадратом: нога вышки стоит на клетке {@code along±2}, и опора
-     * пролёта в {@code along±3} встала бы с ней вплотную, читаясь как сдвоенный
-     * столб. Клетка снятой опоры остаётся панельной, поэтому дыры в полотне
-     * стены не появляется. Угловые опоры не снимаются никогда.
-     *
-     * @param spans расстановка пролётов стены
-     * @param wall  стена
-     * @param tower место вышки
-     * @return расстановка без опор у квадрата вышки (или исходная)
-     */
-    public static CampSpanLayout.Spans spansForWall(CampSpanLayout.Spans spans, Wall wall,
-                                                    CampWatchtowerLayout tower) {
-        if (tower == null || tower.wall() != wall) {
-            return spans;
-        }
-        int[] posts = spans.posts();
-        List<Integer> kept = new ArrayList<>();
-        for (int post : posts) {
-            boolean corner = post == 0 || post == spans.side();
-            if (!corner && (tower.onWall(wall, post - 1) || tower.onWall(wall, post + 1))) {
-                continue;
-            }
-            kept.add(post);
-        }
-        if (kept.size() == posts.length) {
-            return spans;
-        }
-        return new CampSpanLayout.Spans(spans.side(),
-                kept.stream().mapToInt(Integer::intValue).toArray());
     }
 
     /** Опоры западной и восточной стен по расстановке: без углов. */
@@ -224,47 +184,15 @@ public final class CampPerimeterLayout {
     /**
      * Клетка, в которой идёт проволока второго яруса, по расстановке пролётов.
      *
-     * <p>Отличие от {@link #isWallPanelCell(int, int, Wall, CampSpanLayout.Spans,
-     * CampWatchtowerLayout)} только в южной стене: проволока идёт и над опорами
-     * пролётов.
+     * <p>Отличие от {@link #isWallPanelCell(int, int, Wall, CampSpanLayout.Spans)}
+     * только в южной стене: проволока идёт и над опорами пролётов.
      */
-    public static boolean isWallWireCell(int index, int side, Wall wall, CampSpanLayout.Spans spans,
-                                         CampWatchtowerLayout tower) {
-        if (wall == Wall.SOUTH && (isGateSpan(index, side) || isGatePostCell(index, side))) {
-            return false;
-        }
-        return !tower.onWall(wall, index);
+    public static boolean isWallWireCell(int index, int side, Wall wall, CampSpanLayout.Spans spans) {
+        return !(wall == Wall.SOUTH && (isGateSpan(index, side) || isGatePostCell(index, side)));
     }
 
-    /** Панель стены при равномерном шаге опор — прежнее поведение. */
-    public static boolean isWallPanelCell(int index, int side, Wall wall, CampWatchtowerLayout tower) {
-        if (isPostCell(index)) {
-            return false;
-        }
-        if (wall == Wall.SOUTH && isGateSpan(index, side)) {
-            return false;
-        }
-        return !tower.onWall(wall, index);
-    }
-
-    /**
-     * Клетка, в которой идёт проволока второго яруса.
-     *
-     * <p>У северной, западной и восточной стен проволока лежит на всех
-     * клетках, включая опоры. Южная стена пропускает проём и его опоры:
-     * опоры проёма подняты до яруса 3, и проволока заменила бы их верхний
-     * блок, а над клетками проёма проволока идёт на ярусе 3.
-     *
-     * @param index клетка вдоль стены
-     * @param side  сторона периметра в клетках
-     * @param wall  стена
-     * @param tower место вышки
-     * @return {@code true}, если на этой клетке идёт проволока
-     */
-    public static boolean isWallWireCell(int index, int side, Wall wall, CampWatchtowerLayout tower) {
-        if (wall == Wall.SOUTH && (isGateSpan(index, side) || isGatePostCell(index, side))) {
-            return false;
-        }
-        return !tower.onWall(wall, index);
+    /** Клетка, в которой идёт проволока второго яруса. */
+    public static boolean isWallWireCell(int index, int side, Wall wall) {
+        return !(wall == Wall.SOUTH && (isGateSpan(index, side) || isGatePostCell(index, side)));
     }
 }

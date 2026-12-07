@@ -635,7 +635,10 @@ public final class CampSitePlanner {
     public static Outcome plan(ServerLevel level, CampSiteRequest request, SearchMode mode) {
         BlockPos requestPos = request.requestPos();
         CampModuleGrid.Layout layout = CampModuleGrid.compose(requestPos.asLong());
-        int radius = layout.requiredRadius(request.radius());
+        // Зазор до забора включается вместе с обводом по застройке: пока двор
+        // квадратный, любой отступ кроме минимального лишь растягивает лагерь.
+        int gap = CampModuleGrid.FENCE_GAP;
+        int radius = layout.requiredRadius(request.radius(), gap);
         boolean strict = mode == SearchMode.STRICT;
 
         SiteScore best = null;
@@ -657,7 +660,7 @@ public final class CampSitePlanner {
             }
             checked++;
 
-            SiteCandidate candidate = evaluateSite(level, request, center, radius, layout);
+            SiteCandidate candidate = evaluateSite(level, request, center, radius, gap, layout);
             if (candidate.notReady) {
                 if (strict) {
                     notReadyReason = candidate.refusal;
@@ -702,7 +705,7 @@ public final class CampSitePlanner {
      * @return план либо причина отказа
      */
     private static SiteCandidate evaluateSite(ServerLevel level, CampSiteRequest request,
-                                              BlockPos center, int radius,
+                                              BlockPos center, int radius, int gap,
                                               CampModuleGrid.Layout layout) {
         BlockPos requestPos = request.requestPos();
         boolean manualRadio = request.source() == CampSiteRequest.Source.MANUAL_RADIO;
@@ -772,7 +775,7 @@ public final class CampSitePlanner {
         }
 
         OrientationScore orientation = chooseOrientation(level, center, radius, floorY);
-        Plan plan = buildPlan(requestPos, center, radius, floorY, medianY,
+        Plan plan = buildPlan(requestPos, center, radius, gap, floorY, medianY,
                 orientation.rotation, manualRadio, surfaceAirY, surfaceStates, layout);
 
         String blocked = CampSiteChecks.checkPreparationZone(level, plan, manualRadio);
@@ -796,30 +799,37 @@ public final class CampSitePlanner {
      * @param surfaceStates карта поверхностных блоков
      * @return готовый план
      */
-    private static Plan buildPlan(BlockPos requestPos, BlockPos center, int radius, int floorY,
+    private static Plan buildPlan(BlockPos requestPos, BlockPos center, int radius, int gap,
+                                  int floorY,
                                   int medianY, Rotation layoutRotation, boolean radioAnchor,
                                   int[] surfaceAirY, BlockState[] surfaceStates,
                                   CampModuleGrid.Layout layout) {
         int side = radius * 2;
         // Двор занимает 2r+1 клетку (0..side): раскладка центруется по стороне,
         // а не по номеру последней строки, иначе модули уезжают на клетку.
-        CampModuleGrid.ModuleCell farmCell = layout.cells(side + 1).stream()
+        // Отступ до забора — из сида лагеря: от 1 до 2 клеток.
+        List<CampModuleGrid.ModuleCell> placed = layout.cells(side + 1, gap);
+        CampModuleGrid.ModuleCell farmCell = placed.stream()
                 .filter(cell -> cell.module().kind() == CampModuleGrid.Kind.FARM)
                 .findFirst()
                 .orElseThrow(() -> new IllegalStateException("в раскладке лагеря нет фермы"));
-        CampModuleGrid.ModuleCell storageCell = layout.cells(side + 1).stream()
+        CampModuleGrid.ModuleCell storageCell = placed.stream()
                 .filter(cell -> cell.module().kind() == CampModuleGrid.Kind.STORAGE)
                 .findFirst()
                 .orElseThrow(() -> new IllegalStateException("в раскладке лагеря нет склада"));
-        CampModuleGrid.ModuleCell warehouseCell = layout.cells(side + 1).stream()
+        CampModuleGrid.ModuleCell warehouseCell = placed.stream()
                 .filter(cell -> cell.module().kind() == CampModuleGrid.Kind.WAREHOUSE)
                 .findFirst()
                 .orElseThrow(() -> new IllegalStateException("в раскладке лагеря нет склада-ангара"));
-        BlockPos gatePos = worldFromLocal(center, radius, layoutRotation, radius, side, floorY);
-        CampWatchtowerLayout watchtower = watchtowerFor(side, radius, layout, center);
         CampShape shape = courtyardShape(side);
+        CampWatchtowerLayout watchtower = watchtowerFor(shape, side, radius, placed, center);
         CampWallPlan wall = CampWallPlan.of(shape, new Random(center.asLong()),
                 radius, side, watchtower);
+        CampWallPlan.Gate gate = wall.gate();
+        BlockPos gatePos = gate != null
+                ? worldFromLocal(center, radius, layoutRotation,
+                        gate.segment().xAt(gate.center()), gate.segment().zAt(gate.center()), floorY)
+                : worldFromLocal(center, radius, layoutRotation, radius, side, floorY);
         BlockPos watchtowerPos = worldFromLocal(center, radius, layoutRotation,
                 watchtower.centerX(), watchtower.centerZ(), floorY);
         BlockPos farmPos = worldFromLocal(center, radius, layoutRotation,
@@ -830,7 +840,7 @@ public final class CampSitePlanner {
                 warehouseCell.centerX(), warehouseCell.centerZ(), floorY - 1);
 
         Rotation watchtowerRotation = rotationForFacing(
-                layoutRotation.rotate(intoCamp(watchtower.wall())), WATCHTOWER_LADDER_SIDE);
+                layoutRotation.rotate(intoCamp(watchtower.side())), WATCHTOWER_LADDER_SIDE);
         Rotation farmRotation = rotationForFacing(
                 layoutRotation.rotate(Direction.SOUTH), FARM_ENTRANCE);
         Rotation storageRotation = rotationForFacing(
@@ -867,10 +877,11 @@ public final class CampSitePlanner {
      * вышка не должна резать комнаты, костёр и опоры створок. Сид — от центра
      * площадки, как у пролётов, поэтому рисунок лагеря воспроизводим.
      */
-    private static CampWatchtowerLayout watchtowerFor(int last, int radius,
-                                                      CampModuleGrid.Layout layout, BlockPos center) {
+    private static CampWatchtowerLayout watchtowerFor(CampShape shape, int last, int radius,
+                                                      List<CampModuleGrid.ModuleCell> placed,
+                                                      BlockPos center) {
         Set<Long> blocked = new HashSet<>();
-        for (CampModuleGrid.ModuleCell cell : layout.cells(last + 1)) {
+        for (CampModuleGrid.ModuleCell cell : placed) {
             for (int dx = 0; dx < CampModuleGrid.MODULE_WIDTH; dx++) {
                 for (int dz = 0; dz < CampModuleGrid.MODULE_WIDTH; dz++) {
                     blocked.add(CampWatchtowerLayout.cellKey(cell.x() + dx, cell.z() + dz));
@@ -888,12 +899,12 @@ public final class CampSitePlanner {
         for (int x = radius - 3; x <= radius + 3; x++) {
             blocked.add(CampWatchtowerLayout.cellKey(x, last));
         }
-        return CampWatchtowerLayout.choose(last, blocked, center.asLong());
+        return CampWatchtowerLayout.choose(shape, blocked, center.asLong());
     }
 
-    /** Направление от стены внутрь двора — туда смотрит вход вышки. */
-    private static Direction intoCamp(CampPerimeterLayout.Wall wall) {
-        return switch (wall) {
+    /** Направление от обвода внутрь двора — туда смотрит вход вышки. */
+    private static Direction intoCamp(CampShape.Side side) {
+        return switch (side) {
             case NORTH -> Direction.SOUTH;
             case SOUTH -> Direction.NORTH;
             case WEST -> Direction.EAST;
