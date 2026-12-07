@@ -97,6 +97,43 @@ class CampWallPlanTest {
     }
 
     @Test
+    void stepped_outline_gets_a_corner_cell_instead_of_a_diagonal_gap() {
+        // Южная половина двора шире на клетку: обвод делает ступень, и её
+        // отрезки сходятся по диагонали.
+        CampShape shape = CampShape.of(List.of(
+                new CampShape.Rect(0, 0, 9, 6),
+                new CampShape.Rect(0, 6, 10, 6)));
+        CampWallPlan wall = CampWallPlan.of(shape, new Random(3));
+
+        assertTrue(wall.isPost(8, 6), "ступень закрыта угловой опорой");
+        assertNotNull(wall.sideOf(8, 6), "у угловой опоры есть сторона наружу");
+        assertTrue(wall.isWire(8, 6), "проволока идёт и над угловой опорой");
+
+        Set<String> cells = new HashSet<>();
+        for (int[] post : wall.posts()) {
+            cells.add(post[0] + "," + post[1]);
+        }
+        for (int[] panel : wall.panels()) {
+            cells.add(panel[0] + "," + panel[1]);
+        }
+        for (String cell : cells) {
+            String[] parts = cell.split(",");
+            int x = Integer.parseInt(parts[0]);
+            int z = Integer.parseInt(parts[1]);
+            for (int dx = -1; dx <= 1; dx += 2) {
+                for (int dz = -1; dz <= 1; dz += 2) {
+                    if (!cells.contains((x + dx) + "," + (z + dz))) {
+                        continue;
+                    }
+                    assertTrue(cells.contains((x + dx) + "," + z)
+                                    || cells.contains(x + "," + (z + dz)),
+                            "линия стены без диагонального стыка у " + cell);
+                }
+            }
+        }
+    }
+
+    @Test
     void gate_can_be_pinned_to_a_cell_of_the_outline() {
         int last = 20;
         CampShape shape = CampShape.of(List.of(new CampShape.Rect(0, 0, last + 1, last + 1)));

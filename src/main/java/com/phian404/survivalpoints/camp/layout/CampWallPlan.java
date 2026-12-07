@@ -2,9 +2,11 @@ package com.phian404.survivalpoints.camp.layout;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 import java.util.TreeSet;
 
 /**
@@ -232,8 +234,137 @@ public final class CampWallPlan {
                 }
             }
         }
+        closeCornerSteps(shape, tower, gate, posts, panels, wires, sides);
         pruneLoosePanels(posts, panels, wires, sides);
         return new CampWallPlan(shape, posts, panels, wires, sides, gate, tower);
+    }
+
+    /**
+     * Закрыть диагональные стыки линии стены.
+     *
+     * <p>На ступени обвода отрезки сходятся углом через клетку: конец одного и
+     * начало соседнего стоят по диагонали, а обе клетки поворота пустые. Пройти
+     * сквозь такой стык нельзя, но снаружи он читается дырой в полотне: панель
+     * кончается, следующая начинается наискосок. Дошиваем клетку поворота
+     * опорой с проволокой — линия снова идёт только по ортогоналям.
+     *
+     * <p>Клетка поворота берётся внутри двора: там лежит пол и нет шаблона
+     * вышки, поэтому опора ни над чем не висит. Если двор её не содержит, её
+     * заняла вышка или через неё проходит проём ворот — берётся вторая клетка.
+     */
+    private static void closeCornerSteps(CampShape shape, CampWatchtowerLayout tower, Gate gate,
+                                         TreeSet<Long> posts, TreeSet<Long> panels,
+                                         TreeSet<Long> wires, Map<Long, CampShape.Side> sides) {
+        Set<Long> gateCells = gateCells(gate);
+        Set<Long> wall = new HashSet<>(posts);
+        wall.addAll(panels);
+        addTowerOutline(tower, shape, wall);
+        List<long[]> corners = new ArrayList<>();
+        for (long key : wall) {
+            int x = CampShape.keyX(key);
+            int z = CampShape.keyZ(key);
+            for (int dx = -1; dx <= 1; dx += 2) {
+                for (int dz = -1; dz <= 1; dz += 2) {
+                    if (!wall.contains(CampShape.key(x + dx, z + dz))) {
+                        continue;
+                    }
+                    if (wall.contains(CampShape.key(x + dx, z))
+                            || wall.contains(CampShape.key(x, z + dz))) {
+                        continue;
+                    }
+                    corners.add(new long[] {
+                            cornerCell(shape, tower, gateCells, x, z, dx, dz), key});
+                }
+            }
+        }
+        for (long[] corner : corners) {
+            long cell = corner[0];
+            if (!wall.add(cell)) {
+                continue;
+            }
+            posts.add(cell);
+            CampShape.Side side = sides.get(corner[1]) != null
+                    ? sides.get(corner[1]) : neighbourSide(sides, cell);
+            if (side != null) {
+                sides.putIfAbsent(cell, side);
+                wires.add(cell);
+            }
+        }
+    }
+
+    /** Сторона любого соседа-стены: угловая клетка у тела вышки иначе без оси. */
+    private static CampShape.Side neighbourSide(Map<Long, CampShape.Side> sides, long cell) {
+        int x = CampShape.keyX(cell);
+        int z = CampShape.keyZ(cell);
+        int[][] around = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        for (int[] step : around) {
+            CampShape.Side side = sides.get(CampShape.key(x + step[0], z + step[1]));
+            if (side != null) {
+                return side;
+            }
+        }
+        return null;
+    }
+
+    private static long cornerCell(CampShape shape, CampWatchtowerLayout tower, Set<Long> gateCells,
+                                   int x, int z, int dx, int dz) {
+        int[] alongX = {x + dx, z};
+        int[] alongZ = {x, z + dz};
+        int rankX = cornerRank(shape, tower, gateCells, alongX[0], alongX[1]);
+        int rankZ = cornerRank(shape, tower, gateCells, alongZ[0], alongZ[1]);
+        int[] pick = rankZ < rankX ? alongZ : alongX;
+        return CampShape.key(pick[0], pick[1]);
+    }
+
+    /**
+     * Насколько клетка годится в угол: сначала внутри двора и свободная, потом
+     * внутри двора (пусть и в теле вышки — там лежит её пол), в последнюю
+     * очередь снаружи. Снаружи ставим, только когда двор этот стык не
+     * содержит вовсе.
+     */
+    private static int cornerRank(CampShape shape, CampWatchtowerLayout tower, Set<Long> gateCells,
+                                  int x, int z) {
+        if (gateCells.contains(CampShape.key(x, z))) {
+            return Integer.MAX_VALUE;
+        }
+        if (!shape.contains(x, z)) {
+            return tower != null && tower.covers(x, z) ? Integer.MAX_VALUE : 2;
+        }
+        return tower != null && tower.covers(x, z) ? 1 : 0;
+    }
+
+    /**
+     * Грани тела вышки — та же линия стены там, где квадрат вышел на обвод.
+     *
+     * <p>Их нет в {@code posts}/{@code panels}: план отдаёт эти клетки
+     * шаблону, а генератор дошивает по обводу. Для поиска стыков они всё
+     * равно стена, иначе угол у вышки выглядит разрывом линии.
+     */
+    private static void addTowerOutline(CampWatchtowerLayout tower, CampShape shape, Set<Long> wall) {
+        if (tower == null) {
+            return;
+        }
+        int half = CampWatchtowerLayout.FOOTPRINT / 2;
+        for (int dz = -half; dz <= half; dz++) {
+            for (int dx = -half; dx <= half; dx++) {
+                int lx = tower.centerX() + dx;
+                int lz = tower.centerZ() + dz;
+                if (shape.contains(lx, lz) && shape.isBoundary(lx, lz)) {
+                    wall.add(CampShape.key(lx, lz));
+                }
+            }
+        }
+    }
+
+    private static Set<Long> gateCells(Gate gate) {
+        if (gate == null) {
+            return Set.of();
+        }
+        Set<Long> cells = new HashSet<>();
+        for (int i = gate.from(); i <= gate.to(); i++) {
+            cells.add(cellKey(gate.segment(), i));
+        }
+        return cells;
     }
 
     /**

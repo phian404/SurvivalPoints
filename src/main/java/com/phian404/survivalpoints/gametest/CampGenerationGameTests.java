@@ -87,6 +87,7 @@ public class CampGenerationGameTests {
 
             expectTowerFenceAndLadderSide(helper, level, plan);
             expectTowerBaseSidesOpen(helper, level, plan);
+            expectNoDiagonalSteps(helper, level, plan);
             expectNoHolesInWall(helper, level, plan);
             expectNoDanglingWire(helper, level, plan);
             expectCourtyardFloor(helper, level, plan);
@@ -722,5 +723,47 @@ public class CampGenerationGameTests {
             }
         }
         helper.fail("пост у ворот не создан");
+    }
+
+    /**
+     * Линия забора идёт только по ортогоналям.
+     *
+     * <p>На ступени обвода два пролёта сходятся углом через клетку: если обе
+     * клетки поворота пустые, снаружи видно насквозь — панель кончается, а
+     * следующая начинается наискосок. Раскладка дошивает клетку поворота
+     * опорой, проверка ловит любой диагональный стык, оставшийся в мире.
+     */
+    private static void expectNoDiagonalSteps(GameTestHelper helper, ServerLevel level,
+                                              CampSitePlanner.Plan plan) {
+        int floorY = plan.getFloorY();
+        CampShape shape = plan.getShape();
+        Set<Long> wall = new HashSet<>();
+        for (int z = shape.minZ() - 2; z <= shape.maxZ() + 2; z++) {
+            for (int x = shape.minX() - 2; x <= shape.maxX() + 2; x++) {
+                BlockState state = level.getBlockState(plan.localToWorld(x, z, floorY));
+                if (state.getBlock() instanceof SectionBlock
+                        || state.getBlock() instanceof PostBlock) {
+                    wall.add(CampShape.key(x, z));
+                }
+            }
+        }
+        for (long key : wall) {
+            int x = CampShape.keyX(key);
+            int z = CampShape.keyZ(key);
+            for (int dx = -1; dx <= 1; dx += 2) {
+                for (int dz = -1; dz <= 1; dz += 2) {
+                    if (!wall.contains(CampShape.key(x + dx, z + dz))) {
+                        continue;
+                    }
+                    if (wall.contains(CampShape.key(x + dx, z))
+                            || wall.contains(CampShape.key(x, z + dz))) {
+                        continue;
+                    }
+                    BlockPos at = plan.localToWorld(x, z, floorY);
+                    helper.fail("диагональный стык забора: " + at.getX() + "," + at.getZ());
+                    return;
+                }
+            }
+        }
     }
 }

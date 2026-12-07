@@ -586,6 +586,61 @@ public class CampGenerator {
             }
             placeWire(level, plan.localToWorld(lx, lz, floorY + 2), plan.worldAxis(localAxis));
         }
+        fenceTowerBodyOnOutline(level, plan, floorY);
+    }
+
+    /**
+     * Дошить грани тела вышки, которые сами вышли на обвод двора.
+     *
+     * <p>Квадрат вышки стоит в углу двора и потому касается двух граней
+     * обвода: внешний ряд {@code placeTowerFence} зашивает как пролёт, а
+     * вторая грань — это грань тела, и её план забором не считал. Там, где
+     * эта грань совпадает с обводом, между ногами вышки оставался проём
+     * шириной в 2–3 клетки: снаружи видно сквозь весь угол, а линия стены
+     * подходит к нему по диагонали. Зашиваем каждую клетку тела, у которой
+     * сосед снаружи, панелями вдоль этой грани; лестница и вход смотрят
+     * внутрь двора, поэтому их грань сюда не попадает.
+     */
+    private static void fenceTowerBodyOnOutline(ServerLevel level, CampSitePlanner.Plan plan,
+                                                int floorY) {
+        CampWatchtowerLayout tower = plan.getWatchtowerLayout();
+        CampShape shape = plan.getShape();
+        int half = CampWatchtowerLayout.FOOTPRINT / 2;
+        for (int dz = -half; dz <= half; dz++) {
+            for (int dx = -half; dx <= half; dx++) {
+                int lx = tower.centerX() + dx;
+                int lz = tower.centerZ() + dz;
+                if (!shape.isBoundary(lx, lz)) {
+                    continue;
+                }
+                Direction.Axis localAxis = outlineAxis(shape, lx, lz);
+                if (localAxis == null) {
+                    continue;
+                }
+                BlockPos floor = plan.localToWorld(lx, lz, floorY);
+                if (!level.getBlockState(floor).isAir()
+                        || !level.getBlockState(floor.above()).isAir()) {
+                    continue;
+                }
+                for (int y = 0; y < 2; y++) {
+                    fillSpan(level, plan, lx, lz, floorY + y, localAxis, y + lx * 3 + lz);
+                }
+                placeWire(level, plan.localToWorld(lx, lz, floorY + 2), plan.worldAxis(localAxis));
+            }
+        }
+    }
+
+    /** Ось полотна по клетке обвода: по X, если двор кончается с севера или юга. */
+    private static Direction.Axis outlineAxis(CampShape shape, int lx, int lz) {
+        boolean horizontal = !shape.contains(lx, lz - 1) || !shape.contains(lx, lz + 1);
+        boolean vertical = !shape.contains(lx - 1, lz) || !shape.contains(lx + 1, lz);
+        if (horizontal && !vertical) {
+            return Direction.Axis.X;
+        }
+        if (vertical && !horizontal) {
+            return Direction.Axis.Z;
+        }
+        return null;
     }
 
     /** Блок забора: опора, панель или проволока. */
