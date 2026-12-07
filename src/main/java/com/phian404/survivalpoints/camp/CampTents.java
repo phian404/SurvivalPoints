@@ -2,6 +2,7 @@ package com.phian404.survivalpoints.camp;
 
 import com.phian404.survivalpoints.camp.block.TentBlock;
 import com.phian404.survivalpoints.camp.blockentity.TentBlockEntity;
+import com.phian404.survivalpoints.camp.layout.CampTentBlock;
 import com.phian404.survivalpoints.camp.model.CampRecord;
 import com.phian404.survivalpoints.camp.CampTuning;
 import com.phian404.survivalpoints.init.ModBlocks;
@@ -12,10 +13,12 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 
 import javax.annotation.Nullable;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 /**
- * Палатки лагеря: расстановка вдоль забора и закрепление за жителями.
+ * Палатки лагеря: угловой блок, закрепление за жителями и декор.
  *
  * <p>Палатка занимает footprint 3×3 клетки одним блоком-якорем, поэтому
  * свободное место проверяется площадкой 3×3: и опора под ней, и два блока
@@ -29,8 +32,130 @@ public final class CampTents {
     private CampTents() {
     }
 
-    /** Ставит палатки по внутреннему краю двора; ставит столько, сколько влезло. */
+    /**
+     * Ставит пять палаток угловым блоком: четыре по углам квадрата 7×7 и
+     * пятую сразу за блоком.
+     *
+     * <p>Если ни один угол не подошёл (старый лагерь без формы двора, тесный
+     * двор, занятые углы), работает прежняя расстановка по кольцу.
+     */
     public static void place(ServerLevel level, CampRecord record, int floorY) {
+        if (record.getCourtyard() != null && placeBlock(level, record, floorY)) {
+            return;
+        }
+        placeRing(level, record, floorY);
+    }
+
+    /**
+     * Ищет свободное место под блок 7×7 и ставит его ближе к углу двора.
+     *
+     * <p>Углы двора заняты забором, вышкой и модулями, поэтому место
+     * перебирается по клеткам: подходит любая площадка, где все пять палаток
+     * встают целиком и не задевают ворота.
+     */
+    private static boolean placeBlock(ServerLevel level, CampRecord record, int floorY) {
+        BlockPos center = record.getCenter();
+        int radius = record.getRadius();
+        int span = CampTentBlock.BLOCK;
+        List<BlockPos> best = null;
+        double bestScore = Double.MAX_VALUE;
+        for (int x0 = center.getX() - radius + 2; x0 <= center.getX() + radius - span - 1; x0++) {
+            for (int z0 = center.getZ() - radius + 2;
+                 z0 <= center.getZ() + radius - span - 1; z0++) {
+                int inwardX = x0 + span / 2 < center.getX() ? 1 : -1;
+                int inwardZ = z0 + span / 2 < center.getZ() ? 1 : -1;
+                for (List<int[]> layout : CampTentBlock.layouts(x0, z0, inwardX, inwardZ)) {
+                    List<BlockPos> spots = spots(record, layout, floorY);
+                    if (spots == null || !fits(level, record, spots)) {
+                        continue;
+                    }
+                    double score = cornerScore(center, radius, x0 + span / 2, z0 + span / 2);
+                    if (score < bestScore) {
+                        bestScore = score;
+                        best = spots;
+                    }
+                }
+            }
+        }
+        if (best == null) {
+            return false;
+        }
+        for (int i = 0; i < best.size(); i++) {
+            BlockPos pos = best.get(i);
+            BlockState tent = tentFor(i)
+                    .defaultBlockState()
+                    .setValue(TentBlock.FACING, facingCenter(pos, center));
+            level.setBlock(pos, tent, Block.UPDATE_ALL);
+        }
+        placeBarrel(level, record, best);
+        return true;
+    }
+
+    /** Пять позиций с полом лагеря или {@code null}, если след выходит из двора. */
+    @Nullable
+    private static List<BlockPos> spots(CampRecord record, List<int[]> layout, int floorY) {
+        List<BlockPos> spots = new ArrayList<>(layout.size());
+        for (int[] cell : layout) {
+            BlockPos pos = new BlockPos(cell[0], floorY, cell[1]);
+            if (!insideCourtyard(record, pos)) {
+                return null;
+            }
+            spots.add(pos);
+        }
+        return spots;
+    }
+
+    /** Все палатки встают целиком и не перекрывают проход к калитке. */
+    private static boolean fits(ServerLevel level, CampRecord record, List<BlockPos> spots) {
+        for (BlockPos pos : spots) {
+            if (nearGate(record, pos, 4) || !canPlaceTent(level, pos)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Чем ближе блок к углу двора, тем меньше счёт. */
+    private static double cornerScore(BlockPos center, int radius, int x, int z) {
+        double best = Double.MAX_VALUE;
+        for (int sx = -1; sx <= 1; sx += 2) {
+            for (int sz = -1; sz <= 1; sz += 2) {
+                double dx = x - (center.getX() + sx * radius);
+                double dz = z - (center.getZ() + sz * radius);
+                best = Math.min(best, dx * dx + dz * dz);
+            }
+        }
+        return best;
+    }
+
+    /**
+     * Бочка у одной из палаток: какую палатку выбрать, решает центр лагеря,
+     * поэтому у каждого лагеря декор свой, но повторяемый.
+     */
+    private static void placeBarrel(ServerLevel level, CampRecord record, List<BlockPos> tents) {
+        if (tents.isEmpty()) {
+            return;
+        }
+        int index = Math.floorMod(record.getCenter().hashCode(), tents.size());
+        BlockPos tent = tents.get(index);
+        int[][] offsets = {{0, 2}, {2, 0}, {-2, 0}, {0, -2}};
+        for (int[] offset : offsets) {
+            BlockPos pos = tent.offset(offset[0], 0, offset[1]);
+            if (!record.isInsideCourtyard(pos)) {
+                continue;
+            }
+            BlockPos below = pos.below();
+            if (!level.getBlockState(below).isFaceSturdy(level, below, Direction.UP)
+                    || !level.getBlockState(pos).isAir()) {
+                continue;
+            }
+            level.setBlock(pos, ModBlocks.BARREL.get().defaultBlockState(), Block.UPDATE_ALL);
+            return;
+        }
+    }
+
+    /** Прежняя расстановка по кольцу: запасной путь для старых лагерей. */
+    private static void placeRing(ServerLevel level, CampRecord record, int floorY) {
         BlockPos center = record.getCenter();
         int radius = Math.max(3, record.getRadius() - 2);
         int placed = 0;

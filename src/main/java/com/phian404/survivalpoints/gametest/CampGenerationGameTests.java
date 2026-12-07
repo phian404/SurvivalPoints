@@ -8,6 +8,7 @@ import com.phian404.survivalpoints.camp.gen.CampGenerator;
 import com.phian404.survivalpoints.camp.gen.CampStructurePlacer;
 import com.phian404.survivalpoints.camp.layout.CampModuleGrid;
 import com.phian404.survivalpoints.camp.layout.CampPathLayout;
+import com.phian404.survivalpoints.camp.layout.CampTentBlock;
 import com.phian404.survivalpoints.camp.layout.CampWatchtowerLayout;
 import com.phian404.survivalpoints.camp.model.CampPoi;
 import com.phian404.survivalpoints.camp.model.CampPost;
@@ -27,6 +28,9 @@ import net.minecraft.world.level.block.LadderBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
+
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Сквозная генерация лагеря: планировщик, подготовка площадки, застройка,
@@ -487,22 +491,57 @@ public class CampGenerationGameTests {
      * <p>Страж стоит снаружи, сбоку от проёма: днём створка открыта, и он
      * выходит из лагеря.
      */
-    /** В лагере должно стоять пять палаток: по одной на жителя. */
+    /** Палатки стоят угловым блоком: четыре по углам 7×7, пятая снаружи, и бочка у одной. */
     private static void expectTentsPlaced(GameTestHelper helper, ServerLevel level, CampSitePlanner.Plan plan) {
-        int tents = 0;
+        List<BlockPos> tents = new ArrayList<>();
         int radius = plan.getRadius();
         BlockPos center = plan.getCenter();
         for (int x = center.getX() - radius; x <= center.getX() + radius; x++) {
             for (int z = center.getZ() - radius; z <= center.getZ() + radius; z++) {
                 for (int y = plan.getFloorY() - 1; y <= plan.getFloorY() + 2; y++) {
-                    if (level.getBlockState(new BlockPos(x, y, z)).getBlock() instanceof TentBlock) {
-                        tents++;
+                    BlockPos pos = new BlockPos(x, y, z);
+                    if (level.getBlockState(pos).getBlock() instanceof TentBlock) {
+                        tents.add(pos);
                     }
                 }
             }
         }
-        if (tents < CampTents.TENT_COUNT) {
-            throw new IllegalStateException("палаток в лагере " + tents + " из " + CampTents.TENT_COUNT);
+        if (tents.size() < CampTents.TENT_COUNT) {
+            throw new IllegalStateException("палаток в лагере " + tents.size()
+                    + " из " + CampTents.TENT_COUNT);
+        }
+        int minX = Integer.MAX_VALUE;
+        int maxX = Integer.MIN_VALUE;
+        int minZ = Integer.MAX_VALUE;
+        int maxZ = Integer.MIN_VALUE;
+        for (BlockPos tent : tents) {
+            minX = Math.min(minX, tent.getX());
+            maxX = Math.max(maxX, tent.getX());
+            minZ = Math.min(minZ, tent.getZ());
+            maxZ = Math.max(maxZ, tent.getZ());
+        }
+        int cornerSpan = CampTentBlock.BLOCK - CampTentBlock.TENT_SPAN;
+        int spanX = maxX - minX;
+        int spanZ = maxZ - minZ;
+        boolean block = (spanX == CampTentBlock.BLOCK && spanZ == cornerSpan)
+                || (spanX == cornerSpan && spanZ == CampTentBlock.BLOCK);
+        if (!block) {
+            helper.fail("палатки стоят не блоком 7×7: размах якорей " + spanX + "×" + spanZ
+                    + " " + tents);
+        }
+        boolean barrel = false;
+        for (int x = minX - 2; x <= maxX + 2 && !barrel; x++) {
+            for (int z = minZ - 2; z <= maxZ + 2 && !barrel; z++) {
+                for (int y = plan.getFloorY() - 1; y <= plan.getFloorY() + 1; y++) {
+                    if (level.getBlockState(new BlockPos(x, y, z)).getBlock()
+                            == ModBlocks.BARREL.get()) {
+                        barrel = true;
+                    }
+                }
+            }
+        }
+        if (!barrel) {
+            helper.fail("у палаток нет бочки");
         }
     }
 
