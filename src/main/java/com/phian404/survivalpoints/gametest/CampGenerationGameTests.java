@@ -86,7 +86,7 @@ public class CampGenerationGameTests {
             CampGenerator.createPostsFromPois(record, plan);
 
             expectTowerFenceAndLadderSide(helper, level, plan);
-            expectTowerBaseSidesSealed(helper, level, plan);
+            expectTowerBaseSidesOpen(helper, level, plan);
             expectNoHolesInWall(helper, level, plan);
             expectNoDanglingWire(helper, level, plan);
             expectCourtyardFloor(helper, level, plan);
@@ -378,15 +378,15 @@ public class CampGenerationGameTests {
     }
 
     /**
-     * Боковые грани основания вышки зашиты вровень со стеной.
+     * Боковые грани основания вышки остаются открытыми.
      *
-     * <p>Наружный ряд квадрата стоит на линии стены, а две боковые грани
-     * перпендикулярны ей: без панелей вдоль стены видно двор, и забор читается
-     * обрывом с дырой у самой вышки. Внутренняя грань остаётся открытой — на
-     * ней лестница и вход в основание.
+     * <p>Квадрат вышки стоит на линии стены, а две его грани уходят внутрь
+     * двора. Если зашить и их, вокруг основания встаёт второй забор вплотную
+     * к первому — на скриншотах это коробка с зазорами у ног вышки. Панели
+     * стоят только на обводе двора, остальное — рама из четырёх ног.
      */
-    private static void expectTowerBaseSidesSealed(GameTestHelper helper, ServerLevel level,
-                                                   CampSitePlanner.Plan plan) {
+    private static void expectTowerBaseSidesOpen(GameTestHelper helper, ServerLevel level,
+                                                 CampSitePlanner.Plan plan) {
         CampWatchtowerLayout tower = plan.getWatchtowerLayout();
         int floorY = plan.getFloorY();
         int half = CampWatchtowerLayout.FOOTPRINT / 2;
@@ -395,22 +395,16 @@ public class CampGenerationGameTests {
             for (int offset = -half + 1; offset <= half - 1; offset++) {
                 int lx = tower.centerX() + (alongX ? side * half : offset);
                 int lz = tower.centerZ() + (alongX ? offset : side * half);
+                if (plan.getShape().isBoundary(lx, lz)) {
+                    continue;
+                }
                 for (int y = 0; y < 2; y++) {
                     BlockPos pos = plan.localToWorld(lx, lz, floorY + y);
-                    if (!(level.getBlockState(pos).getBlock() instanceof SectionBlock)) {
-                        helper.fail("боковая грань основания вышки не зашита: " + pos
-                                + " вместо панели " + level.getBlockState(pos));
+                    if (level.getBlockState(pos).getBlock() instanceof SectionBlock) {
+                        helper.fail("второй забор у основания вышки: " + pos
+                                + " панель " + level.getBlockState(pos));
                         return;
                     }
-                }
-                BlockPos wirePos = plan.localToWorld(lx, lz, floorY + 2);
-                BlockState wire = level.getBlockState(wirePos);
-                if (!wire.is(ModBlocks.WIRE_SECTION.get())
-                        && !wire.is(ModBlocks.RUSTED_WIRE_0.get())
-                        && !wire.is(ModBlocks.RUSTED_WIRE_1.get())) {
-                    helper.fail("над боковой гранью вышки нет колючки: " + wirePos
-                            + " вместо проволоки " + wire);
-                    return;
                 }
             }
         }

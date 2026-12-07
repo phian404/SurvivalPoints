@@ -241,7 +241,6 @@ public class CampGenerator {
         // Сторона — последняя клетка периметра, как у остальных стен: с
         // getSide() забор южной и восточной стен уезжал на клетку наружу.
         placeTowerFence(level, plan, plan.getFloorY());
-        sealTowerBase(level, plan, plan.getFloorY());
         faceTowerLadderToCenter(level, plan);
         sealWall(level, plan, plan.getFloorY());
         // И последним — по всему обводу: клетки, которых в плане нет вовсе,
@@ -586,41 +585,6 @@ public class CampGenerator {
                 fillSpan(level, plan, lx, lz, floorY + y, localAxis, y + lx * 3 + lz);
             }
             placeWire(level, plan.localToWorld(lx, lz, floorY + 2), plan.worldAxis(localAxis));
-        }
-    }
-
-    /**
-     * Зашить боковые грани основания вышки.
-     *
-     * <p>Наружный ряд квадрата стоит вместо панелей пролёта и зашит шаблоном, а
-     * боковые грани остаются рамой из четырёх ног: вдоль стены между ногами
-     * видно двор, и забор читается обрывом с дырой у самой вышки. Проход ставит
-     * панели вровень со стеной на обеих боковых гранях; внутренняя грань
-     * остаётся открытой — на ней лестница и вход в основание.
-     *
-     * @param level  серверный уровень
-     * @param plan   план
-     * @param floorY ярус пола двора
-     */
-    private static void sealTowerBase(ServerLevel level, CampSitePlanner.Plan plan, int floorY) {
-        CampWatchtowerLayout tower = plan.getWatchtowerLayout();
-        int half = CampWatchtowerLayout.FOOTPRINT / 2;
-        Direction.Axis along = wallAxis(tower.side());
-        Direction.Axis across = along == Direction.Axis.X ? Direction.Axis.Z : Direction.Axis.X;
-        for (int side = -1; side <= 1; side += 2) {
-            for (int offset = -half + 1; offset <= half - 1; offset++) {
-                int lx = tower.centerX() + (along == Direction.Axis.X ? side * half : offset);
-                int lz = tower.centerZ() + (along == Direction.Axis.X ? offset : side * half);
-                for (int y = 0; y < 2; y++) {
-                    if (level.getBlockState(plan.localToWorld(lx, lz, floorY + y)).isAir()) {
-                        fillSpan(level, plan, lx, lz, floorY + y, across, y + lx * 3 + lz);
-                    }
-                }
-                BlockPos wire = plan.localToWorld(lx, lz, floorY + 2);
-                if (level.getBlockState(wire).isAir()) {
-                    placeWire(level, wire, plan.worldAxis(across));
-                }
-            }
         }
     }
 
