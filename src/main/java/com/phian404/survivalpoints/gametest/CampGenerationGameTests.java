@@ -471,8 +471,10 @@ public class CampGenerationGameTests {
         }
         Set<Long> seen = new HashSet<>();
         List<String> holes = new ArrayList<>();
-        CampWatchtowerLayout tower = plan.getWall().tower();
+        List<String> crossed = new ArrayList<>();
         for (CampShape.Segment segment : plan.getShape().segments()) {
+            Direction.Axis axis = segment.side().runsAlongX() ? Direction.Axis.X : Direction.Axis.Z;
+            axis = plan.worldAxis(axis);
             for (int i = 0; i < segment.length(); i++) {
                 int lx = segment.xAt(i);
                 int lz = segment.zAt(i);
@@ -480,17 +482,27 @@ public class CampGenerationGameTests {
                 if (gateCells.contains(key) || !seen.add(key)) {
                     continue;
                 }
-                if (tower != null && tower.covers(lx, lz) && !tower.onWallCell(lx, lz)) {
-                    continue;
-                }
                 BlockState state = level.getBlockState(plan.localToWorld(lx, lz, floorY));
                 if (!(state.getBlock() instanceof PostBlock || state.getBlock() instanceof SectionBlock)) {
                     holes.add(lx + "," + lz);
+                    continue;
+                }
+                // Панель поперёк стены — это тот же зазор, только повёрнутый:
+                // линия забора разрывается и торчит наружу.
+                for (int y = 0; y < 2; y++) {
+                    BlockState row = level.getBlockState(plan.localToWorld(lx, lz, floorY + y));
+                    if (row.getBlock() instanceof SectionBlock
+                            && row.getValue(SectionBlock.AXIS) != axis) {
+                        crossed.add(lx + "," + lz + "@" + y + "=" + row.getValue(SectionBlock.AXIS));
+                    }
                 }
             }
         }
         if (!holes.isEmpty()) {
             helper.fail("в обводе двора дыры: " + holes);
+        }
+        if (!crossed.isEmpty()) {
+            helper.fail("панели обвода стоят поперёк стены: " + crossed);
         }
     }
 
