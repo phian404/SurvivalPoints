@@ -23,14 +23,24 @@ public final class CampModuleGrid {
     /** Шаг сетки: модуль минус общая опора, через которую стыкуются соседи. */
     public static final int PITCH = MODULE_WIDTH - 1;
 
-    /** Отступ от построек до забора в клетках. */
-    public static final int FENCE_GAP = 1;
+    /**
+     * Отступ от построек до забора в клетках, считая клетку под самим забором.
+     *
+     * <p>Забор встаёт на обвод двора, поэтому проход между постройкой и
+     * панелью на клетку короче: при {@code 2} остаётся ровно одна свободная
+     * клетка. При {@code 1} полог палатки и край крыши модуля упирались в
+     * панели — забор выглядел приклеенным к постройкам.
+     */
+    public static final int FENCE_GAP = 2;
 
     /** Сторона модуля костра в центре двора. */
     public static final int CAMPFIRE_SIZE = 7;
 
     /** Половина модуля костра: от центра до края резерва. */
     public static final int CAMPFIRE_HALF = CAMPFIRE_SIZE / 2;
+
+    /** Ширина перемычки между полосой построек и площадкой костра. */
+    public static final int LINK_WIDTH = 3;
 
     /**
      * Глубина кармана под вышку: ее тело врезано в забор на три клетки, а
@@ -202,7 +212,11 @@ public final class CampModuleGrid {
         public int requiredRadius(int requested, int gap) {
             int forModules = (requiredSide(gap) + 1) / 2;
             int forCampfire = depth() + gap + CAMPFIRE_HALF;
-            return Math.max(requested, Math.max(forModules, forCampfire));
+            // Плац палаток встаёт рядом с полосой построек, а костёр — в
+            // центре: чтобы палатки не легли на резерв костра, двор должен
+            // быть не уже ширины плаца плюс половины резерва.
+            int forTents = gap + CampTentBlock.WIDTH + CAMPFIRE_HALF;
+            return Math.max(requested, Math.max(forModules, Math.max(forCampfire, forTents)));
         }
 
         /**
@@ -273,6 +287,31 @@ public final class CampModuleGrid {
     }
 
     /**
+     * Плац под палатки: {@link CampTentBlock#WIDTH}×{@link CampTentBlock#HEIGHT}
+     * клеток под рядом построек.
+     *
+     * <p>Плац прижат к той же стене, что и застройка: у палаток остаётся
+     * проход до забора, а костёр и постройки не задеты. Строка — первая после
+     * прохода перед дверями, чтобы палатки не встали вплотную к входу.
+     *
+     * @param placed клетки модулей в координатах двора
+     * @param west   сторона ряда модулей: запад или восток
+     * @param gap    отступ до забора в клетках
+     * @return прямоугольник плаца в координатах двора
+     */
+    public static CampShape.Rect tentPlaza(List<ModuleCell> placed, boolean west, int gap) {
+        int bandMinX = Integer.MAX_VALUE;
+        int bandMaxX = Integer.MIN_VALUE;
+        for (ModuleCell cell : placed) {
+            bandMinX = Math.min(bandMinX, cell.x());
+            bandMaxX = Math.max(bandMaxX, cell.x() + MODULE_WIDTH - 1);
+        }
+        int x = west ? bandMinX : bandMaxX - CampTentBlock.WIDTH + 1;
+        int z = gap + MODULE_WIDTH + 1;
+        return new CampShape.Rect(x, z, CampTentBlock.WIDTH, CampTentBlock.HEIGHT);
+    }
+
+    /**
      * Двор по застройке: прямоугольники модулей, площадка костра и перемычка.
      *
      * <p>Забор обводит застройку, а не наоборот, поэтому двор — не квадрат
@@ -336,7 +375,9 @@ public final class CampModuleGrid {
             bandMaxZ = Math.max(bandMaxZ, cell.z() + MODULE_WIDTH - 1);
         }
         int fireMinX = radius - CAMPFIRE_HALF;
+        int fireMaxX = radius + CAMPFIRE_HALF;
         int fireMinZ = radius - CAMPFIRE_HALF;
+        int fireMaxZ = radius + CAMPFIRE_HALF;
         // Проход перед дверями построек. Без него южный край полосы после
         // зазора оказывается линией забора: столбы встают прямо перед входом
         // фермы, и дорожка от ворот упирается в стену.
@@ -348,24 +389,36 @@ public final class CampModuleGrid {
                 : fireMinX + CAMPFIRE_SIZE;
         rects.add(new CampShape.Rect(pocketX, radius - CAMPFIRE_HALF + 1,
                 POCKET_DEPTH, CampWatchtowerLayout.FOOTPRINT));
-        // Полоса модулей и площадка костра не всегда слипаются: между рядом
-        // построек и костром остаётся строка двора. Перемычка в три клетки
-        // делает двор связным — без неё забор обвёл бы два отдельных пятна.
+        // Перемычка от полосы построек к площадке костра. Рукав идёт от южного
+        // края полосы вниз и всегда доходит до клеток костра: раньше он
+        // упирался в край полосы, двор распадался на два пятна, а забор тянул
+        // между ними тупик из столбов и проволоки.
         if (bandMaxZ + 1 < fireMinZ) {
-            int linkMinX = Math.max(bandMinX, radius - 1);
-            int linkMaxX = Math.min(bandMaxX, radius + 1);
-            if (linkMinX > linkMaxX) {
-                linkMinX = Math.min(Math.max(bandMinX, radius), bandMaxX);
-                linkMaxX = linkMinX;
+            int linkMinX;
+            if (bandMaxX < fireMinX) {
+                linkMinX = bandMaxX - LINK_WIDTH + 1;
+            } else if (bandMinX > fireMaxX) {
+                linkMinX = bandMinX;
+            } else {
+                linkMinX = Math.max(bandMinX, Math.min(fireMinX, bandMaxX - LINK_WIDTH + 1));
             }
-            rects.add(new CampShape.Rect(
-                    linkMinX, bandMaxZ + 1,
-                    linkMaxX - linkMinX + 1, fireMinZ - bandMaxZ - 1));
+            int linkMaxX = linkMinX + LINK_WIDTH - 1;
+            rects.add(new CampShape.Rect(linkMinX, bandMaxZ + 1,
+                    LINK_WIDTH, fireMinZ + 4 - bandMaxZ));
+            // Костёр стоит сбоку от полосы — рукав подводится к нему по строке,
+            // иначе он обрывался бы, не дойдя до площадки.
+            if (linkMaxX < fireMinX) {
+                rects.add(new CampShape.Rect(linkMaxX, fireMinZ + 2,
+                        fireMinX - linkMaxX, LINK_WIDTH));
+            } else if (linkMinX > fireMaxX) {
+                rects.add(new CampShape.Rect(fireMaxX + 1, fireMinZ + 2,
+                        linkMinX - fireMaxX - 1, LINK_WIDTH));
+            }
         }
         if (plaza != null) {
             rects.add(plaza);
         }
-        return CampShape.of(rects).withGap(gap);
+        return CampShape.of(rects).withGap(gap).withHolesFilled();
     }
 
     /**

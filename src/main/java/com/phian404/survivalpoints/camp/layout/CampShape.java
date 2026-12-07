@@ -1,5 +1,6 @@
 package com.phian404.survivalpoints.camp.layout;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
@@ -166,6 +167,78 @@ public final class CampShape {
 
     public boolean contains(int x, int z) {
         return this.cells.contains(key(x, z));
+    }
+
+    /**
+     * Форма без внутренних пустот: пустые клетки, до которых нельзя дойти
+     * снаружи, становятся дворовыми.
+     *
+     * <p>Пустота внутри обвода оборачивается бедой при генерации: забор
+     * обводит её отдельным кольцом, и во дворе появляется отсек, к которому
+     * нет прохода, а на его краю — второй ряд столбов и проволоки. Залить
+     * такой отсек двором дешевле, чем тянуть вокруг него стену.
+     *
+     * @return та же форма, если пустот нет, иначе форма с залитыми пустотами
+     */
+    public CampShape withHolesFilled() {
+        int originX = this.minX - 1;
+        int originZ = this.minZ - 1;
+        int width = this.maxX - this.minX + 3;
+        int depth = this.maxZ - this.minZ + 3;
+        boolean[] reached = new boolean[width * depth];
+        ArrayDeque<Integer> queue = new ArrayDeque<>();
+        for (int x = 0; x < width; x++) {
+            addOutsideCells(queue, reached, originX, originZ, width, depth, x, 0);
+            addOutsideCells(queue, reached, originX, originZ, width, depth, x, depth - 1);
+        }
+        for (int z = 0; z < depth; z++) {
+            addOutsideCells(queue, reached, originX, originZ, width, depth, 0, z);
+            addOutsideCells(queue, reached, originX, originZ, width, depth, width - 1, z);
+        }
+        while (!queue.isEmpty()) {
+            int index = queue.remove();
+            int x = index % width;
+            int z = index / width;
+            addOutsideCells(queue, reached, originX, originZ, width, depth, x + 1, z);
+            addOutsideCells(queue, reached, originX, originZ, width, depth, x - 1, z);
+            addOutsideCells(queue, reached, originX, originZ, width, depth, x, z + 1);
+            addOutsideCells(queue, reached, originX, originZ, width, depth, x, z - 1);
+        }
+        Set<Long> filled = null;
+        for (int x = 0; x < width; x++) {
+            for (int z = 0; z < depth; z++) {
+                int worldX = originX + x;
+                int worldZ = originZ + z;
+                if (contains(worldX, worldZ) || reached[z * width + x]) {
+                    continue;
+                }
+                if (filled == null) {
+                    filled = new HashSet<>(this.cells);
+                }
+                filled.add(key(worldX, worldZ));
+            }
+        }
+        return filled == null ? this : new CampShape(filled);
+    }
+
+    /**
+     * Отметить пустую клетку как достижимую снаружи и поставить её в очередь.
+     *
+     * <p>Координаты — локальные в рамке обхода; в мировые их переводит
+     * {@code originX}/{@code originZ}.
+     */
+    private void addOutsideCells(ArrayDeque<Integer> queue, boolean[] reached,
+                                 int originX, int originZ, int width, int depth,
+                                 int localX, int localZ) {
+        if (localX < 0 || localZ < 0 || localX >= width || localZ >= depth) {
+            return;
+        }
+        int index = localZ * width + localX;
+        if (reached[index] || contains(originX + localX, originZ + localZ)) {
+            return;
+        }
+        reached[index] = true;
+        queue.add(index);
     }
 
     public int cellCount() {

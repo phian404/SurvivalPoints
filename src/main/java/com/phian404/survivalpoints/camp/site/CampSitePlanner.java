@@ -434,6 +434,16 @@ public final class CampSitePlanner {
             return this.radius + 1;
         }
 
+        /**
+         * Локальная строка южной клетки кольца вокруг костра.
+         *
+         * <p>Отсюда начинается ветка к палаткам: сама клетка уже дорожка
+         * кольца, поэтому ветку видно от костра, а не из его середины.
+         */
+        public int getCampfireSouthLocalZ() {
+            return this.radius + CampModuleGrid.CAMPFIRE_HALF;
+        }
+
         /** Локальная клетка центра фермы по X. */
         public int getFarmLocalX() {
             return farmCell().centerX();
@@ -856,7 +866,9 @@ public final class CampSitePlanner {
         int side = radius * 2;
         // Двор занимает 2r+1 клетку (0..side): раскладка центруется по стороне,
         // а не по номеру последней строки, иначе модули уезжают на клетку.
-        // Отступ до забора — из сида лагеря: от 1 до 2 клеток.
+        // Отступ до забора — постоянный {@link CampModuleGrid#FENCE_GAP}:
+        // плац палаток ставится строкой ниже прохода перед дверями, и при
+        // большем зазоре он уезжает с обвода двора.
         List<CampModuleGrid.ModuleCell> placed = layout.cells(side + 1, gap);
         CampModuleGrid.ModuleCell farmCell = placed.stream()
                 .filter(cell -> cell.module().kind() == CampModuleGrid.Kind.FARM)
@@ -870,9 +882,10 @@ public final class CampSitePlanner {
                 .filter(cell -> cell.module().kind() == CampModuleGrid.Kind.WAREHOUSE)
                 .findFirst()
                 .orElseThrow(() -> new IllegalStateException("в раскладке лагеря нет склада-ангара"));
-        CampShape.Rect plaza = tentPlaza(radius, gap, side, center.asLong());
-        boolean plazaWest = plaza.x() < radius;
-        CampShape.Side towerSide = plazaWest ? CampShape.Side.EAST : CampShape.Side.WEST;
+        CampShape.Rect plaza = CampModuleGrid.tentPlaza(placed, layout.westSide(), gap);
+        // Вышку ставим с противоположной плацу стороны: иначе карман под неё
+        // съел бы клетки, на которых стоит проулок палаток.
+        CampShape.Side towerSide = layout.westSide() ? CampShape.Side.EAST : CampShape.Side.WEST;
         CampShape shape = CampModuleGrid.courtyard(placed, radius, gap, towerSide, plaza);
         // Ворота — на южном крае обвода, ближе к оси лагеря: у ступенчатого
         // двора южная строка короче квадратной, и клетку (radius, side) там
@@ -916,22 +929,6 @@ public final class CampSitePlanner {
                 surfaceAirY, surfaceStates, spansFor(side, radius, center), layout,
                 shape, toWorldShape(shape, center, radius, layoutRotation), wall,
                 plaza.x(), plaza.z());
-    }
-
-    /**
-     * Плац под палатки: {@link CampTentBlock#WIDTH}×{@link CampTentBlock#HEIGHT}
-     * клеток в свободном углу двора.
-     *
-     * <p>Плац стоит между рядом модулей и костром, у западной или восточной
-     * стены: у палаток остаётся проход до забора, а костёр и постройки не
-     * задеты. Сторону выбирает сид, иначе все лагери были бы зеркальными
-     * копиями друг друга.
-     */
-    private static CampShape.Rect tentPlaza(int radius, int gap, int side, long seed) {
-        boolean west = (seed & 1L) == 0L;
-        int x = west ? gap : side - gap - CampTentBlock.WIDTH + 1;
-        int z = gap + CampModuleGrid.MODULE_WIDTH + 1;
-        return new CampShape.Rect(x, z, CampTentBlock.WIDTH, CampTentBlock.HEIGHT);
     }
 
     /**

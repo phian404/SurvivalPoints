@@ -78,6 +78,38 @@ public final class CampPathLayout {
     }
 
     /**
+     * Дорожка от костра к проулку палаток: буквой Г.
+     *
+     * <p>От южной клетки кольца костра вниз до строки под плацем, затем по
+     * этой строке до ствола проулка. Строка под плацем — единственная, что
+     * идёт до ствола мимо палаток: полог палатки накрывает три клетки, и
+     * дорожка по краю плаца прошла бы прямо под ними. Ствол уже выложен
+     * раскладкой палаток, поэтому последняя клетка встаёт вплотную к нему.
+     * Раньше от центра двора к палаткам тропинки не было вовсе: дорожка
+     * шла только от ворот к костру и к ферме.
+     *
+     * @param heartX колонка костра
+     * @param heartZ южная клетка кольца костра
+     * @param tentX  северо-западная клетка плаца палаток
+     * @param tentZ  северо-западная клетка плаца палаток
+     * @return клетки от костра до ствола проулка без повторов
+     */
+    public static List<Cell> heartToTents(int heartX, int heartZ, int tentX, int tentZ) {
+        int trunkX = CampTentBlock.trunkX(tentX);
+        int row = tentZ + CampTentBlock.HEIGHT;
+        List<Cell> cells = new ArrayList<>();
+        int stepZ = Integer.compare(row, heartZ);
+        for (int z = heartZ; z != row; z += stepZ) {
+            cells.add(new Cell(heartX, z));
+        }
+        int stepX = Integer.compare(trunkX, heartX);
+        for (int x = heartX; x != trunkX + stepX; x += stepX) {
+            cells.add(new Cell(x, row));
+        }
+        return cells;
+    }
+
+    /**
      * Ответвление от колонки ворот к входу фермы: буквой Г.
      *
      * <p>Сначала по колонке ворот до строки перед входом фермы, затем по этой

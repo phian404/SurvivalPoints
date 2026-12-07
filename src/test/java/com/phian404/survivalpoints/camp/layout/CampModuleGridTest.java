@@ -333,6 +333,136 @@ class CampModuleGridTest {
                 "бочка внутри блока по Z");
     }
 
+    @Test
+    void courtyard_with_the_tent_plaza_is_one_whole_without_hollows() {
+        for (long seed = 0; seed < 200; seed++) {
+            CampModuleGrid.Layout layout = CampModuleGrid.compose(seed);
+            for (int gap = 1; gap <= 2; gap++) {
+                for (int radius = 12; radius <= 13; radius++) {
+                    if (layout.requiredRadius(radius, gap) != radius) {
+                        continue;
+                    }
+                    List<CampModuleGrid.ModuleCell> placed = layout.cells(radius * 2 + 1, gap);
+                    CampShape.Rect plaza = CampModuleGrid.tentPlaza(placed, layout.westSide(), gap);
+                    CampShape.Side towerSide = layout.westSide()
+                            ? CampShape.Side.EAST
+                            : CampShape.Side.WEST;
+                    CampShape shape = CampModuleGrid.courtyard(placed, radius, gap, towerSide, plaza);
+                    String where = "сид " + seed + ", зазор " + gap + ", радиус " + radius;
+                    assertEquals(shape.cellCount(), reached(shape, placed.get(0)),
+                            "двор " + where + " распался на несвязанные пятна");
+                    assertEquals(0, hollows(shape), "во дворе " + where + " осталась пустота");
+                    for (int dx = 0; dx < CampTentBlock.WIDTH; dx++) {
+                        for (int dz = 0; dz < CampTentBlock.HEIGHT; dz++) {
+                            assertTrue(shape.contains(plaza.x() + dx, plaza.z() + dz),
+                                    "плац палаток " + where + " вышел за двор");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    void required_radius_leaves_room_for_the_tent_plaza_next_to_the_campfire() {
+        for (long seed = 0; seed < 50; seed++) {
+            CampModuleGrid.Layout layout = CampModuleGrid.compose(seed);
+            for (int gap = 1; gap <= 2; gap++) {
+                int radius = layout.requiredRadius(0, gap);
+                List<CampModuleGrid.ModuleCell> placed = layout.cells(radius * 2 + 1, gap);
+                CampShape.Rect plaza = CampModuleGrid.tentPlaza(placed, layout.westSide(), gap);
+                int fireMinX = radius - CampModuleGrid.CAMPFIRE_HALF;
+                int fireMaxX = radius + CampModuleGrid.CAMPFIRE_HALF;
+                assertTrue(plaza.x() + CampTentBlock.WIDTH - 1 < fireMinX
+                                || plaza.x() > fireMaxX,
+                        "плац сида " + seed + " при зазоре " + gap + " ложится на резерв костра");
+            }
+        }
+    }
+
+    @Test
+    void heart_path_to_the_tent_alley_keeps_off_the_fence_line() {
+        int gap = CampModuleGrid.FENCE_GAP;
+        for (long seed = 0; seed < 50; seed++) {
+            CampModuleGrid.Layout layout = CampModuleGrid.compose(seed);
+            int radius = layout.requiredRadius(0, gap);
+            List<CampModuleGrid.ModuleCell> placed = layout.cells(radius * 2 + 1, gap);
+            CampShape.Rect plaza = CampModuleGrid.tentPlaza(placed, layout.westSide(), gap);
+            CampShape.Side towerSide = layout.westSide()
+                    ? CampShape.Side.EAST
+                    : CampShape.Side.WEST;
+            CampShape shape = CampModuleGrid.courtyard(placed, radius, gap, towerSide, plaza);
+            String where = "сид " + seed;
+            List<CampPathLayout.Cell> branch = CampPathLayout.heartToTents(radius,
+                    radius + CampModuleGrid.CAMPFIRE_HALF, plaza.x(), plaza.z());
+            Set<Long> alley = new HashSet<>();
+            for (int[] cell : CampTentBlock.paths(plaza.x(), plaza.z())) {
+                alley.add(key(cell[0], cell[1]));
+            }
+            for (CampPathLayout.Cell cell : branch) {
+                assertTrue(shape.contains(cell.x(), cell.z()),
+                        "ветка к палаткам " + where + " вышла за двор: "
+                                + cell.x() + "," + cell.z());
+                assertTrue(insideWithNeighbours(shape, cell.x(), cell.z()),
+                        "ветка к палаткам " + where + " идёт по линии забора: "
+                                + cell.x() + "," + cell.z());
+            }
+            CampPathLayout.Cell last = branch.get(branch.size() - 1);
+            boolean joined = alley.contains(key(last.x(), last.z()));
+            for (int i = 0; !joined && i < 4; i++) {
+                joined = alley.contains(key(last.x() + NEIGHBOUR_X[i], last.z() + NEIGHBOUR_Z[i]));
+            }
+            assertTrue(joined, "ветка к палаткам " + where + " не дошла до ствола проулка");
+        }
+    }
+
+    private static final int[] NEIGHBOUR_X = {1, -1, 0, 0};
+    private static final int[] NEIGHBOUR_Z = {0, 0, 1, -1};
+
+    /** Клетка и все её соседи внутри двора: забор сюда не встанет. */
+    private static boolean insideWithNeighbours(CampShape shape, int x, int z) {
+        for (int i = 0; i < 4; i++) {
+            if (!shape.contains(x + NEIGHBOUR_X[i], z + NEIGHBOUR_Z[i])) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Пустые клетки внутри обвода, до которых нельзя дойти снаружи. */
+    private static int hollows(CampShape shape) {
+        Set<Long> outside = new HashSet<>();
+        ArrayDeque<int[]> queue = new ArrayDeque<>();
+        queue.add(new int[]{shape.minX() - 1, shape.minZ() - 1});
+        outside.add(key(shape.minX() - 1, shape.minZ() - 1));
+        int[] dx = {1, -1, 0, 0};
+        int[] dz = {0, 0, 1, -1};
+        while (!queue.isEmpty()) {
+            int[] cell = queue.remove();
+            for (int i = 0; i < 4; i++) {
+                int x = cell[0] + dx[i];
+                int z = cell[1] + dz[i];
+                if (x < shape.minX() - 1 || z < shape.minZ() - 1
+                        || x > shape.maxX() + 1 || z > shape.maxZ() + 1) {
+                    continue;
+                }
+                if (shape.contains(x, z) || !outside.add(key(x, z))) {
+                    continue;
+                }
+                queue.add(new int[]{x, z});
+            }
+        }
+        int hollows = 0;
+        for (int x = shape.minX(); x <= shape.maxX(); x++) {
+            for (int z = shape.minZ(); z <= shape.maxZ(); z++) {
+                if (!shape.contains(x, z) && !outside.contains(key(x, z))) {
+                    hollows++;
+                }
+            }
+        }
+        return hollows;
+    }
+
     private static boolean footprintsDisjoint(List<int[]> layout) {
         Set<Long> used = new HashSet<>();
         int half = CampTentBlock.TENT_SPAN / 2;

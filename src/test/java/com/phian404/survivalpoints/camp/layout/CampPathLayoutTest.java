@@ -99,4 +99,37 @@ class CampPathLayoutTest {
         }
         assertTrue(joined, "ответвление должно начинаться на уже проложенной дорожке от ворот");
     }
+
+    @Test
+    void heart_path_joins_the_tent_trunk_below_the_plaza() {
+        for (int tentX : new int[]{1, 16}) {
+            for (int heartX : new int[]{12, 13}) {
+                int tentZ = 7;
+                int heartZ = heartX + 1;
+                List<CampPathLayout.Cell> cells =
+                        CampPathLayout.heartToTents(heartX, heartZ, tentX, tentZ);
+                assertFalse(cells.isEmpty(), "дорожка к палаткам пуста");
+                Set<String> seen = new HashSet<>();
+                for (CampPathLayout.Cell cell : cells) {
+                    assertTrue(seen.add(cell.x() + "," + cell.z()),
+                            "клетка дорожки повторяется: " + cell);
+                }
+                CampPathLayout.Cell last = cells.get(cells.size() - 1);
+                assertEquals(CampTentBlock.trunkX(tentX), last.x(),
+                        "дорожка должна встать на колонку ствола проулка");
+                assertEquals(tentZ + CampTentBlock.HEIGHT, last.z(),
+                        "дорожка должна подойти к стволу строкой под плацем");
+                int half = CampTentBlock.TENT_SPAN / 2;
+                for (int[] tent : CampTentBlock.tents(tentX, tentZ)) {
+                    for (int dx = -half; dx <= half; dx++) {
+                        for (int dz = -half; dz <= half; dz++) {
+                            assertFalse(seen.contains((tent[0] + dx) + "," + (tent[1] + dz)),
+                                    "дорожка легла под полог палатки: "
+                                            + (tent[0] + dx) + "," + (tent[1] + dz));
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

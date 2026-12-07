@@ -365,6 +365,14 @@ public class CampGenerator {
                 farmLocalX, gateLocalZ, farmLocalZ)) {
             setPath(level, record, plan, cell.x(), cell.z(), floorY);
         }
+
+        // 3. От костра к проулку палаток: без этой ветки палатки стояли в
+        //    стороне от двора, и к ним не вело ничего, кроме травы.
+        for (CampPathLayout.Cell cell : CampPathLayout.heartToTents(
+                plan.getCampfireLocalX(), plan.getCampfireSouthLocalZ(),
+                plan.getTentOriginX(), plan.getTentOriginZ())) {
+            setPath(level, record, plan, cell.x(), cell.z(), floorY);
+        }
     }
 
     /**
