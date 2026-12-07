@@ -5,6 +5,7 @@ import com.phian404.survivalpoints.camp.CampTents;
 import com.phian404.survivalpoints.camp.block.TentBlock;
 import com.phian404.survivalpoints.camp.block.fence.PostBlock;
 import com.phian404.survivalpoints.camp.block.fence.SectionBlock;
+import com.phian404.survivalpoints.camp.block.fence.WireSectionBlock;
 import com.phian404.survivalpoints.camp.gen.CampGenerator;
 import com.phian404.survivalpoints.camp.gen.CampStructurePlacer;
 import com.phian404.survivalpoints.camp.layout.CampModuleGrid;
@@ -87,6 +88,7 @@ public class CampGenerationGameTests {
             expectTowerFenceAndLadderSide(helper, level, plan);
             expectTowerBaseSidesSealed(helper, level, plan);
             expectNoHolesInWall(helper, level, plan);
+            expectNoDanglingWire(helper, level, plan);
             expectCourtyardFloor(helper, level, plan);
             expectGateIsClosed(helper, level, plan);
             expectGateThreshold(helper, level, plan);
@@ -448,6 +450,41 @@ public class CampGenerationGameTests {
         }
         if (checked == 0) {
             helper.fail("все пробы двора накрыты вышкой — плац не проверить");
+        }
+    }
+
+    /** Проволока держится полотном: под ней панель или опора, кроме проёма ворот. */
+    private static void expectNoDanglingWire(GameTestHelper helper, ServerLevel level,
+                                             CampSitePlanner.Plan plan) {
+        int floorY = plan.getFloorY();
+        Set<Long> gate = new HashSet<>();
+        CampWallPlan.Gate gatePlan = plan.getWall().gate();
+        if (gatePlan != null) {
+            CampShape.Segment segment = gatePlan.segment();
+            for (int i = gatePlan.from(); i <= gatePlan.to(); i++) {
+                gate.add(((long) segment.xAt(i) << 32) ^ (segment.zAt(i) & 0xffffffffL));
+            }
+        }
+        List<String> dangling = new ArrayList<>();
+        int side = plan.getSide();
+        for (int lx = -1; lx <= side; lx++) {
+            for (int lz = -1; lz <= side; lz++) {
+                BlockState wire = level.getBlockState(plan.localToWorld(lx, lz, floorY + 2));
+                if (!(wire.getBlock() instanceof WireSectionBlock)) {
+                    continue;
+                }
+                if (gate.contains(((long) lx << 32) ^ (lz & 0xffffffffL))) {
+                    continue;
+                }
+                BlockState under = level.getBlockState(plan.localToWorld(lx, lz, floorY));
+                if (!(under.getBlock() instanceof PostBlock
+                        || under.getBlock() instanceof SectionBlock)) {
+                    dangling.add(lx + "," + lz);
+                }
+            }
+        }
+        if (!dangling.isEmpty()) {
+            helper.fail("проволока висит без полотна: " + dangling);
         }
     }
 

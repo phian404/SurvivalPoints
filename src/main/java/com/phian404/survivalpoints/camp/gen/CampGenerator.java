@@ -5,6 +5,7 @@ import com.phian404.survivalpoints.camp.CampTents;
 import com.phian404.survivalpoints.camp.CampTuning;
 import com.phian404.survivalpoints.camp.block.fence.PostBlock;
 import com.phian404.survivalpoints.camp.block.fence.SectionBlock;
+import com.phian404.survivalpoints.camp.block.fence.WireSectionBlock;
 import com.phian404.survivalpoints.camp.blockentity.CampRadioBlockEntity;
 import com.phian404.survivalpoints.camp.farm.FarmUpgradeRules;
 import com.phian404.survivalpoints.camp.layout.CampModuleFootprint;
@@ -257,6 +258,50 @@ public class CampGenerator {
 
         generatePaths(level, plan, record);
         placeCampfire(level, plan);
+        // Последним: проволока, под которой нет полотна, висит в воздухе —
+        // на скриншотах это обрывки над дорожкой и за последней опорой.
+        pruneDanglingWires(level, plan, plan.getFloorY());
+    }
+
+    /** Клетки проёма ворот: их проволока держится на раме, а не на панели. */
+    private static Set<Long> gateCells(CampSitePlanner.Plan plan) {
+        Set<Long> cells = new HashSet<>();
+        CampWallPlan.Gate gate = plan.getWall().gate();
+        if (gate != null) {
+            CampShape.Segment segment = gate.segment();
+            for (int i = gate.from(); i <= gate.to(); i++) {
+                cells.add(cellKey(segment.xAt(i), segment.zAt(i)));
+            }
+        }
+        return cells;
+    }
+
+    /**
+     * Снять проволоку, под которой нет панели или опоры.
+     *
+     * <p>Секция может висеть на пустом ярусе, поэтому линия забора не рвётся
+     * сама: конец проволоки за последней опорой остаётся в воздухе. Проволока
+     * над створкой ворот — не обрывок, её держит рама проёма.
+     */
+    private static void pruneDanglingWires(ServerLevel level, CampSitePlanner.Plan plan,
+                                           int floorY) {
+        Set<Long> gate = gateCells(plan);
+        int side = plan.getSide();
+        for (int lx = -1; lx <= side; lx++) {
+            for (int lz = -1; lz <= side; lz++) {
+                BlockPos wire = plan.localToWorld(lx, lz, floorY + 2);
+                if (!(level.getBlockState(wire).getBlock() instanceof WireSectionBlock)) {
+                    continue;
+                }
+                if (gate.contains(cellKey(lx, lz))) {
+                    continue;
+                }
+                if (isWallBlock(level.getBlockState(plan.localToWorld(lx, lz, floorY)))) {
+                    continue;
+                }
+                level.setBlock(wire, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+            }
+        }
     }
 
     /**
@@ -638,14 +683,7 @@ public class CampGenerator {
      * Проволока ставится вторым проходом только над зашитой линией.
      */
     private static void sealOutline(ServerLevel level, CampSitePlanner.Plan plan, int floorY) {
-        Set<Long> gateCells = new HashSet<>();
-        CampWallPlan.Gate gate = plan.getWall().gate();
-        if (gate != null) {
-            CampShape.Segment segment = gate.segment();
-            for (int i = gate.from(); i <= gate.to(); i++) {
-                gateCells.add(cellKey(segment.xAt(i), segment.zAt(i)));
-            }
-        }
+        Set<Long> gateCells = gateCells(plan);
         Set<Long> seen = new HashSet<>();
         for (CampShape.Segment segment : plan.getShape().segments()) {
             Direction.Axis axis = wallAxis(segment.side());
