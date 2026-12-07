@@ -85,6 +85,7 @@ public class CampGenerationGameTests {
             CampGenerator.createPostsFromPois(record, plan);
 
             expectTowerFenceAndLadderSide(helper, level, plan);
+            expectTowerBaseSidesSealed(helper, level, plan);
             expectNoHolesInWall(helper, level, plan);
             expectCourtyardFloor(helper, level, plan);
             expectGateIsClosed(helper, level, plan);
@@ -316,22 +317,28 @@ public class CampGenerationGameTests {
         int panels = 0;
         int wires = 0;
         BlockPos ladder = null;
+        // Панели и проволока считаются только на линии стены: боковые грани
+        // основания зашиты отдельным проходом, у них своя проверка.
+        for (int offset = -half; offset <= half; offset++) {
+            int lx = tower.wallX(offset);
+            int lz = tower.wallZ(offset);
+            for (int y = 0; y < 2; y++) {
+                if (level.getBlockState(plan.localToWorld(lx, lz, floorY + y)).getBlock()
+                        instanceof SectionBlock) {
+                    panels++;
+                }
+            }
+            BlockState wire = level.getBlockState(plan.localToWorld(lx, lz, floorY + 2));
+            if (wire.is(ModBlocks.WIRE_SECTION.get())
+                    || wire.is(ModBlocks.RUSTED_WIRE_0.get())
+                    || wire.is(ModBlocks.RUSTED_WIRE_1.get())) {
+                wires++;
+            }
+        }
         for (int dx = -half; dx <= half; dx++) {
             for (int dz = -half; dz <= half; dz++) {
                 int lx = tower.centerX() + dx;
                 int lz = tower.centerZ() + dz;
-                for (int y = 0; y < 2; y++) {
-                    if (level.getBlockState(plan.localToWorld(lx, lz, floorY + y)).getBlock()
-                            instanceof SectionBlock) {
-                        panels++;
-                    }
-                }
-                BlockState wire = level.getBlockState(plan.localToWorld(lx, lz, floorY + 2));
-                if (wire.is(ModBlocks.WIRE_SECTION.get())
-                        || wire.is(ModBlocks.RUSTED_WIRE_0.get())
-                        || wire.is(ModBlocks.RUSTED_WIRE_1.get())) {
-                    wires++;
-                }
                 for (int y = 0; y <= 3; y++) {
                     if (level.getBlockState(plan.localToWorld(lx, lz, floorY + y))
                             .is(ModBlocks.PLANK_LADDER.get())) {
@@ -365,6 +372,45 @@ public class CampGenerationGameTests {
         if (ladderFacing.getStepX() * toX + ladderFacing.getStepZ() * toZ <= 0) {
             helper.fail("лицо лестницы вышки отвернулось от костра: " + ladderFacing
                     + " в " + ladder);
+        }
+    }
+
+    /**
+     * Боковые грани основания вышки зашиты вровень со стеной.
+     *
+     * <p>Наружный ряд квадрата стоит на линии стены, а две боковые грани
+     * перпендикулярны ей: без панелей вдоль стены видно двор, и забор читается
+     * обрывом с дырой у самой вышки. Внутренняя грань остаётся открытой — на
+     * ней лестница и вход в основание.
+     */
+    private static void expectTowerBaseSidesSealed(GameTestHelper helper, ServerLevel level,
+                                                   CampSitePlanner.Plan plan) {
+        CampWatchtowerLayout tower = plan.getWatchtowerLayout();
+        int floorY = plan.getFloorY();
+        int half = CampWatchtowerLayout.FOOTPRINT / 2;
+        boolean alongX = tower.side().runsAlongX();
+        for (int side = -1; side <= 1; side += 2) {
+            for (int offset = -half + 1; offset <= half - 1; offset++) {
+                int lx = tower.centerX() + (alongX ? side * half : offset);
+                int lz = tower.centerZ() + (alongX ? offset : side * half);
+                for (int y = 0; y < 2; y++) {
+                    BlockPos pos = plan.localToWorld(lx, lz, floorY + y);
+                    if (!(level.getBlockState(pos).getBlock() instanceof SectionBlock)) {
+                        helper.fail("боковая грань основания вышки не зашита: " + pos
+                                + " вместо панели " + level.getBlockState(pos));
+                        return;
+                    }
+                }
+                BlockPos wirePos = plan.localToWorld(lx, lz, floorY + 2);
+                BlockState wire = level.getBlockState(wirePos);
+                if (!wire.is(ModBlocks.WIRE_SECTION.get())
+                        && !wire.is(ModBlocks.RUSTED_WIRE_0.get())
+                        && !wire.is(ModBlocks.RUSTED_WIRE_1.get())) {
+                    helper.fail("над боковой гранью вышки нет колючки: " + wirePos
+                            + " вместо проволоки " + wire);
+                    return;
+                }
+            }
         }
     }
 
