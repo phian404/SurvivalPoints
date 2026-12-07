@@ -241,15 +241,44 @@ public final class CampShape {
         return segments;
     }
 
-    static long key(int x, int z) {
+    /** Клетки формы в координатах X и Z, в порядке обхода множества. */
+    public List<int[]> cells() {
+        List<int[]> out = new ArrayList<>(this.cells.size());
+        for (long key : this.cells) {
+            out.add(new int[]{keyX(key), keyZ(key)});
+        }
+        return out;
+    }
+
+    /** Ключи клеток формы — для сохранения и сборки обратно через {@link #ofCells}. */
+    public long[] keys() {
+        long[] out = new long[this.cells.size()];
+        int i = 0;
+        for (long key : this.cells) {
+            out[i++] = key;
+        }
+        return out;
+    }
+
+    /** Ключ клетки — общий формат для {@link #ofCells} и сохранения. */
+    public static long key(int x, int z) {
         return ((long) x << 32) ^ (z & 0xFFFFFFFFL);
     }
 
-    private static int keyX(long key) {
+    /** Форма из сохранённых ключей. */
+    public static CampShape ofKeys(long[] keys) {
+        Set<Long> cells = new HashSet<>(keys.length * 2);
+        for (long key : keys) {
+            cells.add(key);
+        }
+        return new CampShape(cells);
+    }
+
+    public static int keyX(long key) {
         return (int) (key >> 32);
     }
 
-    private static int keyZ(long key) {
+    public static int keyZ(long key) {
         return (int) key;
     }
 }

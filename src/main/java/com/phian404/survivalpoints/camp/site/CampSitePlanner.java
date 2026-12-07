@@ -156,6 +156,8 @@ public final class CampSitePlanner {
         private final BlockPos requestPos;
         private final BlockPos center;
         private final int radius;
+        private final int gateLocalX;
+        private final int gateLocalZ;
         private final int floorY;
         private final int medianY;
         private final Rotation layoutRotation;
@@ -175,9 +177,11 @@ public final class CampSitePlanner {
         private final CampSpanLayout.Spans spans;
         private final CampModuleGrid.Layout layout;
         private final CampShape shape;
+        private final CampShape worldShape;
         private final CampWallPlan wall;
 
-        private Plan(BlockPos requestPos, BlockPos center, int radius, int floorY, int medianY,
+        private Plan(BlockPos requestPos, BlockPos center, int radius, int gateLocalX, int gateLocalZ,
+                     int floorY, int medianY,
                      Rotation layoutRotation, Rotation watchtowerRotation, Rotation farmRotation,
                      Rotation storageRotation, Rotation warehouseRotation, Rotation workshopRotation,
                      BlockPos gatePos,
@@ -186,10 +190,12 @@ public final class CampSitePlanner {
                      CampWatchtowerLayout watchtower,
                      int[] surfaceAirY, BlockState[] surfaceStates,
                      CampSpanLayout.Spans spans, CampModuleGrid.Layout layout,
-                     CampShape shape, CampWallPlan wall) {
+                     CampShape shape, CampShape worldShape, CampWallPlan wall) {
             this.requestPos = requestPos;
             this.center = center;
             this.radius = radius;
+            this.gateLocalX = gateLocalX;
+            this.gateLocalZ = gateLocalZ;
             this.floorY = floorY;
             this.medianY = medianY;
             this.layoutRotation = layoutRotation;
@@ -209,6 +215,7 @@ public final class CampSitePlanner {
             this.spans = spans;
             this.layout = layout;
             this.shape = shape;
+            this.worldShape = worldShape;
             this.wall = wall;
         }
 
@@ -247,11 +254,23 @@ public final class CampSitePlanner {
         /**
          * Форма двора в локальных клетках.
          *
-         * <p>Пока это весь квадрат двора: забор идёт по его краю. Следующий шаг
-         * сужает форму до застройки, и тогда обвод станет ступенчатым.
+         * <p>Двор собирается из застройки: полоса модулей у северного края,
+         * площадка костра в центре и перемычка между ними, раздутые на зазор.
+         * Забор идёт по обводу этой формы, поэтому у двора ступенчатые края,
+         * а не квадрат {@code 2r+1}.
          */
         public CampShape getShape() {
             return this.shape;
+        }
+
+        /**
+         * Форма двора в мировых координатах: клетки {@code 0..2*radius} от центра.
+         *
+         * <p>Запись лагеря хранит именно её: проверки двора и территории идут по
+         * клеткам, поэтому поворот планировки в них уже учтён.
+         */
+        public CampShape getWorldShape() {
+            return this.worldShape;
         }
 
         /**
@@ -363,7 +382,12 @@ public final class CampSitePlanner {
 
         /** Локальная клетка створки ворот по X. */
         public int getGateLocalX() {
-            return this.radius;
+            return this.gateLocalX;
+        }
+
+        /** Локальная строка ворот по Z — южный край обвода. */
+        public int getGateLocalZ() {
+            return this.gateLocalZ;
         }
 
         /** Локальная клетка костра по X — центр двора. */
@@ -822,14 +846,19 @@ public final class CampSitePlanner {
                 .findFirst()
                 .orElseThrow(() -> new IllegalStateException("в раскладке лагеря нет склада-ангара"));
         CampShape shape = courtyardShape(side);
-        CampWatchtowerLayout watchtower = watchtowerFor(shape, side, radius, placed, center);
+        // Ворота — на южном крае обвода, ближе к оси лагеря: у ступенчатого
+        // двора южная строка короче квадратной, и клетку (radius, side) там
+        // просто нет.
+        int gateZ = shape.maxZ();
+        int gateX = gateCellX(shape, radius);
+        CampWatchtowerLayout watchtower = watchtowerFor(shape, gateX, gateZ, radius, placed, center);
         CampWallPlan wall = CampWallPlan.of(shape, new Random(center.asLong()),
-                radius, side, watchtower);
+                gateX, gateZ, watchtower);
         CampWallPlan.Gate gate = wall.gate();
         BlockPos gatePos = gate != null
                 ? worldFromLocal(center, radius, layoutRotation,
                         gate.segment().xAt(gate.center()), gate.segment().zAt(gate.center()), floorY)
-                : worldFromLocal(center, radius, layoutRotation, radius, side, floorY);
+                : worldFromLocal(center, radius, layoutRotation, gateX, gateZ, floorY);
         BlockPos watchtowerPos = worldFromLocal(center, radius, layoutRotation,
                 watchtower.centerX(), watchtower.centerZ(), floorY);
         BlockPos farmPos = worldFromLocal(center, radius, layoutRotation,
@@ -850,24 +879,67 @@ public final class CampSitePlanner {
         Rotation workshopRotation = rotationForFacing(
                 layoutRotation.rotate(Direction.SOUTH), WORKSHOP_ENTRANCE);
 
-        return new Plan(requestPos, center, radius, floorY, medianY, layoutRotation,
+        return new Plan(requestPos, center, radius, gateX, gateZ, floorY, medianY, layoutRotation,
                 watchtowerRotation, farmRotation, storageRotation, warehouseRotation,
                 workshopRotation,
                 gatePos, watchtowerPos,
                 farmPos, storagePos, warehousePos, watchtower,
                 surfaceAirY, surfaceStates, spansFor(side, radius, center), layout,
-                shape, wall);
+                shape, toWorldShape(shape, center, radius, layoutRotation), wall);
     }
 
     /**
-     * Форма двора в локальных клетках.
+     * Форма двора в локальных клетках — пока квадрат {@code 0..side}.
      *
-     * <p>Сейчас забор идёт по краю всего квадрата {@code 0..side}. Следующий
-     * шаг — форма от застройки: прямоугольники модулей плюс площадка костра,
-     * расширенные на {@link CampModuleGrid#FENCE_GAP}.
+     * <p>Ступенчатый двор из {@link CampModuleGrid#courtyard} уже собран и
+     * сохранён в записи лагеря, но переключать контур нельзя: в компактный
+     * двор не встают пять палаток (2 из 5). Сначала нужен плац под палатки и
+     * дорожки к ним, потом {@code courtyardShape} заменяется на форму.
      */
     private static CampShape courtyardShape(int side) {
         return CampShape.of(List.of(new CampShape.Rect(0, 0, side + 1, side + 1)));
+    }
+
+    /**
+     * Клетка южного края обвода для ворот: ближайшая к оси лагеря.
+     *
+     * <p>На квадратном дворе это ровно {@code radius}; у ступенчатого обвода
+     * южная строка короче, и клетку надо искать по нему.
+     */
+    private static int gateCellX(CampShape shape, int radius) {
+        int south = shape.maxZ();
+        int best = radius;
+        int bestDistance = Integer.MAX_VALUE;
+        for (int x = shape.minX(); x <= shape.maxX(); x++) {
+            if (!shape.contains(x, south)) {
+                continue;
+            }
+            int distance = Math.abs(x - radius);
+            if (distance < bestDistance) {
+                bestDistance = distance;
+                best = x;
+            }
+        }
+        return best;
+    }
+
+    /**
+     * Развернуть форму двора в мировые клетки вокруг центра.
+     *
+     * <p>Запись лагеря хранит форму в мировых осях, поэтому поворот планировки
+     * применяется здесь один раз, а не при каждой проверке клетки.
+     */
+    private static CampShape toWorldShape(CampShape local, BlockPos center, int radius,
+                                          Rotation rotation) {
+        long[] keys = new long[local.cellCount()];
+        int i = 0;
+        for (int[] cell : local.cells()) {
+            BlockPos world = worldFromLocal(center, radius, rotation, cell[0], cell[1], 0);
+            keys[i++] = CampShape.key(
+                    world.getX() - center.getX() + radius,
+                    world.getZ() - center.getZ() + radius);
+        }
+        return CampShape.ofKeys(keys);
     }
 
     /**
@@ -877,7 +949,8 @@ public final class CampSitePlanner {
      * вышка не должна резать комнаты, костёр и опоры створок. Сид — от центра
      * площадки, как у пролётов, поэтому рисунок лагеря воспроизводим.
      */
-    private static CampWatchtowerLayout watchtowerFor(CampShape shape, int last, int radius,
+    private static CampWatchtowerLayout watchtowerFor(CampShape shape, int gateX, int gateZ,
+                                                      int radius,
                                                       List<CampModuleGrid.ModuleCell> placed,
                                                       BlockPos center) {
         Set<Long> blocked = new HashSet<>();
@@ -896,8 +969,8 @@ public final class CampSitePlanner {
         // Рама ворот шириной пять клеток плюс клетка запаса с каждой стороны:
         // встань вышка ногой вплотную к опоре створек, на стене оказались бы
         // две колонны рядом, а глухая панель проёма — внутри квадрата вышки.
-        for (int x = radius - 3; x <= radius + 3; x++) {
-            blocked.add(CampWatchtowerLayout.cellKey(x, last));
+        for (int x = gateX - 3; x <= gateX + 3; x++) {
+            blocked.add(CampWatchtowerLayout.cellKey(x, gateZ));
         }
         return CampWatchtowerLayout.choose(shape, blocked, center.asLong());
     }

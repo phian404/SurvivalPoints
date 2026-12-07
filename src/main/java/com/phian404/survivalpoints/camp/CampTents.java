@@ -46,7 +46,8 @@ public final class CampTents {
                         case 2 -> new BlockPos(center.getX() - ring, floorY, center.getZ() + offset);
                         default -> new BlockPos(center.getX() + ring, floorY, center.getZ() + offset);
                     };
-                    if (nearModule(record, CampTuning.WATCHTOWER_SLOT, pos, 5)
+                    if (!insideCourtyard(record, pos)
+                            || nearModule(record, CampTuning.WATCHTOWER_SLOT, pos, 5)
                             || nearGate(record, pos, 4)) {
                         // Палатка не должна перекрывать проход к вышке и калитке.
                         continue;
@@ -62,6 +63,18 @@ public final class CampTents {
                 }
             }
         }
+    }
+
+    /** Палатка занимает 3×3, поэтому весь след должен стоять во дворе. */
+    private static boolean insideCourtyard(CampRecord record, BlockPos pos) {
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                if (!record.isInsideCourtyard(pos.offset(dx, 0, dz))) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     /** Закрепляет за жителем свободную палатку; если свободных нет — ничего. */

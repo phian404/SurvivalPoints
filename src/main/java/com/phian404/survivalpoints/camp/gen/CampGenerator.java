@@ -144,8 +144,14 @@ public class CampGenerator {
         // удалены, а сохранённые деревья нельзя задевать очисткой.
         CampTrees.TreeDecision trees = CampTrees.removeObstructingTrees(level, plan);
 
+        // Выравнивается двор плюс клетка за забором: за пределами формы рельеф
+        // остаётся как был, иначе двор снова растягивался бы в квадрат.
+        CampShape cleared = plan.getShape().withGap(1);
         for (int lx = 0; lx < side; lx++) {
             for (int lz = 0; lz < side; lz++) {
+                if (!cleared.contains(lx, lz)) {
+                    continue;
+                }
                 BlockPos column = plan.localToWorld(lx, lz, floorY);
                 int surfaceY = plan.cellSurfaceY(lx, lz);
                 int groundY = surfaceY - 1;
@@ -216,7 +222,12 @@ public class CampGenerator {
         // ещё в prepareTerrain, чтобы не мешать выравниванию площадки.
         record.setAnchor(plan.getCenter());
         record.setCenter(plan.getCenter());
+        record.setRadius(plan.getRadius());
         record.setGatePos(plan.getGatePos());
+        // Двор — это клетки формы, а не квадрат: палатки, территория и AI
+        // проверяются по этой записи, иначе на ступенчатом обводе они уедут
+        // за забор.
+        record.setCourtyard(plan.getWorldShape());
 
         generatePerimeter(level, plan);
         placeDefaultModules(level, plan, record);
@@ -319,8 +330,8 @@ public class CampGenerator {
     private static void generatePaths(ServerLevel level, CampSitePlanner.Plan plan,
                                       CampRecord record) {
         int floorY = plan.getFloorY();
-        int side = plan.getRadius() * 2;
         int gateLocalX = plan.getGateLocalX();
+        int gateLocalZ = plan.getGateLocalZ();
         int heartLocalZ = plan.getHeartPathLocalZ();
         int farmLocalX = plan.getFarmLocalX();
         int farmLocalZ = plan.getFarmLocalZ();
@@ -333,15 +344,15 @@ public class CampGenerator {
         //    и дорожка в 2 блока упиралась бы в косяк. Под полотном калитки
         //    тропинка идёт так же, как по двору: ванильная дверь на 15/16 блока
         //    не стоит, поэтому поддержку под ней разрешает CampGateBlock.
-        for (CampPathLayout.Cell cell : CampPathLayout.gateToHeart(gateLocalX, side, heartLocalZ)) {
+        for (CampPathLayout.Cell cell : CampPathLayout.gateToHeart(gateLocalX, gateLocalZ, heartLocalZ)) {
             setPath(level, record, plan, cell.x(), cell.z(), floorY);
         }
 
         // 1б. Подход снаружи: три клетки шириной, иначе вход в одну створку
         //     читается как щель. Кладётся первым, чтобы не перекрыть двор.
-        for (CampPathLayout.Cell cell : CampPathLayout.approachOutside(gateLocalX, side,
+        for (CampPathLayout.Cell cell : CampPathLayout.approachOutside(gateLocalX, gateLocalZ,
                 APPROACH_LENGTH)) {
-            if (cell.z() >= 0 && cell.z() <= side && cell.x() >= 0 && cell.x() <= side) {
+            if (plan.getShape().contains(cell.x(), cell.z())) {
                 continue;
             }
             setPath(level, record, plan, cell.x(), cell.z(), floorY);
@@ -351,7 +362,7 @@ public class CampGenerator {
         //    затем по этой строке к оси фермы. Вход фермы смотрит на юг,
         //    поэтому последняя клетка лежит снаружи габарита модуля.
         for (CampPathLayout.Cell cell : CampPathLayout.gateToFarmEntrance(gateLocalX,
-                farmLocalX, side, farmLocalZ)) {
+                farmLocalX, gateLocalZ, farmLocalZ)) {
             setPath(level, record, plan, cell.x(), cell.z(), floorY);
         }
     }

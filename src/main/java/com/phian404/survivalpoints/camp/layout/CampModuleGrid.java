@@ -32,6 +32,9 @@ public final class CampModuleGrid {
     /** Половина модуля костра: от центра до края резерва. */
     public static final int CAMPFIRE_HALF = CAMPFIRE_SIZE / 2;
 
+    /** Глубина кармана под вышку: её тело врезано в забор на три клетки. */
+    public static final int POCKET_DEPTH = 3;
+
     private CampModuleGrid() {
     }
 
@@ -282,13 +285,28 @@ public final class CampModuleGrid {
      * @return связная форма двора
      */
     public static CampShape courtyard(List<ModuleCell> cells, int radius, int gap) {
+        return courtyard(cells, radius, gap, CampShape.Side.EAST);
+    }
+
+    /**
+     * Двор с карманом под вышку.
+     *
+     * <p>Тело вышки — квадрат 5×5, врезанный в забор внутрь двора, а вокруг
+     * костра остаётся только кольцо в зазор. Поэтому двор выступает на три
+     * клетки в сторону {@code towerSide}: в кармане вышка встаёт целиком, и
+     * обвод получает ступеньку, каких у квадрата не было.
+     *
+     * @param towerSide сторона, с которой режется карман под вышку
+     */
+    public static CampShape courtyard(List<ModuleCell> cells, int radius, int gap,
+                                      CampShape.Side towerSide) {
         if (cells.isEmpty()) {
             throw new IllegalArgumentException("двор без модулей");
         }
         if (gap < 0) {
             throw new IllegalArgumentException("зазор не может быть отрицательным: " + gap);
         }
-        List<CampShape.Rect> rects = new ArrayList<>(cells.size() + 2);
+        List<CampShape.Rect> rects = new ArrayList<>(cells.size() + 3);
         int bandMinX = Integer.MAX_VALUE;
         int bandMaxX = Integer.MIN_VALUE;
         int bandMinZ = Integer.MAX_VALUE;
@@ -303,6 +321,11 @@ public final class CampModuleGrid {
         int fireMinX = radius - CAMPFIRE_HALF;
         int fireMinZ = radius - CAMPFIRE_HALF;
         rects.add(new CampShape.Rect(fireMinX, fireMinZ, CAMPFIRE_SIZE, CAMPFIRE_SIZE));
+        int pocketX = towerSide == CampShape.Side.WEST
+                ? fireMinX - POCKET_DEPTH
+                : fireMinX + CAMPFIRE_SIZE;
+        rects.add(new CampShape.Rect(pocketX, radius - CAMPFIRE_HALF + 1,
+                POCKET_DEPTH, CampWatchtowerLayout.FOOTPRINT));
         // Полоса модулей и площадка костра не всегда слипаются: между рядом
         // построек и костром остаётся строка двора. Перемычка в три клетки
         // делает двор связным — без неё забор обвёл бы два отдельных пятна.

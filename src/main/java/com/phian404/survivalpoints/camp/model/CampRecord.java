@@ -2,6 +2,7 @@ package com.phian404.survivalpoints.camp.model;
 
 import com.phian404.survivalpoints.camp.CampTuning;
 import com.phian404.survivalpoints.camp.layout.CampBorder;
+import com.phian404.survivalpoints.camp.layout.CampShape;
 import com.phian404.survivalpoints.entity.BaseSurvivorEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
@@ -49,6 +50,20 @@ public class CampRecord {
     /** Владелец лагеря; {@code null} — лагерь общий для мира. */
     @Nullable
     private UUID owner;
+
+    /**
+     * Форма двора в мировых координатах: клетки {@code 0..2*radius} от центра.
+     *
+     * <p>Забор обводит застройку, поэтому двор — не всегда квадрат. Записи
+     * старого формата тега не имеют, для них двор считается квадратом
+     * {@code 2*radius+1}.
+     */
+    @Nullable
+    private CampShape courtyard;
+
+    /** Двор вместе с полосой территории за забором; {@code null}, если двора нет. */
+    @Nullable
+    private CampShape territory;
 
     /** Якорь лагеря — радио вышка. Пока стоит, лагерь существует. */
     private BlockPos anchor;
@@ -219,9 +234,49 @@ public class CampRecord {
      * и задаёт бой стража: за её пределами монстров он не берёт в цель.
      */
     public boolean isInsideTerritory(BlockPos pos) {
+        if (this.territory != null) {
+            return this.territory.contains(localX(pos), localZ(pos));
+        }
         return CampBorder.territory(pos.getX() - this.center.getX(),
                 pos.getZ() - this.center.getZ(), this.radius,
                 CampTuning.CAMP_TERRITORY_MARGIN);
+    }
+
+    /**
+     * Задать форму двора; {@code null} возвращает квадратный двор.
+     *
+     * <p>Форма приходит в мировых координатах: клетка {@code (x, z)} — это
+     * смещение {@code x - radius, z - radius} от центра, как у
+     * {@code CampSitePlanner.Plan#localToWorld}.
+     */
+    public void setCourtyard(@Nullable CampShape shape) {
+        this.courtyard = shape;
+        this.territory = shape == null ? null : shape.withGap(CampTuning.CAMP_TERRITORY_MARGIN);
+    }
+
+    /** Форма двора; {@code null} — лагерь старого формата с квадратным двором. */
+    @Nullable
+    public CampShape getCourtyard() {
+        return this.courtyard;
+    }
+
+    /** Лежит ли точка внутри забора. */
+    public boolean isInsideCourtyard(BlockPos pos) {
+        if (this.courtyard != null) {
+            return this.courtyard.contains(localX(pos), localZ(pos));
+        }
+        return CampBorder.inside(pos.getX() - this.center.getX(),
+                pos.getZ() - this.center.getZ(), this.radius, 0);
+    }
+
+    /** Клетка формы по оси X для мировой точки. */
+    private int localX(BlockPos pos) {
+        return pos.getX() - this.center.getX() + this.radius;
+    }
+
+    /** Клетка формы по оси Z для мировой точки. */
+    private int localZ(BlockPos pos) {
+        return pos.getZ() - this.center.getZ() + this.radius;
     }
 
     /** Расстояние от центра лагеря по горизонтали. */
@@ -611,6 +666,9 @@ public class CampRecord {
         if (this.owner != null) {
             tag.putUUID("Owner", this.owner);
         }
+        if (this.courtyard != null) {
+            tag.putLongArray("Courtyard", this.courtyard.keys());
+        }
 
         ListTag postList = new ListTag();
         for (CampPost post : this.posts) {
@@ -685,6 +743,12 @@ public class CampRecord {
         CampRecord record = new CampRecord(id, name, anchor, radius, owner);
         record.center = center;
         record.gatePos = tag.contains("GatePos") ? BlockPos.of(tag.getLong("GatePos")) : null;
+        if (tag.contains("Courtyard", Tag.TAG_LONG_ARRAY)) {
+            long[] keys = tag.getLongArray("Courtyard");
+            if (keys.length > 0) {
+                record.setCourtyard(CampShape.ofKeys(keys));
+            }
+        }
 
         ListTag postList = tag.getList("Posts", Tag.TAG_COMPOUND);
         for (int i = 0; i < postList.size(); i++) {
