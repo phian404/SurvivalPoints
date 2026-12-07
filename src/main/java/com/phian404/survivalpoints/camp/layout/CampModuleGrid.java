@@ -267,6 +267,60 @@ public final class CampModuleGrid {
     }
 
     /**
+     * Двор по застройке: прямоугольники модулей, площадка костра и перемычка.
+     *
+     * <p>Забор обводит застройку, а не наоборот, поэтому двор — не квадрат
+     * стороны {@code 2*radius+1}, а множество клеток: модули стоят полосой у
+     * северного края, костёр — в центре, между ними перемычка шириной в три
+     * клетки. Всё это раздувается на {@code gap} — это и есть проход от
+     * построек до забора. Форма выходит ступенчатой: у полосы модулей и у
+     * площадки костра разные края, поэтому обвод длиннее квадратного.
+     *
+     * @param cells  клетки модулей в координатах двора (см. {@link Layout#cells})
+     * @param radius половина стороны площадки, в клетках; костёр стоит в центре
+     * @param gap    проход от построек и костра до забора, в клетках
+     * @return связная форма двора
+     */
+    public static CampShape courtyard(List<ModuleCell> cells, int radius, int gap) {
+        if (cells.isEmpty()) {
+            throw new IllegalArgumentException("двор без модулей");
+        }
+        if (gap < 0) {
+            throw new IllegalArgumentException("зазор не может быть отрицательным: " + gap);
+        }
+        List<CampShape.Rect> rects = new ArrayList<>(cells.size() + 2);
+        int bandMinX = Integer.MAX_VALUE;
+        int bandMaxX = Integer.MIN_VALUE;
+        int bandMinZ = Integer.MAX_VALUE;
+        int bandMaxZ = Integer.MIN_VALUE;
+        for (ModuleCell cell : cells) {
+            rects.add(new CampShape.Rect(cell.x(), cell.z(), MODULE_WIDTH, MODULE_WIDTH));
+            bandMinX = Math.min(bandMinX, cell.x());
+            bandMaxX = Math.max(bandMaxX, cell.x() + MODULE_WIDTH - 1);
+            bandMinZ = Math.min(bandMinZ, cell.z());
+            bandMaxZ = Math.max(bandMaxZ, cell.z() + MODULE_WIDTH - 1);
+        }
+        int fireMinX = radius - CAMPFIRE_HALF;
+        int fireMinZ = radius - CAMPFIRE_HALF;
+        rects.add(new CampShape.Rect(fireMinX, fireMinZ, CAMPFIRE_SIZE, CAMPFIRE_SIZE));
+        // Полоса модулей и площадка костра не всегда слипаются: между рядом
+        // построек и костром остаётся строка двора. Перемычка в три клетки
+        // делает двор связным — без неё забор обвёл бы два отдельных пятна.
+        if (bandMaxZ + 1 < fireMinZ) {
+            int linkMinX = Math.max(bandMinX, radius - 1);
+            int linkMaxX = Math.min(bandMaxX, radius + 1);
+            if (linkMinX > linkMaxX) {
+                linkMinX = Math.min(Math.max(bandMinX, radius), bandMaxX);
+                linkMaxX = linkMinX;
+            }
+            rects.add(new CampShape.Rect(
+                    linkMinX, bandMaxZ + 1,
+                    linkMaxX - linkMinX + 1, fireMinZ - bandMaxZ - 1));
+        }
+        return CampShape.of(rects).withGap(gap);
+    }
+
+    /**
      * Собрать лагерь по сиду.
      *
      * <p>Мастерская — одна комната у северного края двора. Сбоку к её ряду

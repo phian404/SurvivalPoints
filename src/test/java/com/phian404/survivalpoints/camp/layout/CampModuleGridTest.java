@@ -2,11 +2,13 @@ package com.phian404.survivalpoints.camp.layout;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayDeque;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -133,8 +135,7 @@ class CampModuleGridTest {
     }
 
     @Test
-    void farm_storage_pair_stands_together_at_the_edge() {
-        Set<Boolean> sides = new HashSet<>();
+    void farm_storage_pair_stands_together_at_the_edge() {        Set<Boolean> sides = new HashSet<>();
         for (long seed = 0; seed < 200; seed++) {
             CampModuleGrid.Layout layout = CampModuleGrid.compose(seed);
             CampModuleGrid.Module farm = layout.ofKind(CampModuleGrid.Kind.FARM);
@@ -164,5 +165,97 @@ class CampModuleGridTest {
             sides.add(layout.westSide());
         }
         assertEquals(Set.of(true, false), sides, "пара должна вставать по обе стороны лагеря");
+    }
+
+    @Test
+    void courtyard_follows_the_buildings_instead_of_the_square() {
+        for (long seed = 0; seed < 200; seed++) {
+            CampModuleGrid.Layout layout = CampModuleGrid.compose(seed);
+            for (int gap = 1; gap <= CampModuleGrid.FENCE_GAP + 1; gap++) {
+                int radius = layout.requiredRadius(0, gap);
+                int side = radius * 2;
+                List<CampModuleGrid.ModuleCell> placed = layout.cells(side, gap);
+                CampShape shape = CampModuleGrid.courtyard(placed, radius, gap);
+                int square = (side + 1) * (side + 1);
+                int width = shape.maxX() - shape.minX() + 1;
+                int depth = shape.maxZ() - shape.minZ() + 1;
+                assertTrue(shape.cellCount() < square,
+                        "двор сида " + seed + " при зазоре " + gap + " не компактнее квадрата");
+                assertTrue(width != depth, "двор сида " + seed + " при зазоре " + gap
+                        + " вышел квадратным " + width + "x" + depth);
+                assertTrue(depth < side + 1, "двор сида " + seed + " при зазоре " + gap
+                        + " не короче квадрата по глубине");
+                for (CampModuleGrid.ModuleCell cell : placed) {
+                    assertTrue(shape.contains(cell.x(), cell.z()),
+                            "северо-западный угол модуля сида " + seed + " вне двора");
+                    assertTrue(shape.contains(cell.x() + CampModuleGrid.MODULE_WIDTH - 1,
+                                    cell.z() + CampModuleGrid.MODULE_WIDTH - 1),
+                            "юго-восточный угол модуля сида " + seed + " вне двора");
+                }
+                assertTrue(shape.contains(radius, radius), "костёр сида " + seed + " вне двора");
+            }
+        }
+    }
+
+    @Test
+    void courtyard_is_connected_from_the_buildings_to_the_campfire() {
+        for (long seed = 0; seed < 200; seed++) {
+            CampModuleGrid.Layout layout = CampModuleGrid.compose(seed);
+            int radius = layout.requiredRadius(0);
+            int side = radius * 2;
+            List<CampModuleGrid.ModuleCell> placed = layout.cells(side);
+            CampShape shape = CampModuleGrid.courtyard(placed, radius, CampModuleGrid.FENCE_GAP);
+            assertEquals(shape.cellCount(), reached(shape, placed.get(0)),
+                    "двор сида " + seed + " распался на несвязанные пятна");
+        }
+    }
+
+    @Test
+    void courtyard_keeps_a_walkway_between_the_buildings_and_the_fence() {
+        for (long seed = 0; seed < 200; seed++) {
+            CampModuleGrid.Layout layout = CampModuleGrid.compose(seed);
+            int gap = CampModuleGrid.FENCE_GAP;
+            int radius = layout.requiredRadius(0);
+            List<CampModuleGrid.ModuleCell> placed = layout.cells(radius * 2);
+            CampShape shape = CampModuleGrid.courtyard(placed, radius, gap);
+            for (CampModuleGrid.ModuleCell cell : placed) {
+                assertTrue(shape.contains(cell.x(), cell.z() - gap),
+                        "у модуля сида " + seed + " нет прохода с севера");
+                assertFalse(shape.contains(cell.x(), cell.z() - gap - 1),
+                        "проход сида " + seed + " шире зазора до забора");
+            }
+        }
+    }
+
+    @Test
+    void courtyard_without_modules_is_rejected() {
+        assertThrows(IllegalArgumentException.class,
+                () -> CampModuleGrid.courtyard(List.of(), 8, 1),
+                "двор без модулей строить не из чего");
+    }
+
+    /** Сколько клеток формы связано с клеткой {@code start} по сторонам. */
+    private static int reached(CampShape shape, CampModuleGrid.ModuleCell start) {
+        Set<Long> seen = new HashSet<>();
+        ArrayDeque<int[]> queue = new ArrayDeque<>();
+        queue.add(new int[]{start.x(), start.z()});
+        seen.add(key(start.x(), start.z()));
+        int[] dx = {1, -1, 0, 0};
+        int[] dz = {0, 0, 1, -1};
+        while (!queue.isEmpty()) {
+            int[] cell = queue.remove();
+            for (int i = 0; i < 4; i++) {
+                int x = cell[0] + dx[i];
+                int z = cell[1] + dz[i];
+                if (shape.contains(x, z) && seen.add(key(x, z))) {
+                    queue.add(new int[]{x, z});
+                }
+            }
+        }
+        return seen.size();
+    }
+
+    private static long key(int x, int z) {
+        return ((long) x << 32) ^ (z & 0xFFFFFFFFL);
     }
 }
