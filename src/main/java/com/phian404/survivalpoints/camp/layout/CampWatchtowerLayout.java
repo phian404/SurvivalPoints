@@ -25,6 +25,9 @@ public final class CampWatchtowerLayout {
 
     private static final int HALF = FOOTPRINT / 2;
 
+    /** Короткий остаток отрезка под забор: столб, панель, столб. */
+    private static final int MIN_STUB = 3;
+
     private final CampShape.Segment segment;
     private final int from;
     private final Set<Long> wallCells;
@@ -84,37 +87,102 @@ public final class CampWatchtowerLayout {
      */
     public static CampWatchtowerLayout choose(CampShape shape, Set<Long> blocked, long seed,
                                               CampShape.Side preferred) {
+        List<CampWatchtowerLayout> pool = stage(shape, blocked, preferred);
+        if (pool.isEmpty()) {
+            pool = stage(shape, blocked, null);
+        }
+        if (pool.isEmpty()) {
+            throw new IllegalStateException("на обводе двора нет места вышке");
+        }
+        return pool.get(new Random(seed).nextInt(pool.size()));
+    }
+
+    /**
+     * Грань вышки с постепенным ослаблением требований.
+     *
+     * <p>Сначала ищется место с чистым остатком и без чужих линий забора
+     * в теле, потом без линии в теле, потом любое. Ослабевать нужно внутри
+     * одной грани: иначе при строгих требованиях пул пуст на грани с карманом,
+     * и вышка уезжает на чужую грань, где забор идёт вдоль неё.
+     */
+    private static List<CampWatchtowerLayout> stage(CampShape shape, Set<Long> blocked,
+                                                    CampShape.Side side) {
+        List<CampWatchtowerLayout> pool = pool(shape, blocked, side, true, true);
+        if (pool.isEmpty()) {
+            pool = pool(shape, blocked, side, true, false);
+        }
+        if (pool.isEmpty()) {
+            pool = pool(shape, blocked, side, false, false);
+        }
+        return pool;
+    }
+
+    /**
+     * Не проходит ли линия забора сквозь тело вышки.
+     *
+     * <p>Квадрат вышки, поставленный вплотную к соседнему отрезку обвода,
+     * перекрывает его линией забора: столбы и панели чужой стены оказываются
+     * внутри вышки. Поэтому места, где чужая линия забора заходит внутрь тела,
+     * отсекаются. Вплотную к боку вышки забор вставать может: план обходит
+     * клетки вышки, а не соседние с ними, и карман под вышку как раз упирается
+     * в тело с обеих сторон.
+     */
+    private boolean freeOfWallLines(CampShape shape) {
+        for (CampShape.Segment segment : shape.segments()) {
+            for (int i = 0; i < segment.length(); i++) {
+                int lx = segment.xAt(i);
+                int lz = segment.zAt(i);
+                if (!covers(lx, lz) || this.wallCells.contains(cellKey(lx, lz))) {
+                    continue;
+                }
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Годится ли остаток отрезка до вышки и после неё под забор.
+     *
+     * <p>Остаток в одну клетку — это огрызок: опору рядом с ногой вышки план
+     * снимает, и от огрызка остаётся одна панель без столбов, висящая в
+     * воздухе. Поэтому такой остаток считается только в последнюю очередь,
+     * когда других мест на обводе нет.
+     */
+    private boolean stubIsClean() {
+        int before = this.from;
+        int after = this.segment.length() - this.from - FOOTPRINT;
+        return (before == 0 || before >= MIN_STUB) && (after == 0 || after >= MIN_STUB);
+    }
+
+    private static List<CampWatchtowerLayout> pool(CampShape shape, Set<Long> blocked,
+                                                   CampShape.Side only, boolean cleanStub,
+                                                   boolean clearSides) {
         List<CampWatchtowerLayout> free = new ArrayList<>();
         List<CampWatchtowerLayout> edges = new ArrayList<>();
-        List<CampWatchtowerLayout> nearFree = new ArrayList<>();
-        List<CampWatchtowerLayout> nearEdges = new ArrayList<>();
         for (CampShape.Segment segment : shape.segments()) {
+            if (only != null && segment.side() != only) {
+                continue;
+            }
             for (int from = 0; from + FOOTPRINT <= segment.length(); from++) {
                 CampWatchtowerLayout candidate = new CampWatchtowerLayout(segment, from);
                 if (!candidate.fitsBody(shape) || candidate.hits(blocked)) {
                     continue;
                 }
-                boolean near = preferred != null && segment.side() == preferred;
+                if (cleanStub && !candidate.stubIsClean()) {
+                    continue;
+                }
+                if (clearSides && !candidate.freeOfWallLines(shape)) {
+                    continue;
+                }
                 if (candidate.touchesEnd()) {
                     edges.add(candidate);
-                    if (near) {
-                        nearEdges.add(candidate);
-                    }
                 } else {
                     free.add(candidate);
-                    if (near) {
-                        nearFree.add(candidate);
-                    }
                 }
             }
         }
-        List<CampWatchtowerLayout> pool = !nearFree.isEmpty() ? nearFree
-                : !nearEdges.isEmpty() ? nearEdges
-                : free.isEmpty() ? edges : free;
-        if (pool.isEmpty()) {
-            throw new IllegalStateException("на обводе двора нет места вышке");
-        }
-        return pool.get(new Random(seed).nextInt(pool.size()));
+        return free.isEmpty() ? edges : free;
     }
 
     /** Ключ клетки в координатах двора. */

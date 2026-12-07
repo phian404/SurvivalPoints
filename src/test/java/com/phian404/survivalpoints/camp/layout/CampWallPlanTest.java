@@ -3,8 +3,10 @@ package com.phian404.survivalpoints.camp.layout;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Random;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -173,5 +175,66 @@ class CampWallPlanTest {
             assertEquals(first.posts().get(i)[0], second.posts().get(i)[0], "та же опора по X");
             assertEquals(first.posts().get(i)[1], second.posts().get(i)[1], "та же опора по Z");
         }
+    }
+
+    @Test
+    void watchtower_leaves_no_loose_panels_on_the_fence() {
+        for (long seed = 0; seed < 48; seed++) {
+            CampWallPlan wall = campWall(seed);
+            for (int[] panel : wall.panels()) {
+                int x = panel[0];
+                int z = panel[1];
+                CampShape.Side side = wall.sideOf(x, z);
+                assertNotNull(side, "у панели есть сторона: " + x + "," + z);
+                int dx = side.dx() == 0 ? 1 : 0;
+                int dz = dx == 1 ? 0 : 1;
+                boolean before = wall.isPost(x - dx, z - dz) || wall.isPanel(x - dx, z - dz);
+                boolean after = wall.isPost(x + dx, z + dz) || wall.isPanel(x + dx, z + dz);
+                assertTrue(before || after, "панель повисла без опоры: сид " + seed
+                        + ", клетка " + x + "," + z + " поперёк " + side);
+            }
+        }
+    }
+
+    /** Двор с вышкой так, как его собирает планировщик площадки. */
+    private static CampWallPlan campWall(long seed) {
+        int gap = CampModuleGrid.FENCE_GAP;
+        CampModuleGrid.Layout layout = CampModuleGrid.compose(seed);
+        int radius = layout.requiredRadius(12);
+        int side = radius * 2;
+        List<CampModuleGrid.ModuleCell> placed = layout.cells(side + 1, gap);
+        CampShape.Rect plaza = CampModuleGrid.tentPlaza(placed, layout.westSide(), gap);
+        CampShape.Side towerSide = layout.westSide() ? CampShape.Side.EAST : CampShape.Side.WEST;
+        CampShape shape = CampModuleGrid.courtyard(placed, radius, gap, towerSide, plaza);
+        int gateZ = shape.maxZ();
+        int gateX = radius;
+        int bestDistance = Integer.MAX_VALUE;
+        for (int x = shape.minX(); x <= shape.maxX(); x++) {
+            if (!shape.contains(x, gateZ)) {
+                continue;
+            }
+            if (Math.abs(x - radius) < bestDistance) {
+                bestDistance = Math.abs(x - radius);
+                gateX = x;
+            }
+        }
+        Set<Long> blocked = new HashSet<>();
+        for (CampModuleGrid.ModuleCell cell : placed) {
+            for (int dx = 0; dx < CampModuleGrid.MODULE_WIDTH; dx++) {
+                for (int dz = 0; dz < CampModuleGrid.MODULE_WIDTH; dz++) {
+                    blocked.add(CampWatchtowerLayout.cellKey(cell.x() + dx, cell.z() + dz));
+                }
+            }
+        }
+        for (int dx = -CampModuleGrid.CAMPFIRE_HALF; dx <= CampModuleGrid.CAMPFIRE_HALF; dx++) {
+            for (int dz = -CampModuleGrid.CAMPFIRE_HALF; dz <= CampModuleGrid.CAMPFIRE_HALF; dz++) {
+                blocked.add(CampWatchtowerLayout.cellKey(radius + dx, radius + dz));
+            }
+        }
+        for (int x = gateX - 3; x <= gateX + 3; x++) {
+            blocked.add(CampWatchtowerLayout.cellKey(x, gateZ));
+        }
+        CampWatchtowerLayout tower = CampWatchtowerLayout.choose(shape, blocked, seed, towerSide);
+        return CampWallPlan.of(shape, new Random(seed), gateX, gateZ, tower);
     }
 }

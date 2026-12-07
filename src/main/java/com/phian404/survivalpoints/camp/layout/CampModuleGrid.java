@@ -8,9 +8,9 @@ import java.util.Random;
  * Раскладка модулей лагеря на сетке.
  *
  * <p>Только арифметика в клетках: ни блоков, ни уровня, ни шаблонов. Модуль
- * занимает {@link #MODULE_WIDTH} клеток и стоит на сетке с шагом
- * {@link #PITCH}: соседние модули делят клетку опоры, поэтому стык между
- * ними всегда собран из тех же опор, что и забор.
+ * занимает {@link #MODULE_WIDTH} клеток и стоит на сетке с шагом {@link Layout#pitch()}:
+ * при зазоре 0 соседние модули делят клетку опоры, при зазоре 1 между ними
+ * остаётся свободный проход в одну клетку.
  *
  * <p>Состав лагеря выбирается сидом позиции лагеря, поэтому один и тот же
  * лагерь при повторной генерации собирается тем же.
@@ -75,12 +75,22 @@ public final class CampModuleGrid {
 
         /** Локальная клетка северо-западного угла модуля по X. */
         public int originX() {
-            return gridX * PITCH;
+            return originX(PITCH);
+        }
+
+        /** Локальная клетка северо-западного угла модуля по X при шаге сетки {@code pitch}. */
+        public int originX(int pitch) {
+            return gridX * pitch;
         }
 
         /** Локальная клетка северо-западного угла модуля по Z. */
         public int originZ() {
-            return gridZ * PITCH;
+            return originZ(PITCH);
+        }
+
+        /** Локальная клетка северо-западного угла модуля по Z при шаге сетки {@code pitch}. */
+        public int originZ(int pitch) {
+            return gridZ * pitch;
         }
 
         /** Стыкуется ли модуль с соседом по сетке через общую опору. */
@@ -94,11 +104,31 @@ public final class CampModuleGrid {
      *
      * @param modules  модули в порядке постановки
      * @param westSide сторона двора, к которой прижата застройка: запад или восток
+     * @param gap      свободных клеток между соседними модулями: 0 — общая опора, 1 — проход
      */
-    public record Layout(List<Module> modules, boolean westSide) {
+    public record Layout(List<Module> modules, boolean westSide, int gap) {
 
         public Layout {
+            if (gap < 0 || gap > 1) {
+                throw new IllegalArgumentException("зазор между модулями " + gap + " вне 0..1");
+            }
             modules = List.copyOf(modules);
+        }
+
+        /** Раскладка без зазора: модули делят общую опору. */
+        public Layout(List<Module> modules, boolean westSide) {
+            this(modules, westSide, 0);
+        }
+
+        /**
+         * Шаг сетки: модуль минус общая опора плюс проход {@link #gap}.
+         *
+         * <p>Свободная клетка стоит двух шагов: на один модуль отходит дальше,
+         * а на второй освобождается клетка, которая при зазоре 0 была опорой.
+         * Иначе «зазор 1» давал бы модули вплотную, только без общей опоры.
+         */
+        public int pitch() {
+            return MODULE_WIDTH - 1 + gap * 2;
         }
 
         public boolean isEmpty() {
@@ -123,12 +153,12 @@ public final class CampModuleGrid {
 
         /** Габарит построек по X в клетках. */
         public int width() {
-            return MODULE_WIDTH + PITCH * (maxGridX() - minGridX());
+            return MODULE_WIDTH + pitch() * (maxGridX() - minGridX());
         }
 
         /** Габарит построек по Z в клетках. */
         public int depth() {
-            return MODULE_WIDTH + PITCH * (maxGridZ() - minGridZ());
+            return MODULE_WIDTH + pitch() * (maxGridZ() - minGridZ());
         }
 
         /**
@@ -254,13 +284,13 @@ public final class CampModuleGrid {
                 throw new IllegalArgumentException("двор " + side + " уже построек ("
                         + requiredSide(margin) + ")");
             }
-            int baseX = minGridX() * PITCH;
-            int baseZ = minGridZ() * PITCH;
+            int baseX = minGridX() * pitch();
+            int baseZ = minGridZ() * pitch();
             List<ModuleCell> cells = new ArrayList<>(modules.size());
             for (Module module : modules) {
                 cells.add(new ModuleCell(module,
-                        originX + module.originX() - baseX,
-                        originZ + module.originZ() - baseZ));
+                        originX + module.originX(pitch()) - baseX,
+                        originZ + module.originZ(pitch()) - baseZ));
             }
             return List.copyOf(cells);
         }
@@ -447,6 +477,8 @@ public final class CampModuleGrid {
         // свежего Random на соседних сидах старший бит первого вызова
         // постоянен, и сторона не менялась бы.
         boolean westSide = random.nextInt(6) % 2 == 0;
+        // Зазор между соседними модулями: 0 — общая опора, 1 — свободная клетка.
+        int gap = random.nextInt(2);
         Module anchor = modules.get(0);
         for (Module module : modules) {
             boolean furtherX = westSide ? module.gridX() < anchor.gridX() : module.gridX() > anchor.gridX();
@@ -462,6 +494,6 @@ public final class CampModuleGrid {
         modules.add(new Module(Kind.WAREHOUSE, -pairStep, 0));
         modules.add(new Module(Kind.STORAGE, anchor.gridX() + pairStep, anchor.gridZ()));
         modules.add(new Module(Kind.FARM, anchor.gridX() + 2 * pairStep, anchor.gridZ()));
-        return new Layout(modules, westSide);
+        return new Layout(modules, westSide, gap);
     }
 }

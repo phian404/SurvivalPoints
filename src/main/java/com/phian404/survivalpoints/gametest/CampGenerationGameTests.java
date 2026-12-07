@@ -559,19 +559,15 @@ public class CampGenerationGameTests {
                 }
             }
         }
-        boolean barrel = false;
-        for (int x = minX - 2; x <= maxX + 2 && !barrel; x++) {
-            for (int z = minZ - 2; z <= maxZ + 2 && !barrel; z++) {
+        for (int x = minX; x <= maxX; x++) {
+            for (int z = minZ; z <= maxZ; z++) {
                 for (int y = plan.getFloorY() - 1; y <= plan.getFloorY() + 1; y++) {
                     if (level.getBlockState(new BlockPos(x, y, z)).getBlock()
                             == ModBlocks.BARREL.get()) {
-                        barrel = true;
+                        helper.fail("в проулке палаток осталась бочка: " + x + "," + y + "," + z);
                     }
                 }
             }
-        }
-        if (!barrel) {
-            helper.fail("у палаток нет бочки");
         }
     }
 

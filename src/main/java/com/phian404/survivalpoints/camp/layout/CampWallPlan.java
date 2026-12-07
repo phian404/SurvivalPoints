@@ -219,7 +219,7 @@ public final class CampWallPlan {
                 if (posts.contains(key) || (gateFrom >= 0 && i == gate.center())) {
                     continue;
                 }
-                if (tower != null && tower.onWall(segment, i)) {
+                if (tower != null && tower.covers(segment.xAt(i), segment.zAt(i))) {
                     continue;
                 }
                 panels.add(key);
@@ -229,19 +229,82 @@ public final class CampWallPlan {
                 }
             }
         }
+        pruneLoosePanels(posts, panels, wires, sides);
         return new CampWallPlan(shape, posts, panels, wires, sides, gate);
+    }
+
+    /**
+     * Убрать панели и проволоку, повисшие без опоры по линии стены.
+     *
+     * <p>На ступени обвода два отрезка сходятся углом через клетку, и остаток
+     * в одну клетку теряет опору (её снимает {@code towerBlocksPost}) — от
+     * него остаётся панель, висящая в воздухе. Прогон повторяется, пока
+     * находятся такие клетки: у неопёртого ряда панелей концы съедаются
+     * подряд, и ряд исчезает целиком.
+     */
+    private static void pruneLoosePanels(TreeSet<Long> posts, TreeSet<Long> panels,
+                                         TreeSet<Long> wires, Map<Long, CampShape.Side> sides) {
+        boolean changed = true;
+        while (changed) {
+            changed = false;
+            List<Long> loose = new ArrayList<>();
+            for (long key : panels) {
+                CampShape.Side side = sides.get(key);
+                // Север и юг тянутся по X, запад и восток — по Z.
+                int dx = side == null || side.dx() == 0 ? 1 : 0;
+                int dz = dx == 1 ? 0 : 1;
+                int x = CampShape.keyX(key);
+                int z = CampShape.keyZ(key);
+                boolean before = anchored(posts, panels, x - dx, z - dz);
+                boolean after = anchored(posts, panels, x + dx, z + dz);
+                if (!before && !after) {
+                    loose.add(key);
+                }
+            }
+            for (long key : loose) {
+                panels.remove(key);
+                wires.remove(key);
+                changed = true;
+            }
+        }
+    }
+
+    private static boolean anchored(TreeSet<Long> posts, TreeSet<Long> panels, int x, int z) {
+        long key = CampShape.key(x, z);
+        return posts.contains(key) || panels.contains(key);
     }
 
     private static boolean towerBlocksPost(CampWatchtowerLayout tower, CampShape.Segment segment,
                                            int index, int last) {
-        if (tower == null || !tower.segment().equals(segment)) {
+        if (tower == null) {
             return false;
         }
-        if (tower.onWall(segment, index)) {
+        // Квадрат вышки занят её срубом: и наружный ряд с ногами, и ряд
+        // вплотную к боку, куда заходит линия соседнего отрезка на ступени
+        // обвода. Иначе соседний отрезок ставил бы в ногу опору с проволокой,
+        // а вдоль бока вышки вырастал бы второй забор из панелей.
+        if (tower.covers(segment.xAt(index), segment.zAt(index))) {
             return true;
         }
-        return index > 0 && index < last
-                && (tower.onWall(segment, index - 1) || tower.onWall(segment, index + 1));
+        if (!tower.segment().equals(segment)) {
+            return false;
+        }
+        // Опора поперёк линии стены вплотную к ноге вышки — вторая нога: на
+        // ступени обвода клетка соседнего отрезка оказывается рядом с её
+        // крайней клеткой. Опору по линии стены не трогаем: она нужна панели,
+        // которая начинается сразу за ногой, иначе та повисает без столба.
+        int x = segment.xAt(index);
+        int z = segment.zAt(index);
+        boolean alongX = segment.side() == CampShape.Side.NORTH
+                || segment.side() == CampShape.Side.SOUTH;
+        for (int step = -1; step <= 1; step += 2) {
+            int nx = alongX ? x : x + step;
+            int nz = alongX ? z + step : z;
+            if (tower.onWallCell(nx, nz)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public CampShape shape() {

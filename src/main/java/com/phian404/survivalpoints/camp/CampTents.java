@@ -73,8 +73,8 @@ public final class CampTents {
             level.setBlock(pos, tent, Block.UPDATE_ALL);
         }
         layTrunk(level, plan, x0, z0);
-        int[] barrel = CampTentBlock.barrel(x0, z0);
-        placeBarrelAt(level, plan.localToWorld(barrel[0], barrel[1], floorY), record);
+        // Бочки у проулка нет: её клетка приходится вплотную к калитке, и
+        // декор перекрывал проход.
         return true;
     }
 
@@ -94,18 +94,7 @@ public final class CampTents {
         }
     }
 
-    /** Бочка на клетке декора, если она свободна и стоит на твёрдом полу. */
-    private static void placeBarrelAt(ServerLevel level, BlockPos pos, CampRecord record) {
-        if (!record.isInsideCourtyard(pos)) {
-            return;
-        }
-        BlockPos below = pos.below();
-        if (!level.getBlockState(below).isFaceSturdy(level, below, Direction.UP)
-                || !level.getBlockState(pos).isAir()) {
-            return;
-        }
-        level.setBlock(pos, ModBlocks.BARREL.get().defaultBlockState(), Block.UPDATE_ALL);
-    }
+    /** Бочка у проулка не ставится: её клетка упиралась в калитку. */
 
     /** Прежняя расстановка по кольцу: запасной путь для старых лагерей. */
     private static void placeRing(ServerLevel level, CampRecord record, int floorY) {

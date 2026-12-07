@@ -3,6 +3,7 @@ package com.phian404.survivalpoints.camp.gen;
 import com.phian404.survivalpoints.camp.CampManager;
 import com.phian404.survivalpoints.camp.CampTents;
 import com.phian404.survivalpoints.camp.CampTuning;
+import com.phian404.survivalpoints.camp.block.fence.PostBlock;
 import com.phian404.survivalpoints.camp.block.fence.SectionBlock;
 import com.phian404.survivalpoints.camp.blockentity.CampRadioBlockEntity;
 import com.phian404.survivalpoints.camp.farm.FarmUpgradeRules;
@@ -237,6 +238,7 @@ public class CampGenerator {
         // getSide() забор южной и восточной стен уезжал на клетку наружу.
         placeTowerFence(level, plan, plan.getFloorY());
         faceTowerLadderToCenter(level, plan);
+        sealWall(level, plan, plan.getFloorY());
 
         // Пересчёт форм по всей площадке — после того, как стоят и периметр,
         // и модули. Секции держат языки и вертикальное сшивание в состоянии,
@@ -517,13 +519,84 @@ public class CampGenerator {
         CampWatchtowerLayout tower = plan.getWatchtowerLayout();
         Direction.Axis localAxis = wallAxis(tower.side());
         // Опоры-ноги вышки стоят по краям её пяти клеток: зашиваем три внутри.
-        for (int offset = -1; offset <= 1; offset++) {
+        // Крайние клетки зашиваем только если шаблон оставил там пустоту —
+        // ногу перекрывать нельзя, на ней держится второй ярус башни.
+        for (int offset = -CampWatchtowerLayout.FOOTPRINT / 2;
+             offset <= CampWatchtowerLayout.FOOTPRINT / 2; offset++) {
             int lx = tower.wallX(offset);
             int lz = tower.wallZ(offset);
+            boolean leg = Math.abs(offset) == CampWatchtowerLayout.FOOTPRINT / 2
+                    && isWallBlock(level.getBlockState(plan.localToWorld(lx, lz, floorY)));
+            if (leg) {
+                continue;
+            }
             for (int y = 0; y < 2; y++) {
                 fillSpan(level, plan, lx, lz, floorY + y, localAxis, y + lx * 3 + lz);
             }
             placeWire(level, plan.localToWorld(lx, lz, floorY + 2), plan.worldAxis(localAxis));
+        }
+    }
+
+    /** Блок забора: опора, панель или проволока. */
+    private static boolean isWallBlock(BlockState state) {
+        return state.getBlock() instanceof SectionBlock || state.getBlock() instanceof PostBlock;
+    }
+
+    /**
+     * Закрыть зазоры в линии забора.
+     *
+     * <p>План считает стену непрерывной, но после него по площадке проходят
+     * шаблоны построек: вышка приносит на линию стены воздух, модуль встаёт
+     * вплотную, рельеф поднимается выше двора. Проход идёт последним и
+     * добивает в клетках стены панель или опору, если там осталась пустота, —
+     * тогда забор не рвётся дырой с висящей над ней проволокой.
+     *
+     * @param level  серверный уровень
+     * @param plan   план
+     * @param floorY ярус пола двора
+     */
+    private static void sealWall(ServerLevel level, CampSitePlanner.Plan plan, int floorY) {
+        CampWallPlan wall = plan.getWall();
+        for (int[] cell : wall.posts()) {
+            sealWallCell(level, plan, wall, cell[0], cell[1], floorY);
+        }
+        for (int[] cell : wall.panels()) {
+            sealWallCell(level, plan, wall, cell[0], cell[1], floorY);
+        }
+        for (int[] cell : wall.wires()) {
+            CampShape.Side side = wall.sideOf(cell[0], cell[1]);
+            if (side == null && plan.getWatchtowerLayout() != null) {
+                side = plan.getWatchtowerLayout().side();
+            }
+            if (side == null) {
+                continue;
+            }
+            BlockPos wire = plan.localToWorld(cell[0], cell[1], floorY + 2);
+            if (!isWallBlock(level.getBlockState(wire))) {
+                placeWire(level, wire, plan.worldAxis(wallAxis(side)));
+            }
+        }
+    }
+
+    private static void sealWallCell(ServerLevel level, CampSitePlanner.Plan plan,
+                                     CampWallPlan wall, int lx, int lz, int floorY) {
+        CampShape.Side side = wall.sideOf(lx, lz);
+        if (side == null) {
+            return;
+        }
+        if (wall.isPost(lx, lz)) {
+            BlockPos pos = plan.localToWorld(lx, lz, floorY);
+            if (!isWallBlock(level.getBlockState(pos))) {
+                placePostColumn(level, plan, lx, lz, floorY, 2);
+            }
+            return;
+        }
+        for (int y = 0; y < 2; y++) {
+            BlockPos pos = plan.localToWorld(lx, lz, floorY + y);
+            if (isWallBlock(level.getBlockState(pos))) {
+                continue;
+            }
+            fillSpan(level, plan, lx, lz, floorY + y, wallAxis(side), y + lx * 3 + lz);
         }
     }
 
@@ -823,7 +896,6 @@ public class CampGenerator {
         placeFarm(level, data, record, plan);
         placeStorage(level, data, record, plan);
         placeFarmDressing(level, plan);
-        placeEntranceBarrel(level, plan);
         CampTents.place(level, plan, record);
     }
 
@@ -888,42 +960,14 @@ public class CampGenerator {
         return false;
     }
 
-    /** Стальная бочка внутри лагеря у входа: сбоку от дорожки от калитки. */
-    private static void placeEntranceBarrel(ServerLevel level, CampSitePlanner.Plan plan) {
-        BlockPos gate = plan.getGatePos();
-        BlockPos center = plan.getCenter();
-        int dx = center.getX() - gate.getX();
-        int dz = center.getZ() - gate.getZ();
-        Direction inward = Math.abs(dx) >= Math.abs(dz)
-                ? (dx >= 0 ? Direction.EAST : Direction.WEST)
-                : (dz >= 0 ? Direction.SOUTH : Direction.NORTH);
-
-        BlockPos cursor = gate;
-        for (int step = 1; step <= 4; step++) {
-            cursor = cursor.relative(inward);
-            for (Direction side : new Direction[]{inward.getClockWise(), inward.getCounterClockWise()}) {
-                BlockPos spot = cursor.relative(side);
-                if (!level.getBlockState(spot).isAir()) {
-                    continue;
-                }
-                BlockPos under = spot.below();
-                if (!level.getBlockState(under).isFaceSturdy(level, under, Direction.UP)) {
-                    continue;
-                }
-                level.setBlock(spot, ModBlocks.BARREL.get().defaultBlockState(), Block.UPDATE_ALL);
-                return;
-            }
-        }
-    }
-
     /**
      * Поставить комнаты мастерской.
      *
      * <p>Каждая комната получает один шаблон 5×5 с мастерской: навес, фонарь и
      * верстаки TaCZ. Вход шаблона (дорожка {@code dirt_path}) на севере, поэтому
      * поворот берётся из плана — с доворотом на 180°, чтобы вход смотрел во двор,
-     * а верстаки стояли у забора. Соседние комнаты стыкуются через общую опору:
-     * шаблон не несёт стен, поэтому стык остаётся открытым.
+     * а верстаки стояли у дощатой задней стенки. Соседние комнаты стыкуются
+     * через общую опору: шаблон не несёт стен, поэтому стык остаётся открытым.
      *
      * <p>Своё {@code facing} TaCZ вместе со структурой не поворачивает, а половины
      * верстака для оружия связывает по {@code part=head/foot} вдоль {@code facing}.

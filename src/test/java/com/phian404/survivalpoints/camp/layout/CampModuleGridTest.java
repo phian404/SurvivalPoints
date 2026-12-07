@@ -34,10 +34,10 @@ class CampModuleGridTest {
                     continue;
                 }
                 found = true;
-                int dx = Math.abs(a.originX() - b.originX());
-                int dz = Math.abs(a.originZ() - b.originZ());
-                assertEquals(CampModuleGrid.PITCH, dx + dz,
-                        "соседние модули должны делить одну опору, а не стоять врозь");
+                int dx = Math.abs(a.originX(layout.pitch()) - b.originX(layout.pitch()));
+                int dz = Math.abs(a.originZ(layout.pitch()) - b.originZ(layout.pitch()));
+                assertEquals(layout.pitch(), dx + dz,
+                        "соседние модули должны стоять ровно в шаг сетки");
             }
         }
         assertTrue(found, "в лагере должен быть хотя бы один стык модулей");
@@ -47,6 +47,39 @@ class CampModuleGridTest {
     void module_width_is_four_cells_plus_the_corner_post() {
         assertEquals(CampModuleGrid.MODULE_WIDTH, CampModuleGrid.PITCH + 1,
                 "модуль шириной 4k+1 делит с соседом ровно одну опору");
+    }
+
+    @Test
+    void free_cell_between_modules_widens_the_pitch_by_two() {
+        List<CampModuleGrid.Module> pair = List.of(
+                new CampModuleGrid.Module(CampModuleGrid.Kind.WORKSHOP, 0, 0),
+                new CampModuleGrid.Module(CampModuleGrid.Kind.STORAGE, 0, 1));
+        CampModuleGrid.Layout shared = new CampModuleGrid.Layout(pair, true, 0);
+        CampModuleGrid.Layout apart = new CampModuleGrid.Layout(pair, true, 1);
+        assertEquals(CampModuleGrid.PITCH, shared.pitch());
+        assertEquals(CampModuleGrid.PITCH + 2, apart.pitch(),
+                "проход в одну клетку отодвигает модуль на две: одна клетка вместо "
+                        + "общей опоры, вторая — сам проход");
+        int corner = pair.get(0).originZ(apart.pitch()) + CampModuleGrid.MODULE_WIDTH;
+        int free = pair.get(1).originZ(apart.pitch()) - corner;
+        assertEquals(1, free, "между соседями должен освободиться ровно один проход");
+        assertEquals(shared.depth() + 2, apart.depth(),
+                "вместе с шагом растёт габарит построек");
+        assertEquals(apart.pitch(), Math.abs(
+                        pair.get(1).originZ(apart.pitch()) - pair.get(0).originZ(apart.pitch())),
+                "углы модулей расходятся ровно на шаг сетки");
+    }
+
+    @Test
+    void gap_is_chosen_by_seed() {
+        boolean shared = false;
+        boolean apart = false;
+        for (long seed = 0; seed < 64; seed++) {
+            int gap = CampModuleGrid.compose(seed).gap();
+            shared |= gap == 0;
+            apart |= gap == 1;
+        }
+        assertTrue(shared && apart, "по сиду должны встречаться оба зазора: 0 и 1");
     }
 
     @Test
