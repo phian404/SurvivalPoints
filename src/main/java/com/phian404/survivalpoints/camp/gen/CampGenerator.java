@@ -41,7 +41,9 @@ import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 
 
 import javax.annotation.Nullable;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import static com.phian404.survivalpoints.camp.CampTuning.FARM_MODULE_LVL1;
 import static com.phian404.survivalpoints.camp.CampTuning.FARM_MODULE_LVL2;
@@ -239,6 +241,9 @@ public class CampGenerator {
         placeTowerFence(level, plan, plan.getFloorY());
         faceTowerLadderToCenter(level, plan);
         sealWall(level, plan, plan.getFloorY());
+        // И последним — по всему обводу: клетки, которых в плане нет вовсе,
+        // прежний проход не видел, а шаблоны и рельеф оставляют там дыры.
+        sealOutline(level, plan, plan.getFloorY());
 
         // Пересчёт форм по всей площадке — после того, как стоят и периметр,
         // и модули. Секции держат языки и вертикальное сшивание в состоянии,
@@ -576,6 +581,93 @@ public class CampGenerator {
                 placeWire(level, wire, plan.worldAxis(wallAxis(side)));
             }
         }
+    }
+
+    /**
+     * Зашить обвод двора целиком, а не только клетки плана.
+     *
+     * <p>План держит стену списком опор и панелей, и клетка, которой в этом
+     * списке нет вовсе, остаётся пустой: её занял шаблон постройки, её съел
+     * обрезанный ряд у вышки, или рельеф поднялся выше двора. Такой разрыв
+     * виден как дыра в линии забора, а над ней висит проволока. Проход идёт
+     * последним, смотрит на каждую клетку обвода и заполняет пустую: панель
+     * вдоль уже стоящего забора, опору там, где забора рядом нет или он есть
+     * по двум осям. Проём ворот не трогается, занятые клетки не перекрываются.
+     */
+    private static void sealOutline(ServerLevel level, CampSitePlanner.Plan plan, int floorY) {
+        Set<Long> gateCells = new HashSet<>();
+        CampWallPlan.Gate gate = plan.getWall().gate();
+        if (gate != null) {
+            CampShape.Segment segment = gate.segment();
+            for (int i = gate.from(); i <= gate.to(); i++) {
+                gateCells.add(cellKey(segment.xAt(i), segment.zAt(i)));
+            }
+        }
+        Set<Long> seen = new HashSet<>();
+        CampWatchtowerLayout tower = plan.getWall().tower();
+        for (CampShape.Segment segment : plan.getShape().segments()) {
+            for (int i = 0; i < segment.length(); i++) {
+                int lx = segment.xAt(i);
+                int lz = segment.zAt(i);
+                if (gateCells.contains(cellKey(lx, lz)) || !seen.add(cellKey(lx, lz))) {
+                    continue;
+                }
+                if (tower != null && tower.covers(lx, lz)) {
+                    continue;
+                }
+                sealOutlineCell(level, plan, lx, lz, floorY);
+            }
+        }
+    }
+
+    private static long cellKey(int lx, int lz) {
+        return ((long) lx << 32) ^ (lz & 0xffffffffL);
+    }
+
+    private static void sealOutlineCell(ServerLevel level, CampSitePlanner.Plan plan,
+                                        int lx, int lz, int floorY) {
+        if (!level.getBlockState(plan.localToWorld(lx, lz, floorY)).isAir()) {
+            return;
+        }
+        Direction.Axis axis = fenceAxisNextTo(level, plan, lx, lz, floorY);
+        if (axis == null) {
+            placePostColumn(level, plan, lx, lz, floorY, 2);
+            return;
+        }
+        for (int y = 0; y < 2; y++) {
+            BlockPos pos = plan.localToWorld(lx, lz, floorY + y);
+            if (level.getBlockState(pos).isAir()) {
+                fillSpan(level, plan, lx, lz, floorY + y, axis, y + lx * 3 + lz);
+            }
+        }
+        BlockPos wire = plan.localToWorld(lx, lz, floorY + 2);
+        if (level.getBlockState(wire).isAir()) {
+            placeWire(level, wire, plan.worldAxis(axis));
+        }
+    }
+
+    /**
+     * Ось, вдоль которой у пустой клетки уже стоит забор.
+     *
+     * @return ось панели, либо {@code null}, если забора рядом нет вовсе или он
+     *         есть по обеим осям — там нужна опора, а не панель
+     */
+    @Nullable
+    private static Direction.Axis fenceAxisNextTo(ServerLevel level, CampSitePlanner.Plan plan,
+                                                  int lx, int lz, int floorY) {
+        boolean alongX = isFenceAt(level, plan, lx + 1, lz, floorY)
+                || isFenceAt(level, plan, lx - 1, lz, floorY);
+        boolean alongZ = isFenceAt(level, plan, lx, lz + 1, floorY)
+                || isFenceAt(level, plan, lx, lz - 1, floorY);
+        if (alongX == alongZ) {
+            return null;
+        }
+        return alongX ? Direction.Axis.X : Direction.Axis.Z;
+    }
+
+    private static boolean isFenceAt(ServerLevel level, CampSitePlanner.Plan plan,
+                                     int lx, int lz, int floorY) {
+        return isWallBlock(level.getBlockState(plan.localToWorld(lx, lz, floorY)));
     }
 
     private static void sealWallCell(ServerLevel level, CampSitePlanner.Plan plan,

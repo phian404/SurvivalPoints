@@ -50,15 +50,18 @@ public final class CampWallPlan {
     private final TreeSet<Long> wires;
     private final Map<Long, CampShape.Side> cellSides;
     private final Gate gate;
+    private final CampWatchtowerLayout tower;
 
     private CampWallPlan(CampShape shape, TreeSet<Long> posts, TreeSet<Long> panels,
-                         TreeSet<Long> wires, Map<Long, CampShape.Side> cellSides, Gate gate) {
+                         TreeSet<Long> wires, Map<Long, CampShape.Side> cellSides, Gate gate,
+                         CampWatchtowerLayout tower) {
         this.shape = shape;
         this.posts = posts;
         this.panels = panels;
         this.wires = wires;
         this.cellSides = Map.copyOf(cellSides);
         this.gate = gate;
+        this.tower = tower;
     }
 
     /** Разложить стену по обводу: ворота посередине самого длинного отрезка. */
@@ -230,7 +233,7 @@ public final class CampWallPlan {
             }
         }
         pruneLoosePanels(posts, panels, wires, sides);
-        return new CampWallPlan(shape, posts, panels, wires, sides, gate);
+        return new CampWallPlan(shape, posts, panels, wires, sides, gate, tower);
     }
 
     /**
@@ -314,6 +317,11 @@ public final class CampWallPlan {
     /** Ворота или {@code null}, если на обводе нет отрезка под проём. */
     public Gate gate() {
         return this.gate;
+    }
+
+    /** Вышка или {@code null}; её квадрат зашивает шаблон, а не стена. */
+    public CampWatchtowerLayout tower() {
+        return this.tower;
     }
 
     public boolean isPost(int x, int z) {

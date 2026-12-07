@@ -3,12 +3,15 @@ package com.phian404.survivalpoints.gametest;
 import com.phian404.survivalpoints.camp.CampManager;
 import com.phian404.survivalpoints.camp.CampTents;
 import com.phian404.survivalpoints.camp.block.TentBlock;
+import com.phian404.survivalpoints.camp.block.fence.PostBlock;
 import com.phian404.survivalpoints.camp.block.fence.SectionBlock;
 import com.phian404.survivalpoints.camp.gen.CampGenerator;
 import com.phian404.survivalpoints.camp.gen.CampStructurePlacer;
 import com.phian404.survivalpoints.camp.layout.CampModuleGrid;
 import com.phian404.survivalpoints.camp.layout.CampPathLayout;
+import com.phian404.survivalpoints.camp.layout.CampShape;
 import com.phian404.survivalpoints.camp.layout.CampTentBlock;
+import com.phian404.survivalpoints.camp.layout.CampWallPlan;
 import com.phian404.survivalpoints.camp.layout.CampWatchtowerLayout;
 import com.phian404.survivalpoints.camp.model.CampPoi;
 import com.phian404.survivalpoints.camp.model.CampPost;
@@ -30,7 +33,9 @@ import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Сквозная генерация лагеря: планировщик, подготовка площадки, застройка,
@@ -80,6 +85,7 @@ public class CampGenerationGameTests {
             CampGenerator.createPostsFromPois(record, plan);
 
             expectTowerFenceAndLadderSide(helper, level, plan);
+            expectNoHolesInWall(helper, level, plan);
             expectCourtyardFloor(helper, level, plan);
             expectGateIsClosed(helper, level, plan);
             expectGateThreshold(helper, level, plan);
@@ -396,6 +402,49 @@ public class CampGenerationGameTests {
         }
         if (checked == 0) {
             helper.fail("все пробы двора накрыты вышкой — плац не проверить");
+        }
+    }
+
+    /**
+     * В обводе двора нет дыр: каждая клетка стены занята забором.
+     *
+     * <p>Кроме проёма ворот — он зашит створками, а не панелью. Дыра здесь
+     * значит, что клетку обвода не занёс план (её занял шаблон постройки или
+     * обрезанный ряд у вышки), и сквозь неё видно двор.
+     */
+    private static void expectNoHolesInWall(GameTestHelper helper, ServerLevel level,
+                                            CampSitePlanner.Plan plan) {
+        int floorY = plan.getFloorY();
+        Set<Long> gateCells = new HashSet<>();
+        CampWallPlan.Gate gate = plan.getWall().gate();
+        if (gate != null) {
+            CampShape.Segment segment = gate.segment();
+            for (int i = gate.from(); i <= gate.to(); i++) {
+                gateCells.add(((long) segment.xAt(i) << 32) ^ (segment.zAt(i) & 0xffffffffL));
+            }
+        }
+        Set<Long> seen = new HashSet<>();
+        List<String> holes = new ArrayList<>();
+        CampWatchtowerLayout tower = plan.getWall().tower();
+        for (CampShape.Segment segment : plan.getShape().segments()) {
+            for (int i = 0; i < segment.length(); i++) {
+                int lx = segment.xAt(i);
+                int lz = segment.zAt(i);
+                long key = ((long) lx << 32) ^ (lz & 0xffffffffL);
+                if (gateCells.contains(key) || !seen.add(key)) {
+                    continue;
+                }
+                if (tower != null && tower.covers(lx, lz)) {
+                    continue;
+                }
+                BlockState state = level.getBlockState(plan.localToWorld(lx, lz, floorY));
+                if (!(state.getBlock() instanceof PostBlock || state.getBlock() instanceof SectionBlock)) {
+                    holes.add(lx + "," + lz);
+                }
+            }
+        }
+        if (!holes.isEmpty()) {
+            helper.fail("в обводе двора дыры: " + holes);
         }
     }
 
