@@ -1377,10 +1377,15 @@ public class CampGenerator {
     private static void placeWorkshops(ServerLevel level, CampSavedData data, CampRecord record,
                                        CampSitePlanner.Plan plan) {
         int index = 0;
-        // У левой стены мастерская зеркалится: печь и верстак прижаты к одной
-        // стороне модуля, и без отражения они встают вплотную к забору, а не
-        // к правой стене комнаты.
-        Mirror mirror = plan.getLayout().westSide() ? Mirror.LEFT_RIGHT : Mirror.NONE;
+        // Верстаки в шаблоне прижаты к правой стороне комнаты. Отражение по X
+        // (FRONT_BACK) переносит их к левой стене, сохраняя вход со стороны
+        // двора; LEFT_RIGHT в 1.20.1 меняет местами перед и зад, из-за чего
+        // дощатая ограда оказывается спереди, а верстаки — у калитки.
+        // Отражение нужно в любом углу лагеря, поэтому оно безусловное:
+        // иначе мастерская в правом углу ставит мебель к правой стене.
+        // Блоки TaCZ шаблон не поворачивает — их facing доворачивает
+        // CampStructurePlacer.alignModdedFacings.
+        Mirror mirror = Mirror.FRONT_BACK;
         for (CampWorkshopLayout.Placement placement
                 : CampWorkshopLayout.placements(workshopRooms(plan))) {
             BlockPos base = plan.localToWorld(placement.x(), placement.z(), plan.getFloorY() - 1);
@@ -1438,10 +1443,12 @@ public class CampGenerator {
                                       CampSitePlanner.Plan plan) {
         BlockPos base = plan.getWarehousePos();
 
-        // Ангар стоит у той же боковой стены, что и мастерская: у левой стены
-        // печь, верстак и бочки прижаты к забору. Зеркало по X переставляет их
-        // к правой стороне комнаты, не меняя сторону входа (он смотрит на юг).
-        Mirror mirror = plan.getLayout().westSide() ? Mirror.LEFT_RIGHT : Mirror.NONE;
+        // Печь, верстак и бочки в шаблоне прижаты к одной боковой стене. Зеркало
+        // по X (FRONT_BACK) оставляет их у левой стены комнаты в любом углу
+        // лагеря и не меняет сторону входа — он по-прежнему смотрит во двор,
+        // к костру. LEFT_RIGHT отразил бы перед/зад и развернул модуль спиной
+        // к игроку.
+        Mirror mirror = Mirror.FRONT_BACK;
 
         fillModuleBase(level, base, WAREHOUSE_ID, plan.getWarehouseRotation());
 

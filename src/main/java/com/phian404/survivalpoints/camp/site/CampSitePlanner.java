@@ -900,7 +900,7 @@ public final class CampSitePlanner {
         // Вышку ставим с противоположной плацу стороны: иначе карман под неё
         // съел бы клетки, на которых стоит проулок палаток.
         CampShape.Side towerSide = layout.westSide() ? CampShape.Side.EAST : CampShape.Side.WEST;
-        // Дерево-модуль выпадает в одном лагере из четырёх: площадка 5x5 у
+        // Дерево-модуль выпадает в одном лагере из четырёх: площадка 7x7 у
         // южной стены — украшение, а не необходимость, и в тесном дворе она
         // отнимает место у прохода.
         boolean treeModule = new Random(center.asLong() ^ 0x7A2EL).nextInt(4) == 0;

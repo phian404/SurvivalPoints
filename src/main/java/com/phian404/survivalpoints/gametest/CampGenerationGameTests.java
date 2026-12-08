@@ -168,6 +168,7 @@ public class CampGenerationGameTests {
         int barrels = 0;
         boolean furnace = false;
         boolean craftingTable = false;
+        BlockPos furnacePos = null;
         for (int dx = -2; dx <= 2; dx++) {
             for (int dz = -2; dz <= 2; dz++) {
                 for (int dy = 0; dy < 5; dy++) {
@@ -176,6 +177,7 @@ public class CampGenerationGameTests {
                         barrels++;
                     } else if (state.is(Blocks.FURNACE)) {
                         furnace = true;
+                        furnacePos = base.offset(dx, dy, dz);
                     } else if (state.is(Blocks.CRAFTING_TABLE)) {
                         craftingTable = true;
                     }
@@ -187,6 +189,17 @@ public class CampGenerationGameTests {
                     + ", печь " + (furnace ? "есть" : "нет")
                     + ", верстак " + (craftingTable ? "есть" : "нет")
                     + " вокруг " + base);
+        }
+        // Мебель должна стоять у левой стены комнаты в любом углу лагеря:
+        // зеркало FRONT_BACK в CampStructurePlacer включено всегда. Левая
+        // стена — та, что по левую руку у входящего со двора.
+        Direction doorFacing = plan.getLayoutRotation().rotate(Direction.SOUTH);
+        Direction left = doorFacing.getOpposite().getCounterClockWise();
+        int side = (furnacePos.getX() - base.getX()) * left.getStepX()
+                + (furnacePos.getZ() - base.getZ()) * left.getStepZ();
+        if (side <= 0) {
+            helper.fail("печь ангара стоит не у левой стены: " + side
+                    + " клеток влево от " + base + " при входе на " + doorFacing);
         }
     }
 

@@ -53,6 +53,18 @@ public final class CampModuleGrid {
      */
     public static final int POCKET_SIZE = CampWatchtowerLayout.FOOTPRINT;
 
+    /**
+     * Сторона площадки под дерево: {@value #TREE_PLOT_SIZE}×{@value #TREE_PLOT_SIZE}
+     * клеток.
+     *
+     * <p>Пять на пять мало: ствол стоит в центре, и до забора остаётся две
+     * клетки, а ванильная крона дуба или берёзы занимает две-три. Мука не
+     * заменяет панели и опоры забора, поэтому листва с внешней стороны
+     * срезалась. Семь клеток дают стволу три клетки запаса в каждую сторону —
+     * крона любой породы лагеря влезает целиком.
+     */
+    public static final int TREE_PLOT_SIZE = 7;
+
     private CampModuleGrid() {
     }
 
@@ -539,12 +551,18 @@ public final class CampModuleGrid {
     }
 
     /**
-     * Площадка под дерево: квадрат {@value #POCKET_SIZE}×{@value #POCKET_SIZE}
+     * Площадка под дерево: квадрат {@value #TREE_PLOT_SIZE}×{@value #TREE_PLOT_SIZE}
      * в южном углу, противоположном вышке.
      *
      * <p>Дерево — такой же модуль лагеря, как мастерская или ферма, только
-     * вместо стен у него крона: пять на пять клеток, ствол по центру. Породу
-     * выбирает биом на генерации, поэтому площадка одна на все биомы.
+     * вместо стен у него крона: {@value #TREE_PLOT_SIZE} на {@value #TREE_PLOT_SIZE}
+     * клеток, ствол по центру. Породу выбирает биом на генерации, поэтому
+     * площадка одна на все биомы.
+     *
+     * <p>Сторона 7, а не 5: крона обычного саженца занимает 5×5, и на площадке
+     * 5×5 она упиралась в сам обвод — панели забора стирали крайние листья.
+     * Здесь ствол стоит в центре, крона доходит до второй клетки от края, и
+     * между листвой и панелями остаётся свободная клетка.
      *
      * <p>Угол выбран так, чтобы крона не наезжала на вышку и на палатки:
      * площадка прижата к боку, противоположному карману, и начинается сразу за
@@ -561,8 +579,10 @@ public final class CampModuleGrid {
                                           int tentOriginZ) {
         CampShape.Side side = towerSide == CampShape.Side.WEST
                 ? CampShape.Side.EAST : CampShape.Side.WEST;
-        int x = side == CampShape.Side.WEST ? shape.minX() : shape.maxX() - POCKET_SIZE + 1;
-        return new CampShape.Rect(x, tentOriginZ + CampTentBlock.HEIGHT, POCKET_SIZE, POCKET_SIZE);
+        int x = side == CampShape.Side.WEST
+                ? shape.minX() : shape.maxX() - TREE_PLOT_SIZE + 1;
+        return new CampShape.Rect(x, tentOriginZ + CampTentBlock.HEIGHT,
+                TREE_PLOT_SIZE, TREE_PLOT_SIZE);
     }
 
     /**

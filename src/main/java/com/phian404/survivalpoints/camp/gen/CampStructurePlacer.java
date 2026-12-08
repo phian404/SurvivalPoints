@@ -6,6 +6,7 @@ import com.phian404.survivalpoints.camp.model.CampRecord;
 import com.phian404.survivalpoints.camp.model.CampSavedData;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
@@ -16,6 +17,7 @@ import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.level.levelgen.structure.templatesystem.BlockIgnoreProcessor;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlaceSettings;
@@ -134,10 +136,14 @@ public final class CampStructurePlacer {
      * Разместить модуль с отражением.
      *
      * <p>Отражение нужно модулям, которые стоят у противоположной стены: у
-     * мастерской печь и верстак прижаты к одной стороне, и у левой стены они
-     * оказываются у самого забора. {@link Mirror#LEFT_RIGHT} переставляет их
-     * к правой стороне, не трогая вход: он смотрит на юг, а зеркало по X
-     * направление на север/юг не меняет.
+     * мастерской и ангара печь и верстак прижаты к одной стороне, и у левой
+     * стены они оказываются у самого забора. Нужно {@link Mirror#FRONT_BACK}
+     * (зеркало по X): оно переставляет печь и верстак на другую сторону,
+     * не меняя сторону входа — тот по-прежнему смотрит во двор.
+     *
+     * <p>{@link Mirror#LEFT_RIGHT} здесь не годится: в 1.20.1 при повороте
+     * на 180° он меняет местами перед и зад шаблона, из-за чего дощатая
+     * ограда оказывается со стороны двора, а верстаки — у задней стены.
      *
      * @param mirror отражение шаблона
      */
@@ -211,6 +217,8 @@ public final class CampStructurePlacer {
 
         BoundingBox box = template.getBoundingBox(settings, placedAt);
 
+        alignModdedFacings(level, box, settings.getRotation(), settings.getMirror());
+
         updateShapes(level, box);
 
         clearMarkers(level, markers);
@@ -233,13 +241,57 @@ public final class CampStructurePlacer {
     }
 
     /**
+     * Довернуть {@code facing} у блоков модов, которых не поворачивает шаблон.
+     *
+     * <p>Ваниль применяет к блоку ту же трансформацию, что и к его позиции:
+     * {@code state.mirror(mirror).rotate(rotation)}. Блоки TaCZ не
+     * переопределяют {@code mirror}/{@code rotate}, поэтому приезжают в мир с
+     * направлением из шаблона. Для одиночного верстака это косметика, а для
+     * {@code tacz:gun_smith_table} — потеря: это пара {@code part=head/foot},
+     * и {@code facing} задаёт, с какой стороны стоит вторая половина. Зеркало
+     * переставляет позиции половин, а {@code facing} оставляет прежним;
+     * {@code updateShape} пары не находит и стирает обе клетки — стол исчезает
+     * из мастерской. Поэтому направление доворачиваем сами, до вызова
+     * {@link #updateShapes}: тогда пара на месте и переживает проверку.
+     *
+     * @param level    уровень
+     * @param box      габарит только что вставленного модуля
+     * @param rotation поворот вставки
+     * @param mirror   отражение вставки
+     */
+    private static void alignModdedFacings(ServerLevel level, BoundingBox box,
+                                           Rotation rotation, Mirror mirror) {
+        if (rotation == Rotation.NONE && mirror == Mirror.NONE) {
+            return;
+        }
+        for (BlockPos pos : BlockPos.betweenClosed(box.minX(), box.minY(), box.minZ(),
+                box.maxX(), box.maxY(), box.maxZ())) {
+            BlockState state = level.getBlockState(pos);
+            if (!state.hasProperty(BlockStateProperties.HORIZONTAL_FACING)) {
+                continue;
+            }
+            if (!"tacz".equals(BuiltInRegistries.BLOCK.getKey(state.getBlock()).getNamespace())) {
+                continue;
+            }
+            Direction facing = state.getValue(BlockStateProperties.HORIZONTAL_FACING);
+            Direction turned = rotation.rotate(mirror.mirror(facing));
+            if (turned != facing) {
+                level.setBlock(pos, state.setValue(BlockStateProperties.HORIZONTAL_FACING, turned),
+                        Block.UPDATE_CLIENTS);
+            }
+        }
+    }
+
+    /**
      * Настройки размещения, общие для поиска маркеров и для самой вставки.
      *
-     * <p>{@code Mirror.NONE}: модули лагеря не зеркалятся — у них есть
-     * направленные элементы (ворота двора, лестницы), и отражение сделало бы
-     * вход не с той стороны. Ориентация задаётся только поворотом.
+     * <p>Отражение задаётся вызывающим: угловым модулям (мастерская, ангар)
+     * нужно {@link Mirror#FRONT_BACK}, чтобы мебель встала к левой стене. У
+     * модулей с направленными элементами (ворота, лестница) отражение по
+     * другой оси развернуло бы вход не с той стороны.
      *
      * @param rotation поворот шаблона
+     * @param mirror   отражение шаблона
      * @return настройки размещения
      */
     private static StructurePlaceSettings newSettings(Rotation rotation, Mirror mirror) {
