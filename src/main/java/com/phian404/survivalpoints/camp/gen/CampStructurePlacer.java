@@ -18,6 +18,7 @@ import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.Property;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.level.levelgen.structure.templatesystem.BlockIgnoreProcessor;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlaceSettings;
@@ -219,6 +220,10 @@ public final class CampStructurePlacer {
 
         alignModdedFacings(level, box, settings.getRotation(), settings.getMirror());
 
+        // Пара оружейного стола TaCZ: facing после отражения и поворота может
+        // разойтись с положением половин, и стол теряет половину в updateShape.
+        alignGunSmithPair(level, box);
+
         updateShapes(level, box);
 
         clearMarkers(level, markers);
@@ -280,6 +285,92 @@ public final class CampStructurePlacer {
                         Block.UPDATE_CLIENTS);
             }
         }
+    }
+
+    /**
+     * Свести пару оружейного стола TaCZ по фактическому положению половин.
+     *
+     * <p>Стол — два блока с общим {@code facing}: TaCZ считает голову как
+     * {@code foot.relative(facing)} и в {@code updateShape} стирает половину,
+     * если условие не сходится. Отражение шаблона переставляет клетки пары, а
+     * {@link #alignModdedFacings} доворачивает само свойство; после некоторых
+     * сочетаний «поворот + зеркало» пара перестаёт сходиться, и на месте стола
+     * остаётся одна половина — это и читается как «пропал верстак».
+     *
+     * <p>Здесь facing не поворачивается, а выводится из положения клеток,
+     * поэтому пара валидна при любом повороте и отражении.
+     *
+     * @param level серверный уровень
+     * @param box   габарит размещённого модуля
+     */
+    private static void alignGunSmithPair(ServerLevel level, BoundingBox box) {
+        BlockPos foot = null;
+        BlockPos head = null;
+        for (BlockPos pos : BlockPos.betweenClosed(box.minX(), box.minY(), box.minZ(),
+                box.maxX(), box.maxY(), box.maxZ())) {
+            BlockState state = level.getBlockState(pos);
+            if (!isGunSmithTable(state)) {
+                continue;
+            }
+            String part = partOf(state);
+            if ("foot".equals(part) && foot == null) {
+                foot = pos.immutable();
+            } else if ("head".equals(part) && head == null) {
+                head = pos.immutable();
+            }
+        }
+        if (foot == null || head == null) {
+            return;
+        }
+        int dx = head.getX() - foot.getX();
+        int dz = head.getZ() - foot.getZ();
+        if (Math.abs(dx) + Math.abs(dz) != 1 || head.getY() != foot.getY()) {
+            // Половинки не соседи по горизонтали: шаблон битый, и facing тут не
+            // поможет — такую пару чинит только пересборка шаблона.
+            return;
+        }
+        Direction facing = Direction.getNearest(dx, 0, dz);
+        setFacing(level, foot, facing);
+        setFacing(level, head, facing);
+    }
+
+    private static void setFacing(ServerLevel level, BlockPos pos, Direction facing) {
+        BlockState state = level.getBlockState(pos);
+        if (!state.hasProperty(BlockStateProperties.HORIZONTAL_FACING)) {
+            return;
+        }
+        if (state.getValue(BlockStateProperties.HORIZONTAL_FACING) != facing) {
+            level.setBlock(pos, state.setValue(BlockStateProperties.HORIZONTAL_FACING, facing),
+                    Block.UPDATE_CLIENTS);
+        }
+    }
+
+    private static boolean isGunSmithTable(BlockState state) {
+        ResourceLocation id = BuiltInRegistries.BLOCK.getKey(state.getBlock());
+        return "tacz".equals(id.getNamespace()) && "gun_smith_table".equals(id.getPath());
+    }
+
+    /**
+     * Значение свойства {@code part} блока.
+     *
+     * <p>Свойство читается по имени, а не через константу: у TaCZ своя
+     * реализация {@code BedPart}, и обращение к ванильному экземпляру дало бы
+     * исключение вместо значения.
+     *
+     * @param state состояние блока
+     * @return {@code head}, {@code foot} или пустая строка
+     */
+    private static String partOf(BlockState state) {
+        for (Property<?> property : state.getProperties()) {
+            if ("part".equals(property.getName())) {
+                return partValue(state, property);
+            }
+        }
+        return "";
+    }
+
+    private static <T extends Comparable<T>> String partValue(BlockState state, Property<T> property) {
+        return String.valueOf(state.getValue(property));
     }
 
     /**

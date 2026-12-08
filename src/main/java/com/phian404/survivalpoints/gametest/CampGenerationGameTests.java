@@ -27,7 +27,9 @@ import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.DirtPathBlock;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.LadderBlock;
 import net.minecraft.world.level.block.state.BlockState;
@@ -103,6 +105,7 @@ public class CampGenerationGameTests {
             expectStoragePlaced(helper, level, plan);
             expectWarehousePlaced(helper, level, plan);
             expectTentsPlaced(helper, level, plan);
+            expectTreeAlive(helper, level, plan);
             expectFarmEntrancePath(helper, level, plan);
             expectGatePostExists(helper, record, plan);
         } finally {
@@ -154,6 +157,32 @@ public class CampGenerationGameTests {
         }
         if (rooms == 0) {
             helper.fail("в раскладке лагеря нет комнат мастерской");
+        }
+    }
+
+    /**
+     * Дерево модуля выросло, а не осталось пустой площадкой.
+     *
+     * <p>Ствол стоит по центру площадки-модуля. Клетку ствола занимает высокая
+     * трава или снег от генерации мира: раньше посадка на этом молча
+     * заканчивалась, и модуль оставался пустым. Проверка смотрит ствол над
+     * клеткой, потому что там его и ставит посадка.
+     */
+    private static void expectTreeAlive(GameTestHelper helper, ServerLevel level,
+                                        CampSitePlanner.Plan plan) {
+        if (plan.getWatchtowerLayout() == null || !plan.hasTreeModule()) {
+            return;
+        }
+        CampShape.Rect plot = CampModuleGrid.treePlot(plan.getShape(),
+                plan.getWatchtowerLayout().side(), plan.getTentOriginZ());
+        BlockPos stem = plan.localToWorld(plot.x() + plot.width() / 2,
+                plot.z() + plot.depth() / 2, plan.getFloorY());
+        boolean trunk = false;
+        for (int dy = 1; dy <= 5 && !trunk; dy++) {
+            trunk = level.getBlockState(stem.above(dy)).is(BlockTags.LOGS);
+        }
+        if (!trunk) {
+            helper.fail("дерево модуля не выросло: над " + stem + " нет ствола");
         }
     }
 
@@ -645,7 +674,10 @@ public class CampGenerationGameTests {
                                             CampSitePlanner.Plan plan) {
         BlockPos ground = plan.getGatePos().below();
         BlockState state = level.getBlockState(ground);
-        if (!state.is(Blocks.DIRT_PATH)) {
+        // Под створкой стоит своя тропинка лагеря: ванильная dirt_path рядом с
+        // калиткой превращается в землю, поэтому генератор кладёт camp_gate_path.
+        // Обе — DirtPathBlock, и проверке важен именно этот класс.
+        if (!(state.getBlock() instanceof DirtPathBlock)) {
             helper.fail("под створкой не тропинка: " + ground + " — " + state);
         }
     }
@@ -761,13 +793,29 @@ public class CampGenerationGameTests {
             minZ = Math.min(minZ, tent.getZ());
             maxZ = Math.max(maxZ, tent.getZ());
         }
-        int cornerSpan = CampTentBlock.HEIGHT - 3;
+        // Размах якорей сверяем с самой раскладкой проулка: ряды стоят по
+        // клеткам палаток, а не по краям блока, и после сдвига западного ряда
+        // число «ширина минус три» перестало совпадать с фактом.
+        List<int[]> pattern = CampTentBlock.tents(0, 0);
+        int patternMinX = Integer.MAX_VALUE;
+        int patternMaxX = Integer.MIN_VALUE;
+        int patternMinZ = Integer.MAX_VALUE;
+        int patternMaxZ = Integer.MIN_VALUE;
+        for (int[] cell : pattern) {
+            patternMinX = Math.min(patternMinX, cell[0]);
+            patternMaxX = Math.max(patternMaxX, cell[0]);
+            patternMinZ = Math.min(patternMinZ, cell[1]);
+            patternMaxZ = Math.max(patternMaxZ, cell[1]);
+        }
         int spanX = maxX - minX;
         int spanZ = maxZ - minZ;
-        boolean block = (spanX == CampTentBlock.WIDTH - 3 && spanZ == cornerSpan)
-                || (spanX == cornerSpan && spanZ == CampTentBlock.WIDTH - 3);
+        int patternX = patternMaxX - patternMinX;
+        int patternZ = patternMaxZ - patternMinZ;
+        boolean block = (spanX == patternX && spanZ == patternZ)
+                || (spanX == patternZ && spanZ == patternX);
         if (!block) {
-            helper.fail("палатки стоят не проулком 8×9: размах якорей " + spanX + "×" + spanZ
+            helper.fail("палатки стоят не проулком " + patternX + "×" + patternZ
+                    + ": размах якорей " + spanX + "×" + spanZ
                     + " " + tents);
         }
         for (BlockPos tent : tents) {
@@ -778,11 +826,19 @@ public class CampGenerationGameTests {
             if (!plan.getWorldShape().contains(localX, localZ)) {
                 helper.fail("палатка вне двора: " + tent);
             }
+            Direction door = level.getBlockState(tent).hasProperty(TentBlock.FACING)
+                    ? level.getBlockState(tent).getValue(TentBlock.FACING) : null;
             for (int dx = -1; dx <= 1; dx++) {
                 for (int dz = -1; dz <= 1; dz++) {
                     BlockPos ground = tent.offset(dx, -1, dz);
+                    // Клетка перед входом — это и есть подход к палатке: ветка
+                    // дорожки лежит вплотную к стволу и попадает в 3×3-след
+                    // палатки. Под полотном ей быть нельзя, у входа — нужно.
+                    if (door != null && ground.equals(tent.relative(door).below())) {
+                        continue;
+                    }
                     if (level.getBlockState(ground).is(net.minecraft.world.level.block.Blocks.DIRT_PATH)) {
-                        helper.fail("дорожка проходит под палаткой: " + tent);
+                        helper.fail("дорожка проходит под палаткой: " + tent + " — пол " + ground);
                     }
                     // Полотно палатки растянуто на 3×3, и трава в этих клетках
                     // пробивается сквозь ткань. Уровень якоря и клетка над ним —

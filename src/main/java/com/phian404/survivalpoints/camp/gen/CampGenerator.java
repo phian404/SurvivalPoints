@@ -284,6 +284,10 @@ public class CampGenerator {
         // полы и пашня к этому моменту уже стоят, поэтому мука ложится только
         // на свободный дёрн и ничего не проращивает сквозь постройки.
         CampGreening.apply(level, plan);
+        // Пол под палатками — последним из «настилов»: сетка дорожек, пятачок
+        // у калитки и костёр кладут dirt_path, не зная о палатках, а зелень
+        // сажает траву. Снимаем их из 3×3-следа и оставляем голую землю.
+        CampTents.trimTentFloors(level, plan);
         // Последним: проволока, под которой нет полотна, висит в воздухе —
         // на скриншотах это обрывки над дорожкой и за последней опорой.
         pruneDanglingWires(level, plan, plan.getFloorY());
@@ -1480,11 +1484,14 @@ public class CampGenerator {
         BlockPos base = plan.getWarehousePos();
 
         // Печь, верстак и бочки в шаблоне прижаты к одной боковой стене. Зеркало
-        // по X (FRONT_BACK) оставляет их у внешней стены двора в левом углу и
-        // не меняет сторону входа — он по-прежнему смотрит во двор, к костру.
-        // В правом углу внешняя стена восточная, поэтому там зеркала нет.
+        // по X (FRONT_BACK) переносит их к противоположной стене, не меняя
+        // сторону входа — он по-прежнему смотрит во двор, к костру.
         // LEFT_RIGHT отразил бы перед/зад и развернул модуль спиной к игроку.
-        Mirror mirror = plan.getLayout().westSide() ? Mirror.FRONT_BACK : Mirror.NONE;
+        // Сторону берём по самой клетке ангара, а не по раскладке: ангар
+        // замыкает ряд построек и может оказаться по другую сторону от костра,
+        // чем прижат весь ряд.
+        Mirror mirror = mirrorToOuterWall(plan, base, plan.getWarehouseRotation(),
+                WAREHOUSE_FURNITURE_DX);
 
         fillModuleBase(level, base, WAREHOUSE_ID, plan.getWarehouseRotation());
 
@@ -1495,6 +1502,50 @@ public class CampGenerator {
             // формате (несжатый .nbt) не загружался, а исключений не было.
             throw new IllegalStateException("Склад-ангар не размещён: " + result.getMessage());
         }
+    }
+
+    /** Смещение мебели ангара по X шаблона: печь и верстак стоят в столбце 0. */
+    private static final int WAREHOUSE_FURNITURE_DX = -2;
+
+    /**
+     * Зеркало, при котором мебель модуля встаёт к внешней стене.
+     *
+     * <p>Мебель шаблона прижата к одной из боковых стен: печь и верстак ангара
+     * стоят в столбце {@code x = 0} при центре {@code x = 2}. Отражение по X
+     * переносит их к другой стене, поэтому выбор зеркала решает, окажется
+     * мебель снаружи двора или со стороны костра.
+     *
+     * <p>Сторону берём по клетке самого модуля, а не по раскладке: модуль
+     * может стоять в углу, противоположном тому, к которому прижат весь ряд
+     * построек. Смещение мебели переводится в мир той же парой «отражение,
+     * затем поворот», какой пользуется вставка шаблона, и остаётся вариант,
+     * уводящий мебель от центра лагеря.
+     *
+     * @param plan     план застройки
+     * @param base     мировая клетка размещения модуля
+     * @param rotation поворот вставки
+     * @param localDx  смещение мебели по X шаблона от его центра
+     * @return отражение для вставки шаблона
+     */
+    private static Mirror mirrorToOuterWall(CampSitePlanner.Plan plan, BlockPos base,
+                                            Rotation rotation, int localDx) {
+        BlockPos center = plan.getCenter();
+        int toX = base.getX() - center.getX();
+        int toZ = base.getZ() - center.getZ();
+        Mirror best = Mirror.NONE;
+        int bestDot = Integer.MIN_VALUE;
+        for (Mirror mirror : new Mirror[]{Mirror.NONE, Mirror.FRONT_BACK}) {
+            int dx = mirror == Mirror.FRONT_BACK ? -localDx : localDx;
+            Direction east = rotation.rotate(Direction.EAST);
+            int offX = east.getStepX() * dx;
+            int offZ = east.getStepZ() * dx;
+            int dot = offX * toX + offZ * toZ;
+            if (dot > bestDot) {
+                bestDot = dot;
+                best = mirror;
+            }
+        }
+        return best;
     }
 
     /**

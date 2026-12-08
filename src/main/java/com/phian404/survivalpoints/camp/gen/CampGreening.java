@@ -8,6 +8,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BiomeTags;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.Biomes;
@@ -91,7 +92,12 @@ public final class CampGreening {
         int localX = plot.x() + plot.width() / 2;
         int localZ = plot.z() + plot.depth() / 2;
         BlockPos stem = plan.localToWorld(localX, localZ, plan.getFloorY());
-        if (!level.getBlockState(stem).isAir()) {
+        // В клетке ствола часто стоит высокая трава, папоротник или снег от
+        // генерации мира. Это не помеха дереву, и выходить из-за них нельзя:
+        // модуль оставался пустым, а трава на его клетке — обычной. Снимаем
+        // зелень и сажаем; отказываемся только от настоящего блока — чужой
+        // постройки или ствола соседа.
+        if (!clearStemCell(level, stem)) {
             return;
         }
         Block sapling = saplingFor(level, stem);
@@ -111,6 +117,37 @@ public final class CampGreening {
         if (level.getBlockState(stem).is(sapling)) {
             placeSimpleTree(level, stem, sapling);
         }
+    }
+
+    /**
+     * Освободить клетку ствола от травы и снега.
+     *
+     * <p>Ванильный тег {@code replaceable_by_trees} — это ровно та зелень,
+     * которую дерево замещает само: трава, папоротник, высокие виды, куст.
+     * Снежный слой в тег не входит, но саженцу он тоже не мешает.
+     *
+     * @param level серверный уровень
+     * @param stem  клетка ствола
+     * @return {@code true}, если клетка свободна или освобождена
+     */
+    private static boolean clearStemCell(ServerLevel level, BlockPos stem) {
+        BlockState state = level.getBlockState(stem);
+        if (state.isAir()) {
+            return true;
+        }
+        if (!state.is(BlockTags.REPLACEABLE_BY_TREES) && !state.is(Blocks.SNOW)) {
+            return false;
+        }
+        // Высокая трава и папоротник занимают две клетки: destroyBlock снёс бы
+        // верхнюю половину только с игроком, поэтому снимаем обе сами.
+        if (state.getBlock() instanceof DoublePlantBlock
+                && state.hasProperty(DoublePlantBlock.HALF)) {
+            BlockPos pair = state.getValue(DoublePlantBlock.HALF) == DoubleBlockHalf.UPPER
+                    ? stem.below() : stem.above();
+            level.setBlock(pair, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+        }
+        level.setBlock(stem, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+        return true;
     }
 
     /**

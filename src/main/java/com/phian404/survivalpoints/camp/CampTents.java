@@ -13,6 +13,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.state.BlockState;
 
 import javax.annotation.Nullable;
@@ -59,10 +60,9 @@ public final class CampTents {
         int floorY = plan.getFloorY();
         int x0 = plan.getTentOriginX();
         int z0 = plan.getTentOriginZ();
-        BlockPos trunk = plan.localToWorld(
-                CampTentBlock.trunkX(x0), z0 + CampTentBlock.HEIGHT / 2, floorY);
+        List<int[]> cells = CampTentBlock.tents(x0, z0);
         List<BlockPos> spots = new ArrayList<>(TENT_COUNT);
-        for (int[] cell : CampTentBlock.tents(x0, z0)) {
+        for (int[] cell : cells) {
             BlockPos pos = plan.localToWorld(cell[0], cell[1], floorY);
             if (!insideCourtyard(record, pos) || !canPlaceTent(level, pos)) {
                 return false;
@@ -71,15 +71,67 @@ public final class CampTents {
         }
         for (int i = 0; i < spots.size(); i++) {
             BlockPos pos = spots.get(i);
+            // Палатки смотрят поперёк проулка — прямо на противоположный ряд,
+            // а не по диагонали на общую точку ствола: иначе две крайние
+            // палатки трёхрядного ряда разворачиваются к средней.
+            Direction facing = alleyFacing(cells.get(i)[0], x0, plan.getLayoutRotation());
             BlockState tent = tentFor(random)
                     .defaultBlockState()
-                    .setValue(TentBlock.FACING, facingCenter(pos, trunk));
+                    .setValue(TentBlock.FACING, facing);
             level.setBlock(pos, tent, Block.UPDATE_ALL);
         }
         layTrunk(level, plan, x0, z0);
         // Бочки у проулка нет: её клетка приходится вплотную к калитке, и
         // декор перекрывал проход.
         return true;
+    }
+
+    /**
+     * Пол под палатками: голая земля вместо травы и дорожки.
+     *
+     * <p>Вызывается после прокладки дорожек: двор о палатках не знает и
+     * кладёт dirt_path по своей сетке прямо под 3×3-след палатки. Трава в том
+     * же следе прорастает сквозь полотно. Обе заменяем на грубую землю — она
+     * не зарастает. Клетку у входа не трогаем: она связана с веткой проулка.
+     *
+     * @param level серверный уровень
+     * @param plan  план застройки
+     */
+    public static void trimTentFloors(ServerLevel level, CampSitePlanner.Plan plan) {
+        int x0 = plan.getTentOriginX();
+        int z0 = plan.getTentOriginZ();
+        for (int[] cell : CampTentBlock.tents(x0, z0)) {
+            BlockPos pos = plan.localToWorld(cell[0], cell[1], plan.getFloorY());
+            BlockState state = level.getBlockState(pos);
+            if (state.getBlock() instanceof TentBlock) {
+                bareTentFloor(level, pos, state.getValue(TentBlock.FACING));
+            }
+        }
+    }
+
+    /**
+     * Заменить пол в следе палатки, кроме клетки входа.
+     *
+     * @param level  серверный уровень
+     * @param tent   клетка палатки
+     * @param facing сторона входа
+     */
+    private static void bareTentFloor(ServerLevel level, BlockPos tent, Direction facing) {
+        BlockPos door = tent.relative(facing).below();
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                BlockPos ground = tent.offset(dx, -1, dz);
+                if (ground.equals(door)) {
+                    continue;
+                }
+                BlockState state = level.getBlockState(ground);
+                if (state.is(Blocks.DIRT_PATH) || state.is(Blocks.GRASS_BLOCK)
+                        || state.is(Blocks.DIRT) || state.is(Blocks.COARSE_DIRT)
+                        || state.is(Blocks.SNOW)) {
+                    level.setBlock(ground, Blocks.COARSE_DIRT.defaultBlockState(), Block.UPDATE_ALL);
+                }
+            }
+        }
     }
 
     /** Полотно дорожки проулка: пол под клетками ствола и веток. */
@@ -238,6 +290,26 @@ public final class CampTents {
             case 2 -> ModBlocks.TENT_RED.get();
             default -> ModBlocks.TENT_BLACK.get();
         };
+    }
+
+    /**
+     * Куда смотрит палатка проулка: поперёк дорожки, на противоположный ряд.
+     *
+     * <p>Западный ряд ({@code x0+2}) стоит левее ствола и смотрит на восток,
+     * восточный ({@code x0+6}) — на запад. Направление берётся в локальной
+     * сетке проулка и поворачивается на {@code layoutRotation}, как и сами
+     * клетки через {@code localToWorld}: при повороте планировки палатки
+     * остаются лицо в лицо противоположному ряду, а не к средней палатке.
+     *
+     * @param cellX          локальная координата палатки по X
+     * @param x0             северо-западная клетка блока проулка
+     * @param layoutRotation поворот локальной сетки лагеря
+     * @return мировое направление входа палатки
+     */
+    public static Direction alleyFacing(int cellX, int x0, Rotation layoutRotation) {
+        Direction local = CampTentBlock.westRow(cellX, x0)
+                ? Direction.EAST : Direction.WEST;
+        return layoutRotation.rotate(local);
     }
 
     private static Direction facingCenter(BlockPos pos, BlockPos center) {

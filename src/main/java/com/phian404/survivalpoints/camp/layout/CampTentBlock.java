@@ -106,4 +106,18 @@ public final class CampTentBlock {
     public static int trunkX(int x0) {
         return x0 + TRUNK;
     }
+
+    /**
+     * Ряд палатки: западный ({@code true}) стоит левее ствола, восточный —
+     * правее. Западный ряд смотрит на восток, восточный — на запад: обе
+     * стороны смотрят поперёк проулка на противоположный ряд, а не по
+     * диагонали на общую точку ствола.
+     *
+     * @param cellX локальная координата палатки по X
+     * @param x0    северо-западная клетка блока
+     * @return {@code true}, если палатка стоит в западном ряду
+     */
+    public static boolean westRow(int cellX, int x0) {
+        return cellX < trunkX(x0);
+    }
 }
