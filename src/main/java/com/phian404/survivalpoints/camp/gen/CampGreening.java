@@ -1,5 +1,6 @@
 package com.phian404.survivalpoints.camp.gen;
 
+import com.phian404.survivalpoints.camp.CampTents;
 import com.phian404.survivalpoints.camp.layout.CampModuleGrid;
 import com.phian404.survivalpoints.camp.layout.CampShape;
 import com.phian404.survivalpoints.camp.site.CampSitePlanner;
@@ -63,6 +64,9 @@ public final class CampGreening {
         // бурьян, а не как ухоженный двор. Верхняя половина снимается, нижняя
         // становится обычной травой — рисунок остаётся, высота уходит.
         trimTallGrass(level, plan);
+        // И под палатками: их полотно три на три, и трава, поднятая мукой или
+        // стоявшая на дёрне до генерации, читается как бугор сквозь полог.
+        clearTentFloor(level, plan);
     }
 
     /**
@@ -164,6 +168,11 @@ public final class CampGreening {
             if (!level.getBlockState(above).isAir()) {
                 continue;
             }
+            if (CampTents.underTent(level, above)) {
+                // Под пологом палатки муку не тратим: клетка занята её следом,
+                // и выросшую там траву всё равно пришлось бы убрать.
+                continue;
+            }
             BlockPos ground = above.below();
             if (!level.getBlockState(ground).is(Blocks.GRASS_BLOCK)) {
                 continue;
@@ -199,6 +208,35 @@ public final class CampGreening {
                 boolean lower = state.getValue(DoublePlantBlock.HALF) == DoubleBlockHalf.LOWER;
                 level.setBlock(pos, lower ? Blocks.GRASS.defaultBlockState()
                         : Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+            }
+        }
+    }
+
+    /**
+     * Убрать траву из-под палаток.
+     *
+     * <p>Палатка — один блок-якорь, полотно которого растянуто на три клетки в
+     * каждую сторону. Трава под пологом не видна как трава: она пробивается
+     * сквозь ткань бугром. Костная мука такие клетки пропускает, но дёрн мог
+     * прийти с травой ещё из рельефа, поэтому здесь она снимается у всех
+     * палаток, вместе с уже укороченной {@link #trimTallGrass}.
+     *
+     * @param level уровень
+     * @param plan  план застройки
+     */
+    private static void clearTentFloor(ServerLevel level, CampSitePlanner.Plan plan) {
+        int floorY = plan.getFloorY();
+        for (int[] cell : plan.getShape().cells()) {
+            BlockPos floor = plan.localToWorld(cell[0], cell[1], floorY);
+            if (!CampTents.underTent(level, floor)) {
+                continue;
+            }
+            for (int dy = 0; dy <= 1; dy++) {
+                BlockPos pos = floor.above(dy);
+                BlockState state = level.getBlockState(pos);
+                if (state.is(Blocks.GRASS) || state.is(Blocks.FERN)) {
+                    level.setBlock(pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+                }
             }
         }
     }

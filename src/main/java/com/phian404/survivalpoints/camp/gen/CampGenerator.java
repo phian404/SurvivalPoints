@@ -39,6 +39,7 @@ import net.minecraft.world.level.block.LadderBlock;
 import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlaceSettings;
 import net.minecraft.world.level.block.state.properties.DoorHingeSide;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
@@ -277,6 +278,7 @@ public class CampGenerator {
         refreshAllShapes(level, plan);
 
         generatePaths(level, plan, record);
+        placeGateApron(level, plan);
         placeCampfire(level, plan);
         // Зелень последней: дерево-модуль и костная мука по двору. Дорожки,
         // полы и пашня к этому моменту уже стоят, поэтому мука ложится только
@@ -316,6 +318,39 @@ public class CampGenerator {
         }
         if (level.getBlockState(gate).isAir() && level.getBlockState(gate.above()).isAir()) {
             placeGateLeaf(level, gate, plan.getGateFacing(), DoorHingeSide.LEFT);
+        }
+    }
+
+    /**
+     * Пятачок перед калиткой: три клетки в ширину, одна в глубину.
+     *
+     * <p>Дверь открывается наружу, и без пятачка игрок выходил из лагеря прямо
+     * в траву. Ширина — три клетки по центру проёма, глубина — одна, сразу за
+     * линией стены. Высота берётся по карте высот: за обводом рельеф не
+     * выровнен, и дорожка не должна висеть в воздухе или тонуть в склоне.
+     *
+     * @param level серверный уровень
+     * @param plan  план застройки
+     */
+    private static void placeGateApron(ServerLevel level, CampSitePlanner.Plan plan) {
+        CampWallPlan.Gate gate = plan.getWall().gate();
+        if (gate == null) {
+            return;
+        }
+        CampShape.Segment segment = gate.segment();
+        CampShape.Side out = segment.side();
+        int center = gate.center();
+        for (int i = center - 1; i <= center + 1; i++) {
+            // Стена и её отрезки живут в локальных координатах плана.
+            BlockPos target = plan.localToWorld(segment.xAt(i) + out.dx(),
+                    segment.zAt(i) + out.dz(), plan.getFloorY());
+            BlockPos ground = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                    new BlockPos(target.getX(), level.getMinBuildHeight(), target.getZ())).below();
+            BlockState state = level.getBlockState(ground);
+            if (state.isAir() || !state.getFluidState().isEmpty()) {
+                continue;
+            }
+            level.setBlock(ground, Blocks.DIRT_PATH.defaultBlockState(), Block.UPDATE_ALL);
         }
     }
 
@@ -1381,11 +1416,12 @@ public class CampGenerator {
         // (FRONT_BACK) переносит их к левой стене, сохраняя вход со стороны
         // двора; LEFT_RIGHT в 1.20.1 меняет местами перед и зад, из-за чего
         // дощатая ограда оказывается спереди, а верстаки — у калитки.
-        // Отражение нужно в любом углу лагеря, поэтому оно безусловное:
-        // иначе мастерская в правом углу ставит мебель к правой стене.
+        // Зеркало нужно только мастерской в левом углу: мебель стоит у
+        // внешней стены двора (забора), а в правом углу внешняя — восточная,
+        // и отражение увело бы печь и верстак к внутренней стороне.
         // Блоки TaCZ шаблон не поворачивает — их facing доворачивает
         // CampStructurePlacer.alignModdedFacings.
-        Mirror mirror = Mirror.FRONT_BACK;
+        Mirror mirror = plan.getLayout().westSide() ? Mirror.FRONT_BACK : Mirror.NONE;
         for (CampWorkshopLayout.Placement placement
                 : CampWorkshopLayout.placements(workshopRooms(plan))) {
             BlockPos base = plan.localToWorld(placement.x(), placement.z(), plan.getFloorY() - 1);
@@ -1444,11 +1480,11 @@ public class CampGenerator {
         BlockPos base = plan.getWarehousePos();
 
         // Печь, верстак и бочки в шаблоне прижаты к одной боковой стене. Зеркало
-        // по X (FRONT_BACK) оставляет их у левой стены комнаты в любом углу
-        // лагеря и не меняет сторону входа — он по-прежнему смотрит во двор,
-        // к костру. LEFT_RIGHT отразил бы перед/зад и развернул модуль спиной
-        // к игроку.
-        Mirror mirror = Mirror.FRONT_BACK;
+        // по X (FRONT_BACK) оставляет их у внешней стены двора в левом углу и
+        // не меняет сторону входа — он по-прежнему смотрит во двор, к костру.
+        // В правом углу внешняя стена восточная, поэтому там зеркала нет.
+        // LEFT_RIGHT отразил бы перед/зад и развернул модуль спиной к игроку.
+        Mirror mirror = plan.getLayout().westSide() ? Mirror.FRONT_BACK : Mirror.NONE;
 
         fillModuleBase(level, base, WAREHOUSE_ID, plan.getWarehouseRotation());
 

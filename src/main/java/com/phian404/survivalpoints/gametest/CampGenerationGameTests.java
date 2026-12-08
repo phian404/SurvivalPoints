@@ -31,6 +31,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.LadderBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
 
@@ -94,6 +95,7 @@ public class CampGenerationGameTests {
             expectCourtyardFloor(helper, level, plan);
             expectGateIsClosed(helper, level, plan);
             expectGateMesh(helper, level, plan);
+            expectGateApron(helper, level, plan);
             expectGateThreshold(helper, level, plan);
             expectCampfireAtCenter(helper, level, plan);
             expectFarmPlotsPlaced(helper, record);
@@ -190,16 +192,17 @@ public class CampGenerationGameTests {
                     + ", верстак " + (craftingTable ? "есть" : "нет")
                     + " вокруг " + base);
         }
-        // Мебель должна стоять у левой стены комнаты в любом углу лагеря:
-        // зеркало FRONT_BACK в CampStructurePlacer включено всегда. Левая
-        // стена — та, что по левую руку у входящего со двора.
-        Direction doorFacing = plan.getLayoutRotation().rotate(Direction.SOUTH);
-        Direction left = doorFacing.getOpposite().getCounterClockWise();
-        int side = (furnacePos.getX() - base.getX()) * left.getStepX()
-                + (furnacePos.getZ() - base.getZ()) * left.getStepZ();
+        // Мебель стоит у внешней стены двора: в левом углу это запад, в правом —
+        // восток, поэтому знак смещения печи по X берётся от центра лагеря, а не
+        // от входа. Так проверка не зависит от того, какую сторону зеркалит код.
+        int outerSide = Integer.signum(base.getX() - plan.getCenter().getX());
+        if (outerSide == 0) {
+            outerSide = plan.getLayout().westSide() ? -1 : 1;
+        }
+        int side = (furnacePos.getX() - base.getX()) * outerSide;
         if (side <= 0) {
-            helper.fail("печь ангара стоит не у левой стены: " + side
-                    + " клеток влево от " + base + " при входе на " + doorFacing);
+            helper.fail("печь ангара стоит не у внешней стены: смещение " + side
+                    + " при внешней стороне " + outerSide + " в " + base);
         }
     }
 
@@ -603,6 +606,39 @@ public class CampGenerationGameTests {
     }
 
     /**
+     * Перед калиткой пятачок три на один: три клетки в ширину, одна в глубину.
+     *
+     * <p>Грунт ищется по карте высот — за обводом рельеф не выровнен, и
+     * проверка не должна зависеть от того, совпал ли ярус двора с поверхностью.
+     */
+    private static void expectGateApron(GameTestHelper helper, ServerLevel level,
+                                        CampSitePlanner.Plan plan) {
+        CampWallPlan.Gate gate = plan.getWall().gate();
+        if (gate == null) {
+            return;
+        }
+        CampShape.Segment segment = gate.segment();
+        CampShape.Side out = segment.side();
+        int center = gate.center();
+        List<String> misses = new ArrayList<>();
+        for (int i = center - 1; i <= center + 1; i++) {
+            BlockPos target = plan.localToWorld(segment.xAt(i) + out.dx(),
+                    segment.zAt(i) + out.dz(), plan.getFloorY());
+            BlockPos ground = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                    new BlockPos(target.getX(), level.getMinBuildHeight(), target.getZ())).below();
+            if (!level.getBlockState(ground).is(Blocks.DIRT_PATH)) {
+                misses.add("x=" + target.getX() + " z=" + target.getZ() + " y=" + ground.getY()
+                        + " " + level.getBlockState(ground));
+            }
+        }
+        if (!misses.isEmpty()) {
+            helper.fail("перед калиткой нет пятачка три на один: " + misses
+                    + " (центр " + plan.getCenter() + ", ярус " + plan.getFloorY()
+                    + ", калитка " + plan.getGatePos() + ", сторона " + out + ")");
+        }
+    }
+
+    /**
      * Под створкой — тропинка: дорожка вплотную к воротам не обрывается.
      */
     private static void expectGateThreshold(GameTestHelper helper, ServerLevel level,
@@ -747,6 +783,16 @@ public class CampGenerationGameTests {
                     BlockPos ground = tent.offset(dx, -1, dz);
                     if (level.getBlockState(ground).is(net.minecraft.world.level.block.Blocks.DIRT_PATH)) {
                         helper.fail("дорожка проходит под палаткой: " + tent);
+                    }
+                    // Полотно палатки растянуто на 3×3, и трава в этих клетках
+                    // пробивается сквозь ткань. Уровень якоря и клетка над ним —
+                    // всё, где может стоять растение.
+                    for (int dy = 0; dy <= 1; dy++) {
+                        BlockState plant = level.getBlockState(tent.offset(dx, dy, dz));
+                        if (plant.is(Blocks.GRASS) || plant.is(Blocks.FERN)
+                                || plant.is(Blocks.TALL_GRASS)) {
+                            helper.fail("под палаткой трава: " + tent.offset(dx, dy, dz));
+                        }
                     }
                 }
             }
