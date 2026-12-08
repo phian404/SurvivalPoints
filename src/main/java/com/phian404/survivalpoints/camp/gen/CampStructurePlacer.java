@@ -222,7 +222,7 @@ public final class CampStructurePlacer {
 
         // Пара оружейного стола TaCZ: facing после отражения и поворота может
         // разойтись с положением половин, и стол теряет половину в updateShape.
-        alignGunSmithPair(level, box);
+        alignGunSmithPair(level, box, awayFromCenter(box, record.getCenter()));
 
         updateShapes(level, box);
 
@@ -303,7 +303,7 @@ public final class CampStructurePlacer {
      * @param level серверный уровень
      * @param box   габарит размещённого модуля
      */
-    private static void alignGunSmithPair(ServerLevel level, BoundingBox box) {
+    private static void alignGunSmithPair(ServerLevel level, BoundingBox box, Direction back) {
         BlockPos foot = null;
         BlockPos head = null;
         for (BlockPos pos : BlockPos.betweenClosed(box.minX(), box.minY(), box.minZ(),
@@ -322,16 +322,65 @@ public final class CampStructurePlacer {
         if (foot == null || head == null) {
             return;
         }
-        int dx = head.getX() - foot.getX();
-        int dz = head.getZ() - foot.getZ();
-        if (Math.abs(dx) + Math.abs(dz) != 1 || head.getY() != foot.getY()) {
+        if (head.getY() != foot.getY()
+                || Math.abs(head.getX() - foot.getX()) + Math.abs(head.getZ() - foot.getZ()) != 1) {
             // Половинки не соседи по горизонтали: шаблон битый, и facing тут не
             // поможет — такую пару чинит только пересборка шаблона.
             return;
         }
-        Direction facing = Direction.getNearest(dx, 0, dz);
+        // TaCZ рисует стол от facing так, что задняя панель уезжает на соседнюю
+        // сторону (поворот в рендере не совпадает с поворотом модели). Поэтому
+        // нужный facing берём из таблицы «куда смотрит спина», а не из
+        // направления нога → голова: иначе стол изредка встаёт спиной к двору.
+        Direction facing = gunTableFacing(back);
+        if (foot.equals(head.relative(facing))) {
+            BlockPos swap = foot;
+            foot = head;
+            head = swap;
+        } else if (!head.equals(foot.relative(facing))) {
+            // Пара стоит поперёк нужной стороны — двигать блоки нечем, оставляем
+            // согласованную с клетками ориентацию.
+            facing = Direction.getNearest(head.getX() - foot.getX(), 0,
+                    head.getZ() - foot.getZ());
+        }
         setFacing(level, foot, facing);
         setFacing(level, head, facing);
+    }
+
+    /**
+     * Направление «спиной к стене» для модуля: от центра лагеря наружу.
+     *
+     * @param box    габарит модуля
+     * @param center центр лагеря
+     * @return горизонтальное направление наружу
+     */
+    private static Direction awayFromCenter(BoundingBox box, BlockPos center) {
+        int dx = (box.minX() + box.maxX()) / 2 - center.getX();
+        int dz = (box.minZ() + box.maxZ()) / 2 - center.getZ();
+        if (Math.abs(dx) >= Math.abs(dz)) {
+            return dx >= 0 ? Direction.EAST : Direction.WEST;
+        }
+        return dz >= 0 ? Direction.SOUTH : Direction.NORTH;
+    }
+
+    /**
+     * Facing оружейного стола, при котором его задняя панель смотрит в стену.
+     *
+     * <p>Рендер TaCZ поворачивает модель на {@code 90 - 90 * facing}, а кость
+     * задней панели в модели стоит по оси Z. Из-за этого «спина» уезжает на
+     * соседнюю сторону: {@code EAST} даёт спину к северу, {@code SOUTH} — к югу,
+     * {@code WEST} — к западу, {@code NORTH} — к востоку.
+     *
+     * @param back сторона стены, к которой стол стоит спиной
+     * @return facing для блока
+     */
+    private static Direction gunTableFacing(Direction back) {
+        return switch (back) {
+            case NORTH -> Direction.EAST;
+            case SOUTH -> Direction.SOUTH;
+            case WEST -> Direction.WEST;
+            default -> Direction.NORTH;
+        };
     }
 
     private static void setFacing(ServerLevel level, BlockPos pos, Direction facing) {

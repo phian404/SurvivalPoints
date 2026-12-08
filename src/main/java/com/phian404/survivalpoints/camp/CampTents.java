@@ -10,6 +10,7 @@ import com.phian404.survivalpoints.init.ModBlocks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -87,12 +88,11 @@ public final class CampTents {
     }
 
     /**
-     * Пол под палатками: голая земля вместо травы и дорожки.
+     * Пол под палатками: дёрн вместо дорожки и без травы от костной муки.
      *
-     * <p>Вызывается после прокладки дорожек: двор о палатках не знает и
-     * кладёт dirt_path по своей сетке прямо под 3×3-след палатки. Трава в том
-     * же следе прорастает сквозь полотно. Обе заменяем на грубую землю — она
-     * не зарастает. Клетку у входа не трогаем: она связана с веткой проулка.
+     * <p>Вызывается после прокладки дорожек и зелени: двор о палатках не знает
+     * и кладёт dirt_path по своей сетке прямо под 3×3-след палатки, а костная
+     * мука растит там траву. Дёрн возвращаем, траву — снимаем.
      *
      * @param level серверный уровень
      * @param plan  план застройки
@@ -104,31 +104,34 @@ public final class CampTents {
             BlockPos pos = plan.localToWorld(cell[0], cell[1], plan.getFloorY());
             BlockState state = level.getBlockState(pos);
             if (state.getBlock() instanceof TentBlock) {
-                bareTentFloor(level, pos, state.getValue(TentBlock.FACING));
+                tentFloor(level, pos, state.getValue(TentBlock.FACING));
             }
         }
     }
 
     /**
-     * Заменить пол в следе палатки, кроме клетки входа.
+     * Вернуть дёрн в следе палатки и снять выращенную траву.
+     *
+     * <p>Клетку входа не трогаем: через неё к палатке идёт ветка проулка.
      *
      * @param level  серверный уровень
      * @param tent   клетка палатки
      * @param facing сторона входа
      */
-    private static void bareTentFloor(ServerLevel level, BlockPos tent, Direction facing) {
+    private static void tentFloor(ServerLevel level, BlockPos tent, Direction facing) {
         BlockPos door = tent.relative(facing).below();
         for (int dx = -1; dx <= 1; dx++) {
             for (int dz = -1; dz <= 1; dz++) {
                 BlockPos ground = tent.offset(dx, -1, dz);
-                if (ground.equals(door)) {
-                    continue;
-                }
                 BlockState state = level.getBlockState(ground);
-                if (state.is(Blocks.DIRT_PATH) || state.is(Blocks.GRASS_BLOCK)
-                        || state.is(Blocks.DIRT) || state.is(Blocks.COARSE_DIRT)
-                        || state.is(Blocks.SNOW)) {
-                    level.setBlock(ground, Blocks.COARSE_DIRT.defaultBlockState(), Block.UPDATE_ALL);
+                if (!ground.equals(door)
+                        && (state.is(Blocks.DIRT_PATH) || state.is(Blocks.COARSE_DIRT))) {
+                    level.setBlock(ground, Blocks.GRASS_BLOCK.defaultBlockState(), Block.UPDATE_ALL);
+                }
+                BlockState plant = level.getBlockState(ground.above());
+                if (plant.is(BlockTags.REPLACEABLE_BY_TREES) || plant.is(Blocks.SNOW)) {
+                    level.setBlock(ground.above(), Blocks.AIR.defaultBlockState(),
+                            Block.UPDATE_CLIENTS);
                 }
             }
         }

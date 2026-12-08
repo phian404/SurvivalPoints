@@ -101,7 +101,7 @@ public class CampGenerator {
     private static final int PERIMETER_HEIGHT = 4;
 
     /** Сколько клеток наружу выкладывается подход к воротам. */
-    private static final int APPROACH_LENGTH = 4;
+    private static final int APPROACH_LENGTH = 1;
 
     /** Вышка 5×8×5 — модуль в углу периметра. */
     private static final ResourceLocation WATCHTOWER_ID = ResourceLocation.parse(WATCHTOWER_MODULE);
@@ -288,6 +288,8 @@ public class CampGenerator {
         // у калитки и костёр кладут dirt_path, не зная о палатках, а зелень
         // сажает траву. Снимаем их из 3×3-следа и оставляем голую землю.
         CampTents.trimTentFloors(level, plan);
+        pathToWatchtowerLadder(level, plan);
+        furnishWatchtower(level, plan);
         // Последним: проволока, под которой нет полотна, висит в воздухе —
         // на скриншотах это обрывки над дорожкой и за последней опорой.
         pruneDanglingWires(level, plan, plan.getFloorY());
@@ -1546,6 +1548,96 @@ public class CampGenerator {
             }
         }
         return best;
+    }
+
+    /** Клетка лестницы в шаблоне вышки: столбец (1, 2) у внешней стены. */
+    private static final int LADDER_LOCAL_X = 1;
+    private static final int LADDER_LOCAL_Z = 2;
+
+    /**
+     * Тропинка от двора к лестнице вышки.
+     *
+     * <p>Лестница стоит в шаблоне в столбце ({@value #LADDER_LOCAL_X},
+     * {@value #LADDER_LOCAL_Z}) и упирается во внешнюю стену, а заходят на неё
+     * из двора. Тропинку ведём от клетки перед лестницей наружу, к ближайшей
+     * дорожке двора. Клетку под самой лестницей не трогаем: там её пол.
+     *
+     * @param level серверный уровень
+     * @param plan  план застройки
+     */
+    private static void pathToWatchtowerLadder(ServerLevel level, CampSitePlanner.Plan plan) {
+        CampWatchtowerLayout tower = plan.getWatchtowerLayout();
+        if (tower == null) {
+            return;
+        }
+        BlockPos base = plan.getWatchtowerPos();
+        int lift = plan.getFloorY() - base.getY();
+        BlockPos ladder = towerCell(base, plan.getWatchtowerRotation(),
+                LADDER_LOCAL_X, LADDER_LOCAL_Z).offset(0, lift, 0);
+        int half = CampWatchtowerLayout.FOOTPRINT / 2;
+        BlockPos center = plan.getCenter();
+        int dx = center.getX() - (base.getX() + half);
+        int dz = center.getZ() - (base.getZ() + half);
+        Direction inward = Math.abs(dx) >= Math.abs(dz)
+                ? (dx > 0 ? Direction.EAST : Direction.WEST)
+                : (dz > 0 ? Direction.SOUTH : Direction.NORTH);
+        for (int step = 1; step <= 12; step++) {
+            BlockPos pos = ladder.relative(inward, step);
+            BlockPos ground = pos.below();
+            BlockState floor = level.getBlockState(ground);
+            if (floor.is(Blocks.DIRT_PATH)) {
+                break;
+            }
+            boolean soil = floor.is(Blocks.GRASS_BLOCK) || floor.is(Blocks.DIRT)
+                    || floor.is(Blocks.COARSE_DIRT);
+            if (!soil || !level.getBlockState(pos).isAir()) {
+                continue;
+            }
+            level.setBlock(ground, Blocks.DIRT_PATH.defaultBlockState(), Block.UPDATE_ALL);
+        }
+    }
+
+    /**
+     * Ящик патронов с фонарём в основании вышки.
+     *
+     * <p>Ставится слева от лестницы, если стоять к ней лицом, — в углу, который
+     * не мешает подъёму. Без TaCZ (мод не грузится в проверках) ящика нет, и
+     * фонарь тогда не ставим: висеть в воздухе ему незачем.
+     *
+     * @param level серверный уровень
+     * @param plan  план застройки
+     */
+    private static void furnishWatchtower(ServerLevel level, CampSitePlanner.Plan plan) {
+        if (plan.getWatchtowerLayout() == null) {
+            return;
+        }
+        BlockPos base = plan.getWatchtowerPos();
+        BlockPos crate = towerCell(base, plan.getWatchtowerRotation(),
+                LADDER_LOCAL_X, LADDER_LOCAL_Z - 1)
+                .offset(0, plan.getFloorY() - base.getY(), 0);
+        Block ammo = BuiltInRegistries.BLOCK.get(ResourceLocation.parse("tacz:ammo_storage"));
+        if (ammo == Blocks.AIR || !level.getBlockState(crate).isAir()
+                || !level.getBlockState(crate.above()).isAir()) {
+            return;
+        }
+        level.setBlock(crate, ammo.defaultBlockState(), Block.UPDATE_ALL);
+        level.setBlock(crate.above(), Blocks.LANTERN.defaultBlockState(), Block.UPDATE_ALL);
+    }
+
+    /**
+     * Мировая клетка шаблона вышки по локальным X/Z.
+     *
+     * @param base     клетка размещения вышки
+     * @param rotation поворот вставки
+     * @param localX   локальный X шаблона
+     * @param localZ   локальный Z шаблона
+     * @return мировая клетка
+     */
+    private static BlockPos towerCell(BlockPos base, Rotation rotation, int localX, int localZ) {
+        Direction east = rotation.rotate(Direction.EAST);
+        Direction south = rotation.rotate(Direction.SOUTH);
+        return base.offset(east.getStepX() * localX + south.getStepX() * localZ, 0,
+                east.getStepZ() * localX + south.getStepZ() * localZ);
     }
 
     /**
