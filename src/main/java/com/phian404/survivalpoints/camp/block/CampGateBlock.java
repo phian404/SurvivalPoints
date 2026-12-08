@@ -3,7 +3,7 @@ package com.phian404.survivalpoints.camp.block;
 import net.minecraft.core.BlockPos;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.level.LevelReader;
-import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.DirtPathBlock;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
@@ -53,11 +53,16 @@ public class CampGateBlock extends DoorBlock {
      * держится и слетает при первом обновлении соседей. Под створкой во дворе
      * лежит именно тропинка — дорожка не должна обрываться каменным порогом, —
      * так что опору под нижней половиной разрешаем явно.
+     *
+     * <p>Генератор кладёт под калиткой {@link CampGatePathBlock}: ванильный
+     * {@code dirt_path} под дверью деградирует в землю через тик. Оба вида
+     * тропинки считаются допустимой опорой — старые лагеря с ванильным порогом
+     * продолжают работать так же.
      */
     @Override
     public boolean canSurvive(BlockState state, LevelReader level, BlockPos pos) {
         if (state.getValue(HALF) == DoubleBlockHalf.LOWER
-                && level.getBlockState(pos.below()).is(Blocks.DIRT_PATH)) {
+                && level.getBlockState(pos.below()).getBlock() instanceof DirtPathBlock) {
             return true;
         }
         return super.canSurvive(state, level, pos);

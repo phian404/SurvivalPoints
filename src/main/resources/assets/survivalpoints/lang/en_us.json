@@ -23,5 +23,6 @@
   "block.survivalpoints.tent_green": "Tent (Green)",
   "block.survivalpoints.tent_red": "Tent (Red)",
   "block.survivalpoints.barrel": "Barrel",
-  "block.survivalpoints.plank_ladder": "Plank Ladder"
+  "block.survivalpoints.plank_ladder": "Plank Ladder",
+  "block.survivalpoints.camp_gate_path": "Camp Gate Path"
 }

@@ -3,6 +3,7 @@ package com.phian404.survivalpoints.init;
 import com.phian404.survivalpoints.SurvivalPointsMod;
 import com.phian404.survivalpoints.camp.block.BarrelBlock;
 import com.phian404.survivalpoints.camp.block.CampGateBlock;
+import com.phian404.survivalpoints.camp.block.CampGatePathBlock;
 import com.phian404.survivalpoints.camp.block.CampRadioBlock;
 import com.phian404.survivalpoints.camp.block.MeshGateBlock;
 import com.phian404.survivalpoints.camp.block.PlankLadderBlock;
@@ -39,6 +40,14 @@ public final class ModBlocks {
     /** Калитка из сетки: та же дверь 1×2, полотно — рабица лагеря. */
     public static final RegistryObject<Block> MESH_GATE =
             BLOCKS.register("mesh_gate", MeshGateBlock::new);
+
+    /**
+     * Порог калитки: тропинка, которая не превращается в землю под дверью.
+     * Ванильный {@code dirt_path} деградирует под {@code DoorBlock}; этот блок
+     * разрешает опору для калитки и сохраняет полотно дорожки в проёме.
+     */
+    public static final RegistryObject<Block> CAMP_GATE_PATH =
+            BLOCKS.register("camp_gate_path", CampGatePathBlock::new);
 
     /** Три цветовых варианта одной палатки Blockbench. */
     public static final RegistryObject<Block> TENT_BLACK = BLOCKS.register("tent_black", TentBlock::new);

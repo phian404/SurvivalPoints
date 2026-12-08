@@ -308,8 +308,11 @@ public class CampGenerator {
     private static void restoreGateThreshold(ServerLevel level, CampSitePlanner.Plan plan) {
         BlockPos gate = plan.getGatePos();
         BlockPos ground = gate.below();
-        if (!level.getBlockState(ground).is(Blocks.DIRT_PATH)) {
-            level.setBlock(ground, Blocks.DIRT_PATH.defaultBlockState(), Block.UPDATE_CLIENTS);
+        // Only the gate-path block survives under the door: vanilla dirt_path
+        // schedules a decay tick on the next update and reverts to plain dirt.
+        if (!level.getBlockState(ground).is(ModBlocks.CAMP_GATE_PATH.get())) {
+            level.setBlock(ground, ModBlocks.CAMP_GATE_PATH.get().defaultBlockState(),
+                    Block.UPDATE_CLIENTS);
         }
         if (level.getBlockState(gate).isAir() && level.getBlockState(gate.above()).isAir()) {
             placeGateLeaf(level, gate, plan.getGateFacing(), DoorHingeSide.LEFT);
@@ -538,7 +541,12 @@ public class CampGenerator {
         if (groundState.is(Blocks.FARMLAND)) {
             return;
         }
-        level.setBlock(ground, Blocks.DIRT_PATH.defaultBlockState(), Block.UPDATE_CLIENTS);
+        // Under a camp-gate leaf use the special path: vanilla dirt_path would
+        // decay to dirt here on the next tick and drop the door with it.
+        BlockState path = aboveState.getBlock() instanceof CampGateBlock
+                ? ModBlocks.CAMP_GATE_PATH.get().defaultBlockState()
+                : Blocks.DIRT_PATH.defaultBlockState();
+        level.setBlock(ground, path, Block.UPDATE_CLIENTS);
     }
 
     /**
@@ -1113,7 +1121,7 @@ public class CampGenerator {
         // Порог под створкой — тропинка, а не камень: дорожка двора не должна
         // обрываться у ворот. Кладётся до створки, иначе дверь уже стоит на
         // неподходящем блоке и сломалась бы при проверке опоры.
-        level.setBlock(plan.getGatePos().below(), Blocks.DIRT_PATH.defaultBlockState(),
+        level.setBlock(plan.getGatePos().below(), ModBlocks.CAMP_GATE_PATH.get().defaultBlockState(),
                 Block.UPDATE_ALL);
         // Одна створка ровно в центре пролёта. Соседние клетки держат сетку
         // рамы на трёх ярусах, поставленную placeGateFrame раньше панелей.
@@ -1430,10 +1438,15 @@ public class CampGenerator {
                                       CampSitePlanner.Plan plan) {
         BlockPos base = plan.getWarehousePos();
 
+        // Ангар стоит у той же боковой стены, что и мастерская: у левой стены
+        // печь, верстак и бочки прижаты к забору. Зеркало по X переставляет их
+        // к правой стороне комнаты, не меняя сторону входа (он смотрит на юг).
+        Mirror mirror = plan.getLayout().westSide() ? Mirror.LEFT_RIGHT : Mirror.NONE;
+
         fillModuleBase(level, base, WAREHOUSE_ID, plan.getWarehouseRotation());
 
         CampStructurePlacer.PlacementResult result = CampStructurePlacer.placeModule(level, data, record,
-                WAREHOUSE_SLOT, WAREHOUSE_ID, 0, base, plan.getWarehouseRotation());
+                WAREHOUSE_SLOT, WAREHOUSE_ID, 0, base, plan.getWarehouseRotation(), mirror);
         if (!result.isSuccess()) {
             // Молчаливый отказ оставлял лагерь без ангара: шаблон в неверном
             // формате (несжатый .nbt) не загружался, а исключений не было.

@@ -23,5 +23,6 @@
   "block.survivalpoints.tent_green": "Палатка (зелёная)",
   "block.survivalpoints.tent_red": "Палатка (красная)",
   "block.survivalpoints.barrel": "Бочка",
-  "block.survivalpoints.plank_ladder": "Дощатая лестница"
+  "block.survivalpoints.plank_ladder": "Дощатая лестница",
+  "block.survivalpoints.camp_gate_path": "Тропинка под калиткой"
 }

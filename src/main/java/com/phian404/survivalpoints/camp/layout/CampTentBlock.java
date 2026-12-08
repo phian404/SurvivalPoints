@@ -53,9 +53,9 @@ public final class CampTentBlock {
      */
     public static List<int[]> tents(int x0, int z0) {
         return List.of(
-                new int[]{x0 + 1, z0 + 1},
-                new int[]{x0 + 1, z0 + 4},
-                new int[]{x0 + 1, z0 + 7},
+                new int[]{x0 + 2, z0 + 1},
+                new int[]{x0 + 2, z0 + 4},
+                new int[]{x0 + 2, z0 + 7},
                 new int[]{x0 + 6, z0 + 2},
                 new int[]{x0 + 6, z0 + 6});
     }
@@ -84,14 +84,17 @@ public final class CampTentBlock {
     }
 
     /**
-     * Бочка западного ряда: между средней и нижней палатками, у ветки.
+     * Бочка западного ряда: между средней и нижней палатками, у западного края
+     * проулка. После сдвига western-ряда на восток старая клетка у ветки
+     * ({@code BRANCH_WEST}) оказалась под пологом палатки, поэтому бочка
+     * отодвинута к краю блока — вне 3×3-следа любой палатки.
      *
      * @param x0 северо-западная клетка блока
      * @param z0 северо-западная клетка блока
      * @return клетка бочки
      */
     public static int[] barrel(int x0, int z0) {
-        return new int[]{x0 + BRANCH_WEST, z0 + 5};
+        return new int[]{x0, z0 + 5};
     }
 
     /**
