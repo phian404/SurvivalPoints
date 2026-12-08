@@ -255,6 +255,7 @@ public class SectionBlock extends Block implements SimpleWaterloggedBlock {
      */
     protected static boolean isConnectable(BlockState state) {
         return state.getBlock() instanceof PostBlock
+                || state.getBlock() instanceof PostTipBlock
                 || state.getBlock() instanceof SectionBlock;
     }
 

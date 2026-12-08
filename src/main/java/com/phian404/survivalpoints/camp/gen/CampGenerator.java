@@ -679,23 +679,19 @@ public class CampGenerator {
                 // В клетке угла уже стоит чужая постройка (вышка) — её не трогаем.
                 continue;
             }
-            level.setBlock(pos, ModBlocks.POST_TIP.get().defaultBlockState(),
-                    Block.UPDATE_CLIENTS);
-            closeWireEnds(level, pos);
+            placePostTip(level, pos);
         }
-        CampWallPlan.Gate gate = wall.gate();
-        if (gate == null) {
-            return;
-        }
-        CampShape.Segment segment = gate.segment();
-        for (int index : new int[] {gate.from(), gate.to()}) {
-            BlockPos pos = plan.localToWorld(segment.xAt(index), segment.zAt(index), floorY + 4);
-            if (!level.getBlockState(pos).isAir()) {
-                continue;
-            }
-            level.setBlock(pos, ModBlocks.POST_TIP.get().defaultBlockState(),
-                    Block.UPDATE_CLIENTS);
-        }
+    }
+
+    /**
+     * Поставить оголовок и пересчитать торцы проволоки вокруг него.
+     *
+     * @param level серверный уровень
+     * @param pos   клетка, которую занимает оголовок
+     */
+    private static void placePostTip(ServerLevel level, BlockPos pos) {
+        level.setBlock(pos, ModBlocks.POST_TIP.get().defaultBlockState(), Block.UPDATE_CLIENTS);
+        closeWireEnds(level, pos);
     }
 
     /**
@@ -1126,7 +1122,10 @@ public class CampGenerator {
         Direction.Axis localAxis = wallAxis(segment.side());
         for (int i : new int[] {gate.from(), gate.to()}) {
             placePost(level, plan.localToWorld(segment.xAt(i), segment.zAt(i), floorY + 2));
-            placePost(level, plan.localToWorld(segment.xAt(i), segment.zAt(i), floorY + 3));
+            // Четвёртый ярус стойки — наконечник, а не опора: колючка над
+            // проёмом идёт по нему, поэтому полотно должно кончаться на нём,
+            // а не на опоре под ним.
+            placePostTip(level, plan.localToWorld(segment.xAt(i), segment.zAt(i), floorY + 3));
         }
         for (int i = gate.from() + 1; i < gate.to(); i++) {
             if (i == gate.center()) {
@@ -1685,12 +1684,46 @@ public class CampGenerator {
                 LADDER_LOCAL_X, LADDER_LOCAL_Z - 1)
                 .offset(0, plan.getFloorY() - base.getY(), 0);
         Block ammo = BuiltInRegistries.BLOCK.get(ResourceLocation.parse("tacz:ammo_storage"));
-        if (ammo == Blocks.AIR || !level.getBlockState(crate).isAir()
-                || !level.getBlockState(crate.above()).isAir()) {
-            return;
+        if (ammo != Blocks.AIR && clearForProp(level, crate, crate.above())) {
+            level.setBlock(crate, ammo.defaultBlockState(), Block.UPDATE_ALL);
+            level.setBlock(crate.above(), Blocks.LANTERN.defaultBlockState(), Block.UPDATE_ALL);
         }
-        level.setBlock(crate, ammo.defaultBlockState(), Block.UPDATE_ALL);
-        level.setBlock(crate.above(), Blocks.LANTERN.defaultBlockState(), Block.UPDATE_ALL);
+        // Фонарь на площадке: слева от лестницы, на плитах пола. В шаблоне это
+        // клетка (1,3) яруса 4 — соседняя с лестницей (1,2) с южной стороны.
+        BlockPos platform = towerCell(base, plan.getWatchtowerRotation(),
+                LADDER_LOCAL_X, LADDER_LOCAL_Z + 1)
+                .offset(0, plan.getFloorY() + 4 - base.getY(), 0);
+        if (clearForProp(level, platform, platform)) {
+            level.setBlock(platform, Blocks.LANTERN.defaultBlockState(), Block.UPDATE_ALL);
+        }
+    }
+
+    /**
+     * Освободить клетки под реквизит от зелени, не трогая постройку.
+     *
+     * <p>Зелень ставится раньше реквизита и прорастает в том числе внутрь
+     * вышки, поэтому проверка «клетка пустая» отменяла ящик с фонарём через
+     * раз. Заменяемое растение (трава, папоротник) снимается, любой другой
+     * блок считается чужим и реквизит не ставится.
+     *
+     * @param level  серверный уровень
+     * @param first  первая клетка
+     * @param second вторая клетка
+     * @return {@code true}, если обе клетки свободны и готовы под реквизит
+     */
+    private static boolean clearForProp(ServerLevel level, BlockPos first, BlockPos second) {
+        for (BlockPos pos : new BlockPos[] {first, second}) {
+            BlockState state = level.getBlockState(pos);
+            if (!state.isAir() && !state.canBeReplaced()) {
+                return false;
+            }
+        }
+        for (BlockPos pos : new BlockPos[] {first, second}) {
+            if (!level.getBlockState(pos).isAir()) {
+                level.setBlock(pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+            }
+        }
+        return true;
     }
 
     /**

@@ -325,32 +325,35 @@ public class CampGenerationGameTests {
      * Пара оружейного стола TaCZ сводится по клеткам при любом отражении.
      *
      * <p>TaCZ считает голову как {@code foot.relative(facing)} и в
-     * {@code updateShape} стирает половину, если условие не сходится. Раньше
-     * зеркало шаблона могло переставить половины, и стол «иногда пропадал»:
-     * обеим половинам доставался facing, не согласованный с их положением.
-     * Здесь проверяются все сочетания: клетка головы × желаемое направление.
+     * {@code updateShape} стирает половину, если условие не сходится. Зеркало
+     * шаблона переставляет половины, поэтому ногой иногда должна стать бывшая
+     * голова: направление при этом не трогается, иначе стол встаёт спиной к
+     * двору.
      */
     private static void expectGunSmithPairFacing(GameTestHelper helper) {
         BlockPos foot = new BlockPos(8, 1, 8);
         for (Direction cell : Direction.Plane.HORIZONTAL) {
             BlockPos head = foot.relative(cell);
-            for (Direction preferred : Direction.Plane.HORIZONTAL) {
-                Direction facing = CampStructurePlacer.gunSmithPairFacing(foot, head, preferred);
-                if (!head.equals(foot.relative(facing))) {
-                    helper.fail("пара расходится: голова " + cell + ", желаемое " + preferred
-                            + ", выбранное " + facing);
+            for (Direction facing : Direction.Plane.HORIZONTAL) {
+                Direction resolved = CampStructurePlacer.gunSmithFacing(foot, head, facing);
+                BlockPos newFoot = CampStructurePlacer.gunSmithFootCell(foot, head, resolved);
+                BlockPos newHead = newFoot.equals(foot) ? head : foot;
+                if (!newHead.equals(newFoot.relative(resolved))) {
+                    helper.fail("половины не сходятся: клетка " + cell + ", направление "
+                            + facing + ", нога " + newFoot);
+                    return;
+                }
+                if (resolved != facing && facing.getAxis() == cell.getAxis()) {
+                    helper.fail("направление развернуто, хотя клетки с ним сходятся: "
+                            + cell + " / " + facing);
                     return;
                 }
             }
         }
-        BlockPos east = foot.relative(Direction.EAST);
-        if (CampStructurePlacer.gunSmithPairFacing(foot, east, Direction.EAST) != Direction.EAST) {
-            helper.fail("желаемое направление не сохранено, хотя клетки с ним сходятся");
-            return;
-        }
-        BlockPos west = foot.relative(Direction.WEST);
-        if (CampStructurePlacer.gunSmithPairFacing(foot, west, Direction.EAST) != Direction.WEST) {
-            helper.fail("зеркало переставило половины — направление должно развернуться");
+        BlockPos mirroredHead = foot.relative(Direction.WEST);
+        if (!CampStructurePlacer.gunSmithFootCell(foot, mirroredHead, Direction.EAST)
+                .equals(mirroredHead)) {
+            helper.fail("зеркало: ногой должна стать бывшая голова, направление не меняется");
         }
     }
 
@@ -570,10 +573,9 @@ public class CampGenerationGameTests {
      * Наконечник стоит только на углах обвода и на стойках проёма ворот.
      *
      * <p>Угол: наконечник занимает клетку проволоки (ярус 2), поэтому в ней не
-     * должно остаться полотна. Стойки проёма подняты выше стены — наконечник
-     * встаёт на их верхний блок ярусом 4, а проволока над проёмом (ярус 3)
-     * остаётся на месте. Клетки над вышкой пропускаются: их забрал шаблон
-     * башни, и наконечника там нет.
+     * должно остаться полотна. Стойки проёма: наконечник — четвёртый блок
+     * стойки, на нём же заканчивается колючка над проёмом (ярус 3). Клетки над
+     * вышкой пропускаются: их забрал шаблон башни, и наконечника там нет.
      */
     private static void expectPostTips(GameTestHelper helper, ServerLevel level,
                                        CampSitePlanner.Plan plan) {
@@ -612,9 +614,19 @@ public class CampGenerationGameTests {
         for (int index : new int[] {gate.from(), gate.to()}) {
             int lx = segment.xAt(index);
             int lz = segment.zAt(index);
-            if (!level.getBlockState(plan.localToWorld(lx, lz, floorY + 4))
-                    .is(ModBlocks.POST_TIP.get())) {
-                posts.add(lx + "," + lz);
+            BlockState top = level.getBlockState(plan.localToWorld(lx, lz, floorY + 3));
+            if (!top.is(ModBlocks.POST_TIP.get())) {
+                posts.add(lx + "," + lz + " -> " + top.getBlock());
+                continue;
+            }
+            // Наконечник занял место четвёртого блока стойки: под ним опора,
+            // ярусом выше — уже ничего (иначе проволока снова на опоре).
+            if (!(level.getBlockState(plan.localToWorld(lx, lz, floorY + 2)).getBlock()
+                    instanceof PostBlock)) {
+                posts.add(lx + "," + lz + " без опоры под наконечником");
+            }
+            if (!level.getBlockState(plan.localToWorld(lx, lz, floorY + 4)).isAir()) {
+                posts.add(lx + "," + lz + " с лишним блоком над наконечником");
             }
         }
         if (!posts.isEmpty()) {

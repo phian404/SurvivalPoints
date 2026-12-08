@@ -220,9 +220,10 @@ public final class CampStructurePlacer {
 
         alignModdedFacings(level, box, settings.getRotation(), settings.getMirror());
 
-        // Пара оружейного стола TaCZ: facing после отражения и поворота может
-        // разойтись с положением половин, и стол теряет половину в updateShape.
-        alignGunSmithPair(level, box, awayFromCenter(box, record.getCenter()));
+        // Пара оружейного стола TaCZ: после отражения шаблона клетки половин
+        // переставлены, а facing довёрнут — пара не сходится, и updateShape
+        // стирает половину. Сводим пару по клеткам, не трогая направление.
+        alignGunSmithPair(level, box);
 
         updateShapes(level, box);
 
@@ -297,13 +298,14 @@ public final class CampStructurePlacer {
      * сочетаний «поворот + зеркало» пара перестаёт сходиться, и на месте стола
      * остаётся одна половина — это и читается как «пропал верстак».
      *
-     * <p>Здесь facing не поворачивается, а выводится из положения клеток,
-     * поэтому пара валидна при любом повороте и отражении.
+     * <p>Направление пары уже довёрнуто {@link #alignModdedFacings}; здесь оно
+     * неприкосновенно. Сходятся клетки — правим половины: зеркало переставило
+     * их местами, а прежний разворот «под клетки» давал стол спиной к двору.
      *
      * @param level серверный уровень
      * @param box   габарит размещённого модуля
      */
-    private static void alignGunSmithPair(ServerLevel level, BoundingBox box, Direction back) {
+    private static void alignGunSmithPair(ServerLevel level, BoundingBox box) {
         BlockPos foot = null;
         BlockPos head = null;
         for (BlockPos pos : BlockPos.betweenClosed(box.minX(), box.minY(), box.minZ(),
@@ -328,74 +330,100 @@ public final class CampStructurePlacer {
             // поможет — такую пару чинит только пересборка шаблона.
             return;
         }
-        // TaCZ рисует стол от facing так, что задняя панель уезжает на соседнюю
-        // сторону (поворот в рендере не совпадает с поворотом модели). Поэтому
-        // нужный facing берём из таблицы «куда смотрит спина», а не из
-        // направления нога → голова: иначе стол изредка встаёт спиной к двору.
-        Direction facing = gunSmithPairFacing(foot, head, gunTableFacing(back));
-        setFacing(level, foot, facing);
-        setFacing(level, head, facing);
+        // Направление здесь уже довёрнуто alignModdedFacings — это и есть
+        // направление из шаблона, отражённое зеркалом. Меняем не его, а то,
+        // какая половина считается ногой: иначе стол сходится, но встаёт
+        // спиной к двору.
+        Direction facing = level.getBlockState(foot)
+                .getValue(BlockStateProperties.HORIZONTAL_FACING);
+        Direction resolved = gunSmithFacing(foot, head, facing);
+        if (!resolved.equals(facing)) {
+            // Пара поперёк facing — единственный случай, когда направление
+            // приходится менять: иначе TaCZ стирает половину.
+            setFacing(level, foot, resolved);
+            setFacing(level, head, resolved);
+            return;
+        }
+        if (gunSmithFootCell(foot, head, facing).equals(head)) {
+            swapParts(level, foot, head);
+        }
     }
 
     /**
-     * facing, при котором пара оружейного стола сходится с положением клеток.
+     * Направление пары: шаблонное, если клетки с ним сходятся, иначе
+     * направление от ноги к голове.
      *
-     * <p>TaCZ считает голову как {@code foot.relative(facing)} и в
-     * {@code updateShape} стирает половину, если условие не сходится. Отражение
-     * шаблона может поставить голову с другой стороны от ноги, поэтому
-     * желаемое направление принимается только когда оно совпадает с клетками;
-     * иначе берётся противоположное, а если пара стоит поперёк — направление
-     * от ноги к голове.
+     * <p>Изменение направления — крайний случай (шаблон со парой поперёк
+     * {@code facing}): зеркало шаблона так не делает, там половины только
+     * меняются местами.
      *
-     * @param foot      клетка половины {@code foot}
-     * @param head      клетка половины {@code head}
-     * @param preferred направление «спиной к стене»
-     * @return направление, при котором {@code head == foot.relative(facing)}
+     * @param foot   клетка половины {@code foot}
+     * @param head   клетка половины {@code head}
+     * @param facing направление из шаблона, уже с зеркалом и поворотом
+     * @return направление, при котором пара сходится
      */
-    public static Direction gunSmithPairFacing(BlockPos foot, BlockPos head, Direction preferred) {
-        if (head.equals(foot.relative(preferred))) {
-            return preferred;
-        }
-        if (foot.equals(head.relative(preferred))) {
-            return preferred.getOpposite();
+    public static Direction gunSmithFacing(BlockPos foot, BlockPos head, Direction facing) {
+        if (head.equals(foot.relative(facing)) || foot.equals(head.relative(facing))) {
+            return facing;
         }
         return Direction.getNearest(head.getX() - foot.getX(), 0, head.getZ() - foot.getZ());
     }
 
     /**
-     * Направление «спиной к стене» для модуля: от центра лагеря наружу.
+     * Какая клетка пары должна считаться ногой при заданном {@code facing}.
      *
-     * @param box    габарит модуля
-     * @param center центр лагеря
-     * @return горизонтальное направление наружу
+     * <p>TaCZ держит голову строго как {@code foot.relative(facing)}. Если
+     * клетки стоят наоборот, ногой становится бывшая голова — так пара
+     * сходится без разворота стола.
+     *
+     * @param foot   клетка половины {@code foot}
+     * @param head   клетка половины {@code head}
+     * @param facing направление из шаблона, уже с зеркалом и поворотом
+     * @return клетка, которая станет ногой
      */
-    private static Direction awayFromCenter(BoundingBox box, BlockPos center) {
-        int dx = (box.minX() + box.maxX()) / 2 - center.getX();
-        int dz = (box.minZ() + box.maxZ()) / 2 - center.getZ();
-        if (Math.abs(dx) >= Math.abs(dz)) {
-            return dx >= 0 ? Direction.EAST : Direction.WEST;
-        }
-        return dz >= 0 ? Direction.SOUTH : Direction.NORTH;
+    public static BlockPos gunSmithFootCell(BlockPos foot, BlockPos head, Direction facing) {
+        return foot.equals(head.relative(facing)) ? head : foot;
     }
 
     /**
-     * Facing оружейного стола, при котором его задняя панель смотрит в стену.
+     * Поменять половины пары местами, оставив {@code facing} прежним.
      *
-     * <p>Рендер TaCZ поворачивает модель на {@code 90 - 90 * facing}, а кость
-     * задней панели в модели стоит по оси Z. Из-за этого «спина» уезжает на
-     * соседнюю сторону: {@code EAST} даёт спину к северу, {@code SOUTH} — к югу,
-     * {@code WEST} — к западу, {@code NORTH} — к востоку.
+     * <p>После обмена клетка, бывшая головой, становится ногой, и условие
+     * {@code head == foot.relative(facing)} сходится при том же направлении:
+     * стол стоит так, как его поставил автор шаблона, только отражённым.
      *
-     * @param back сторона стены, к которой стол стоит спиной
-     * @return facing для блока
+     * @param level серверный уровень
+     * @param foot  клетка половины {@code foot}
+     * @param head  клетка половины {@code head}
      */
-    private static Direction gunTableFacing(Direction back) {
-        return switch (back) {
-            case NORTH -> Direction.EAST;
-            case SOUTH -> Direction.SOUTH;
-            case WEST -> Direction.WEST;
-            default -> Direction.NORTH;
-        };
+    private static void swapParts(ServerLevel level, BlockPos foot, BlockPos head) {
+        BlockState newFoot = withPart(level.getBlockState(head), "foot");
+        BlockState newHead = withPart(level.getBlockState(foot), "head");
+        if (newFoot == null || newHead == null) {
+            return;
+        }
+        level.setBlock(head, newFoot, Block.UPDATE_CLIENTS);
+        level.setBlock(foot, newHead, Block.UPDATE_CLIENTS);
+    }
+
+    private static BlockState withPart(BlockState state, String wanted) {
+        for (Property<?> property : state.getProperties()) {
+            if ("part".equals(property.getName())) {
+                return withPartValue(state, property, wanted);
+            }
+        }
+        return null;
+    }
+
+    private static <T extends Comparable<T>> BlockState withPartValue(BlockState state,
+                                                                     Property<T> property,
+                                                                     String wanted) {
+        for (T value : property.getPossibleValues()) {
+            if (wanted.equals(String.valueOf(value))) {
+                return state.setValue(property, value);
+            }
+        }
+        return null;
     }
 
     private static void setFacing(ServerLevel level, BlockPos pos, Direction facing) {
