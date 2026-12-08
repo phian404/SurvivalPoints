@@ -332,19 +332,34 @@ public final class CampStructurePlacer {
         // сторону (поворот в рендере не совпадает с поворотом модели). Поэтому
         // нужный facing берём из таблицы «куда смотрит спина», а не из
         // направления нога → голова: иначе стол изредка встаёт спиной к двору.
-        Direction facing = gunTableFacing(back);
-        if (foot.equals(head.relative(facing))) {
-            BlockPos swap = foot;
-            foot = head;
-            head = swap;
-        } else if (!head.equals(foot.relative(facing))) {
-            // Пара стоит поперёк нужной стороны — двигать блоки нечем, оставляем
-            // согласованную с клетками ориентацию.
-            facing = Direction.getNearest(head.getX() - foot.getX(), 0,
-                    head.getZ() - foot.getZ());
-        }
+        Direction facing = gunSmithPairFacing(foot, head, gunTableFacing(back));
         setFacing(level, foot, facing);
         setFacing(level, head, facing);
+    }
+
+    /**
+     * facing, при котором пара оружейного стола сходится с положением клеток.
+     *
+     * <p>TaCZ считает голову как {@code foot.relative(facing)} и в
+     * {@code updateShape} стирает половину, если условие не сходится. Отражение
+     * шаблона может поставить голову с другой стороны от ноги, поэтому
+     * желаемое направление принимается только когда оно совпадает с клетками;
+     * иначе берётся противоположное, а если пара стоит поперёк — направление
+     * от ноги к голове.
+     *
+     * @param foot      клетка половины {@code foot}
+     * @param head      клетка половины {@code head}
+     * @param preferred направление «спиной к стене»
+     * @return направление, при котором {@code head == foot.relative(facing)}
+     */
+    public static Direction gunSmithPairFacing(BlockPos foot, BlockPos head, Direction preferred) {
+        if (head.equals(foot.relative(preferred))) {
+            return preferred;
+        }
+        if (foot.equals(head.relative(preferred))) {
+            return preferred.getOpposite();
+        }
+        return Direction.getNearest(head.getX() - foot.getX(), 0, head.getZ() - foot.getZ());
     }
 
     /**

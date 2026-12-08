@@ -570,6 +570,26 @@ public final class CampWallPlan {
         return unpack(this.posts);
     }
 
+    /**
+     * Опоры на поворотах обвода: первые и последние клетки отрезков.
+     *
+     * <p>Отрезки обвода стыкуются клеткой, поэтому конец одного отрезка и
+     * начало следующего — одна и та же опора. Такая опора и есть угол двора:
+     * на неё ставится наконечник вместо проволоки. Опоры внутри пролёта,
+     * включая стойки ворот, в список не попадают.
+     *
+     * @return клетки угловых опор по возрастанию координат
+     */
+    public List<int[]> cornerPosts() {
+        TreeSet<Long> corners = new TreeSet<>();
+        for (CampShape.Segment segment : this.shape.segments()) {
+            corners.add(cellKey(segment, 0));
+            corners.add(cellKey(segment, segment.length() - 1));
+        }
+        corners.retainAll(this.posts);
+        return unpack(corners);
+    }
+
     public List<int[]> panels() {
         return unpack(this.panels);
     }

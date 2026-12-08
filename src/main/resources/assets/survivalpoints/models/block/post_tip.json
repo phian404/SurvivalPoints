@@ -5,8 +5,8 @@
   },
   "elements": [
     {
-      "from": [4, -6, 4],
-      "to": [12, 4, 12],
+      "from": [4, 0, 4],
+      "to": [12, 10, 12],
       "faces": {
         "north": { "uv": [4, 0, 12, 10], "texture": "#side" },
         "east": { "uv": [4, 0, 12, 10], "texture": "#side" },

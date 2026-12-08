@@ -44,6 +44,57 @@ class CampWallPlanTest {
     }
 
     @Test
+    void corner_posts_are_the_segment_ends_only() {
+        CampShape shape = CampShape.of(List.of(new CampShape.Rect(0, 0, 13, 9)));
+        CampWallPlan wall = CampWallPlan.of(shape, new Random(3));
+
+        List<String> corners = new ArrayList<>();
+        for (int[] cell : wall.cornerPosts()) {
+            corners.add(cell[0] + "," + cell[1]);
+        }
+        assertEquals(4, corners.size(), "у прямоугольника четыре угла: " + corners);
+        assertTrue(corners.contains("0,0"), "северо-запад");
+        assertTrue(corners.contains("12,0"), "северо-восток");
+        assertTrue(corners.contains("0,8"), "юго-запад");
+        assertTrue(corners.contains("12,8"), "юго-восток");
+
+        CampWallPlan.Gate gate = wall.gate();
+        if (gate != null) {
+            CampShape.Segment segment = gate.segment();
+            String post = segment.xAt(gate.from()) + "," + segment.zAt(gate.from());
+            assertFalse(corners.contains(post), "стойка проёма — не угол двора");
+        }
+        for (int[] cell : wall.cornerPosts()) {
+            assertTrue(wall.isPost(cell[0], cell[1]), "угол держит опора");
+            assertFalse(wall.isPanel(cell[0], cell[1]), "на опоре нет панели");
+        }
+    }
+
+    @Test
+    void stepped_shape_keeps_a_corner_at_every_turn() {
+        // Уголок: северная стена длиннее южной, на востоке ступенька.
+        CampShape shape = CampShape.of(List.of(
+                new CampShape.Rect(0, 0, 8, 5),
+                new CampShape.Rect(0, 0, 4, 9)));
+        CampWallPlan wall = CampWallPlan.of(shape, new Random(5));
+
+        List<String> corners = new ArrayList<>();
+        for (int[] cell : wall.cornerPosts()) {
+            corners.add(cell[0] + "," + cell[1]);
+        }
+        assertTrue(corners.size() >= 5, "у ступеньки не меньше пяти поворотов: " + corners);
+        for (CampShape.Segment segment : shape.segments()) {
+            for (int index : new int[] {0, segment.length() - 1}) {
+                int x = segment.xAt(index);
+                int z = segment.zAt(index);
+                // Опора могла уйти под вышку — тогда её в плане нет.
+                assertTrue(corners.contains(x + "," + z) || !wall.isPost(x, z),
+                        "поворот без угловой опоры: " + x + "," + z);
+            }
+        }
+    }
+
+    @Test
     void posts_stay_within_the_span_range_on_open_sides() {
         CampShape shape = CampShape.of(List.of(new CampShape.Rect(0, 0, 13, 9)));
         CampWallPlan wall = CampWallPlan.of(shape, new Random(2));

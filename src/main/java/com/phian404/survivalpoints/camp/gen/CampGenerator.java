@@ -658,36 +658,67 @@ public class CampGenerator {
     }
 
     /**
-     * Наконечник на каждую опору периметра: углы двора и столбы пролётов.
+     * Наконечник на углах двора и на стойках проёма ворот.
      *
-     * <p>Клетку над верхушкой столба забирает проволока, поэтому оголовок
-     * ставится в первую свободную клетку над ней: у обычной опоры это ярус 3,
-     * у стоек проёма, поднятых на два блока, — ярус 4.
+     * <p>Угол — единственное место, где проволока срезается: наконечник
+     * занимает её клетку (ярус 2) вместо полотна, и соседние секции проволоки
+     * замыкаются на оголовок торцами. Стойки проёма подняты на два блока выше
+     * стены, поэтому оголовок встаёт на верхний блок столба ярусом 4. Опоры
+     * внутри пролёта остаются с проволокой: наконечники через каждые пять
+     * клеток спорили бы с полотном и читались бы частоколом.
      *
      * @param level  серверный уровень
      * @param plan   план
      * @param floorY ярус пола двора
      */
     private static void placePostTips(ServerLevel level, CampSitePlanner.Plan plan, int floorY) {
-        for (int[] cell : plan.getWall().posts()) {
-            int y = floorY + 2;
-            while (y <= floorY + 4) {
-                BlockPos pos = plan.localToWorld(cell[0], cell[1], y);
-                BlockState here = level.getBlockState(pos);
-                if (here.isAir()) {
-                    level.setBlock(pos, ModBlocks.POST_TIP.get().defaultBlockState(),
-                            Block.UPDATE_CLIENTS);
-                    break;
-                }
-                // Проволоку и верхние блоки самой опоры проходим насквозь:
-                // у стоек проёма столб поднят на два блока выше стены. Любой
-                // другой блок над столбом — чужая постройка (вышка), её не
-                // трогаем и оголовок внутрь не ставим.
-                if (!(here.getBlock() instanceof WireSectionBlock
-                        || here.getBlock() instanceof PostBlock)) {
-                    break;
-                }
-                y++;
+        CampWallPlan wall = plan.getWall();
+        for (int[] cell : wall.cornerPosts()) {
+            BlockPos pos = plan.localToWorld(cell[0], cell[1], floorY + 2);
+            if (!(level.getBlockState(pos).getBlock() instanceof WireSectionBlock)) {
+                // В клетке угла уже стоит чужая постройка (вышка) — её не трогаем.
+                continue;
+            }
+            level.setBlock(pos, ModBlocks.POST_TIP.get().defaultBlockState(),
+                    Block.UPDATE_CLIENTS);
+            closeWireEnds(level, pos);
+        }
+        CampWallPlan.Gate gate = wall.gate();
+        if (gate == null) {
+            return;
+        }
+        CampShape.Segment segment = gate.segment();
+        for (int index : new int[] {gate.from(), gate.to()}) {
+            BlockPos pos = plan.localToWorld(segment.xAt(index), segment.zAt(index), floorY + 4);
+            if (!level.getBlockState(pos).isAir()) {
+                continue;
+            }
+            level.setBlock(pos, ModBlocks.POST_TIP.get().defaultBlockState(),
+                    Block.UPDATE_CLIENTS);
+        }
+    }
+
+    /**
+     * Пересчитать торцы проволоки вокруг клетки, забранной наконечником.
+     *
+     * <p>Установка с {@link Block#UPDATE_CLIENTS} соседей не будит, а полотно
+     * проволоки рисует торец по отсутствию соседа вдоль оси. Без этого прохода
+     * соседняя секция продолжала бы тянуться к пустой клетке угла.
+     *
+     * @param level серверный уровень
+     * @param pos   клетка, занятая наконечником
+     */
+    private static void closeWireEnds(ServerLevel level, BlockPos pos) {
+        for (Direction direction : Direction.Plane.HORIZONTAL) {
+            BlockPos neighbour = pos.relative(direction);
+            BlockState state = level.getBlockState(neighbour);
+            if (!(state.getBlock() instanceof WireSectionBlock)) {
+                continue;
+            }
+            BlockState updated = state.updateShape(direction.getOpposite(),
+                    level.getBlockState(pos), level, neighbour, pos);
+            if (!updated.equals(state)) {
+                level.setBlock(neighbour, updated, Block.UPDATE_CLIENTS);
             }
         }
     }
