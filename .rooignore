@@ -4,6 +4,7 @@ run/
 bin/
 *.log
 .idea/
+libs/
 
 # === AiModelling: ограничение доступа Roo (локальное хранилище, вне Git) ===
 
