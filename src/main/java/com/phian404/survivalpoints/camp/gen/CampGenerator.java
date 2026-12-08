@@ -260,6 +260,10 @@ public class CampGenerator {
 
         generatePaths(level, plan, record);
         placeCampfire(level, plan);
+        // Зелень последней: дерево-модуль и костная мука по двору. Дорожки,
+        // полы и пашня к этому моменту уже стоят, поэтому мука ложится только
+        // на свободный дёрн и ничего не проращивает сквозь постройки.
+        CampGreening.apply(level, plan);
         // Последним: проволока, под которой нет полотна, висит в воздухе —
         // на скриншотах это обрывки над дорожкой и за последней опорой.
         pruneDanglingWires(level, plan, plan.getFloorY());

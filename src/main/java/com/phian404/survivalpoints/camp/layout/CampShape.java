@@ -165,6 +165,27 @@ public final class CampShape {
         return new CampShape(grown);
     }
 
+    /**
+     * Форма с добавленным прямоугольником.
+     *
+     * <p>Нужна, когда участок двора вырезается уже по готовой форме: карман
+     * под вышку и площадка под дерево пристраиваются к обводу после зазора,
+     * иначе зазор раздувает их вместе с постройками и вышка встаёт в угол
+     * площадки, а не в её габарит.
+     *
+     * @param rect добавляемые клетки
+     * @return форма, в которой прямоугольник есть целиком
+     */
+    public CampShape withRect(Rect rect) {
+        Set<Long> grown = new HashSet<>(this.cells);
+        for (int x = rect.x(); x < rect.x() + rect.width(); x++) {
+            for (int z = rect.z(); z < rect.z() + rect.depth(); z++) {
+                grown.add(key(x, z));
+            }
+        }
+        return new CampShape(grown).withHolesFilled();
+    }
+
     public boolean contains(int x, int z) {
         return this.cells.contains(key(x, z));
     }

@@ -890,8 +890,9 @@ public final class CampSitePlanner {
         // Ворота — на южном крае обвода, ближе к оси лагеря: у ступенчатого
         // двора южная строка короче квадратной, и клетку (radius, side) там
         // просто нет.
-        int gateZ = shape.maxZ();
-        int gateX = gateCellX(shape, radius);
+        CampShape.Segment gateWall = gateWall(shape);
+        int gateZ = gateWall != null ? gateWall.fixed() : shape.maxZ();
+        int gateX = gateWall != null ? gateCellX(gateWall, radius) : radius;
         CampWatchtowerLayout watchtower = watchtowerFor(shape, gateX, gateZ, radius, placed,
                 center, towerSide);
         CampWallPlan wall = CampWallPlan.of(shape, new Random(center.asLong()),
@@ -932,19 +933,37 @@ public final class CampSitePlanner {
     }
 
     /**
-     * Клетка южного края обвода для ворот: ближайшая к оси лагеря.
+     * Южная стена для ворот: самый длинный южный отрезок обвода.
      *
-     * <p>На квадратном дворе это ровно {@code radius}; у ступенчатого обвода
-     * южная строка короче, и клетку надо искать по нему.
+     * <p>Строка {@code shape.maxZ()} для этого не годится: у двора бывают
+     * выступы южнее основной стены (площадка под дерево), и ворота вставали
+     * на торец выступа шириной в пять клеток.
      */
-    private static int gateCellX(CampShape shape, int radius) {
-        int south = shape.maxZ();
-        int best = radius;
-        int bestDistance = Integer.MAX_VALUE;
-        for (int x = shape.minX(); x <= shape.maxX(); x++) {
-            if (!shape.contains(x, south)) {
+    private static CampShape.Segment gateWall(CampShape shape) {
+        CampShape.Segment best = null;
+        for (CampShape.Segment segment : shape.segments()) {
+            if (segment.side() != CampShape.Side.SOUTH
+                    || segment.length() < CampWallPlan.GATE_WIDTH) {
                 continue;
             }
+            if (best == null || segment.length() > best.length()) {
+                best = segment;
+            }
+        }
+        return best;
+    }
+
+    /**
+     * Клетка стены для створек: ближайшая к оси лагеря.
+     *
+     * <p>На квадратном дворе это ровно {@code radius}; у ступенчатого обвода
+     * стена короче, и клетку надо искать по ней.
+     */
+    private static int gateCellX(CampShape.Segment wall, int radius) {
+        int best = wall.from();
+        int bestDistance = Integer.MAX_VALUE;
+        for (int i = 0; i < wall.length(); i++) {
+            int x = wall.xAt(i);
             int distance = Math.abs(x - radius);
             if (distance < bestDistance) {
                 bestDistance = distance;
@@ -1003,6 +1022,14 @@ public final class CampSitePlanner {
         // две колонны рядом, а глухая панель проёма — внутри квадрата вышки.
         for (int x = gateX - 3; x <= gateX + 3; x++) {
             blocked.add(CampWatchtowerLayout.cellKey(x, gateZ));
+        }
+        // Карман вырезан ровно по габариту вышки, поэтому место в нём
+        // известно заранее: перебор обвода оставлен для старых лагерей без
+        // кармана. Иначе вышка садилась в угол кармана, а по его краям
+        // оставались огрызки обвода с лишними столбами.
+        CampWatchtowerLayout pocket = CampWatchtowerLayout.pocket(shape, towerSide);
+        if (pocket != null && !pocket.overlaps(blocked)) {
+            return pocket;
         }
         return CampWatchtowerLayout.choose(shape, blocked, center.asLong(), towerSide);
     }

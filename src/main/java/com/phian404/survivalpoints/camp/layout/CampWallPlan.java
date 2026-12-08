@@ -176,13 +176,29 @@ public final class CampWallPlan {
             int gateFrom = -1;
             int gateTo = -1;
             List<Integer> anchors = new ArrayList<>();
-            anchors.add(0);
-            if (tower != null && tower.segment().equals(segment)) {
-                // Вышка занимает пролёт целиком: опоры на краях её пяти клеток
-                // ставятся раскладкой, а не вышкой, поэтому рубец идёт ровно
-                // по её ногам.
-                anchors.add(tower.from());
-                anchors.add(tower.from() + CampWatchtowerLayout.FOOTPRINT - 1);
+            TreeSet<Integer> anchorCells = new TreeSet<>();
+            anchorCells.add(0);
+            if (tower != null) {
+                // Края квадрата вышки — границы пролётов на ЛЮБОМ отрезке,
+                // который её задевает, а не только на её собственном. Иначе
+                // последний столб перед ногой встаёт через клетку от неё, и
+                // на стене оказываются две колонны подряд без панели между
+                // ними. Якорь на краю квадрата снимает эту пару: пролёт
+                // кончается ровно у ноги, а сама нога — клетка вышки.
+                int firstCovered = -1;
+                int lastCovered = -1;
+                for (int i = 0; i <= last; i++) {
+                    if (tower.covers(segment.xAt(i), segment.zAt(i))) {
+                        if (firstCovered < 0) {
+                            firstCovered = i;
+                        }
+                        lastCovered = i;
+                    }
+                }
+                if (firstCovered >= 0) {
+                    anchorCells.add(firstCovered);
+                    anchorCells.add(lastCovered);
+                }
             }
             if (segment.equals(gateSegment) && last >= GATE_WIDTH - 1) {
                 int centered = (last - (GATE_WIDTH - 1)) / 2;
@@ -190,12 +206,12 @@ public final class CampWallPlan {
                         : Math.max(0, Math.min(gateIndex - (GATE_WIDTH - 1) / 2,
                                 last - (GATE_WIDTH - 1)));
                 gateTo = gateFrom + GATE_WIDTH - 1;
-                anchors.add(gateFrom);
-                anchors.add(gateTo);
+                anchorCells.add(gateFrom);
+                anchorCells.add(gateTo);
                 gate = new Gate(segment, gateFrom, gateTo);
             }
-            anchors.add(last);
-            anchors.sort(Integer::compareTo);
+            anchorCells.add(last);
+            anchors.addAll(anchorCells);
 
             List<Integer> postIndices = new ArrayList<>(anchors);
             for (int i = 1; i < anchors.size(); i++) {
@@ -207,6 +223,9 @@ public final class CampWallPlan {
             }
             for (int index : postIndices) {
                 if (towerBlocksPost(tower, segment, index, last)) {
+                    continue;
+                }
+                if (redundantEndPost(shape, segment, index, last)) {
                     continue;
                 }
                 long key = cellKey(segment, index);
@@ -239,6 +258,35 @@ public final class CampWallPlan {
         closeCornerSteps(shape, tower, gate, posts, panels, wires, sides);
         pruneLoosePanels(posts, panels, wires, sides);
         return new CampWallPlan(shape, posts, panels, wires, sides, gate, tower);
+    }
+
+    /**
+     * Опора на конце отрезка, которую уже несёт соседняя стена.
+     *
+     * <p>Короткий выступ обвода в две клетки требует опор на обоих концах:
+     * между ними нет ни одной панели, и на стене встают две колонны подряд.
+     * Если сразу за концом отрезка по той же линии лежит клетка двора, линия
+     * там продолжается — опора на конце лишняя, и на её месте встаёт панель.
+     * Так выступ читается как «столб, панель, столб», а не как сдвоенный
+     * столб. На выпуклом углу клетка за концом снаружи, и опора остаётся.
+     *
+     * @param shape   форма двора
+     * @param segment отрезок
+     * @param index   номер клетки на отрезке
+     * @param last    номер последней клетки отрезка
+     * @return {@code true}, если опору ставить не нужно
+     */
+    private static boolean redundantEndPost(CampShape shape, CampShape.Segment segment,
+                                            int index, int last) {
+        int step;
+        if (index == 0) {
+            step = -1;
+        } else if (index == last) {
+            step = 1;
+        } else {
+            return false;
+        }
+        return shape.contains(segment.xAt(index + step), segment.zAt(index + step));
     }
 
     /**
@@ -281,6 +329,9 @@ public final class CampWallPlan {
         }
         for (long[] corner : corners) {
             long cell = corner[0];
+            if (cell < 0) {
+                continue;
+            }
             if (!wall.add(cell)) {
                 continue;
             }
@@ -290,6 +341,40 @@ public final class CampWallPlan {
             if (side != null) {
                 sides.putIfAbsent(cell, side);
                 wires.add(cell);
+            }
+            absorbEndPosts(cell, posts, panels, wires, sides);
+        }
+    }
+
+    /**
+     * Убрать столб, оказавшийся вплотную к угловой опоре.
+     *
+     * <p>Угол ступени встаёт между концом одного отрезка и началом соседнего,
+     * и опора на конце оказывается через клетку от угловой — две колонны
+     * подряд без панели между ними. Такая опора становится панелью: линия
+     * стены продолжается до угла, а столб на углу остаётся один. Превращать
+     * можно только опору, за которой по той же линии уже идёт панель, иначе
+     * панель повиснет в воздухе.
+     */
+    private static void absorbEndPosts(long corner, TreeSet<Long> posts, TreeSet<Long> panels,
+                                       TreeSet<Long> wires, Map<Long, CampShape.Side> sides) {
+        int x = CampShape.keyX(corner);
+        int z = CampShape.keyZ(corner);
+        for (int[] step : new int[][] {{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+            long neighbour = CampShape.key(x + step[0], z + step[1]);
+            if (!posts.contains(neighbour)) {
+                continue;
+            }
+            long far = CampShape.key(x + step[0] * 2, z + step[1] * 2);
+            if (!panels.contains(far)) {
+                continue;
+            }
+            posts.remove(neighbour);
+            panels.add(neighbour);
+            wires.add(neighbour);
+            CampShape.Side side = sides.get(far);
+            if (side != null) {
+                sides.putIfAbsent(neighbour, side);
             }
         }
     }
@@ -314,25 +399,32 @@ public final class CampWallPlan {
         int[] alongZ = {x, z + dz};
         int rankX = cornerRank(shape, tower, gateCells, alongX[0], alongX[1]);
         int rankZ = cornerRank(shape, tower, gateCells, alongZ[0], alongZ[1]);
+        // Заплатка ставится только внутри двора. Снаружи она читается
+        // отдельным столбом в поле, а не углом стены, и именно так выглядели
+        // «лишние опоры» у вышки. Если обе клетки поворота снаружи, стык
+        // закрывать нечем — и не нужно: там выпуклый угол.
+        if (rankX != 0 && rankZ != 0) {
+            return -1;
+        }
         int[] pick = rankZ < rankX ? alongZ : alongX;
         return CampShape.key(pick[0], pick[1]);
     }
 
     /**
      * Насколько клетка годится в угол: сначала внутри двора и свободная, потом
-     * внутри двора (пусть и в теле вышки — там лежит её пол), в последнюю
-     * очередь снаружи. Снаружи ставим, только когда двор этот стык не
-     * содержит вовсе.
+     * внутри двора, в последнюю очередь снаружи. Клетки вышки и проёма ворот
+     * не годятся вовсе: там стоит шаблон или рама, и заплатка легла бы поверх
+     * ноги башни либо в створку.
      */
     private static int cornerRank(CampShape shape, CampWatchtowerLayout tower, Set<Long> gateCells,
                                   int x, int z) {
         if (gateCells.contains(CampShape.key(x, z))) {
             return Integer.MAX_VALUE;
         }
-        if (!shape.contains(x, z)) {
-            return tower != null && tower.covers(x, z) ? Integer.MAX_VALUE : 2;
+        if (tower != null && tower.covers(x, z)) {
+            return Integer.MAX_VALUE;
         }
-        return tower != null && tower.covers(x, z) ? 1 : 0;
+        return shape.contains(x, z) ? 0 : 2;
     }
 
     /**
