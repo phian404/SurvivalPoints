@@ -182,6 +182,7 @@ public final class CampSitePlanner {
         private final CampWallPlan wall;
         private final int tentOriginX;
         private final int tentOriginZ;
+        private final boolean treeModule;
 
         private Plan(BlockPos requestPos, BlockPos center, int radius, int gateLocalX, int gateLocalZ,
                      int floorY, int medianY,
@@ -194,7 +195,7 @@ public final class CampSitePlanner {
                      int[] surfaceAirY, BlockState[] surfaceStates,
                      CampSpanLayout.Spans spans, CampModuleGrid.Layout layout,
                      CampShape shape, CampShape worldShape, CampWallPlan wall,
-                     int tentOriginX, int tentOriginZ) {
+                     int tentOriginX, int tentOriginZ, boolean treeModule) {
             this.requestPos = requestPos;
             this.center = center;
             this.radius = radius;
@@ -223,6 +224,7 @@ public final class CampSitePlanner {
             this.wall = wall;
             this.tentOriginX = tentOriginX;
             this.tentOriginZ = tentOriginZ;
+            this.treeModule = treeModule;
         }
 
         /**
@@ -323,6 +325,18 @@ public final class CampSitePlanner {
         /** Северо-западная клетка плаца под палатки по Z. */
         public int getTentOriginZ() {
             return this.tentOriginZ;
+        }
+
+        /**
+         * Есть ли в лагере площадка под дерево.
+         *
+         * <p>Дерево выпадает не в каждом лагере: площадка занимает пять на
+         * пять клеток у южной стены, и в тесном дворе её просто некуда
+         * вырезать. Признак считается от центра лагеря, поэтому повторная
+         * генерация того же места даёт тот же ответ.
+         */
+        public boolean hasTreeModule() {
+            return this.treeModule;
         }
 
         /** Сторона периметра в блоках ({@code 2*radius+1}). */
@@ -886,7 +900,12 @@ public final class CampSitePlanner {
         // Вышку ставим с противоположной плацу стороны: иначе карман под неё
         // съел бы клетки, на которых стоит проулок палаток.
         CampShape.Side towerSide = layout.westSide() ? CampShape.Side.EAST : CampShape.Side.WEST;
-        CampShape shape = CampModuleGrid.courtyard(placed, radius, gap, towerSide, plaza);
+        // Дерево-модуль выпадает в одном лагере из четырёх: площадка 5x5 у
+        // южной стены — украшение, а не необходимость, и в тесном дворе она
+        // отнимает место у прохода.
+        boolean treeModule = new Random(center.asLong() ^ 0x7A2EL).nextInt(4) == 0;
+        CampShape shape = CampModuleGrid.courtyard(placed, radius, gap, towerSide, plaza,
+                treeModule);
         // Ворота — на южном крае обвода, ближе к оси лагеря: у ступенчатого
         // двора южная строка короче квадратной, и клетку (radius, side) там
         // просто нет.
@@ -929,7 +948,7 @@ public final class CampSitePlanner {
                 farmPos, storagePos, warehousePos, watchtower,
                 surfaceAirY, surfaceStates, spansFor(side, radius, center), layout,
                 shape, toWorldShape(shape, center, radius, layoutRotation), wall,
-                plaza.x(), plaza.z());
+                plaza.x(), plaza.z(), treeModule);
     }
 
     /**

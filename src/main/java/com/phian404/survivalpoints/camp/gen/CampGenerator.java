@@ -3,6 +3,7 @@ package com.phian404.survivalpoints.camp.gen;
 import com.phian404.survivalpoints.camp.CampManager;
 import com.phian404.survivalpoints.camp.CampTents;
 import com.phian404.survivalpoints.camp.CampTuning;
+import com.phian404.survivalpoints.camp.block.CampGateBlock;
 import com.phian404.survivalpoints.camp.block.fence.PostBlock;
 import com.phian404.survivalpoints.camp.block.fence.SectionBlock;
 import com.phian404.survivalpoints.camp.block.fence.WireSectionBlock;
@@ -27,6 +28,7 @@ import com.phian404.survivalpoints.entity.BaseGuardianEntity;
 import com.phian404.survivalpoints.init.ModBlocks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
@@ -34,6 +36,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.LadderBlock;
+import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlaceSettings;
@@ -74,6 +77,18 @@ import static com.phian404.survivalpoints.camp.CampTuning.WORKSHOP_SLOT_PREFIX;
  * ({@link CampSitePlanner#plan}): здесь уже нет причин отказа — только застройка.
  */
 public class CampGenerator {
+
+    /**
+     * Рабочие станции TaCZ, под которыми в мастерской нужен дёрн.
+     *
+     * <p>В 1.2.0 это {@code gun_smith_table}, три варианта верстака
+     * {@code workbench_a/b/c} и ящики с патронами {@code ammo_storage*}.
+     * Проверяется пространство имён вместе с именем пути: блоки мода без
+     * верстака (pegboard, витрина) дёрн под собой не получают.
+     */
+    private static final Set<String> TACZ_WORKBENCHES = Set.of(
+            "gun_smith_table", "workbench_a", "workbench_b", "workbench_c",
+            "ammo_storage", "ammo_storage_gold", "ammo_storage_diamond");
 
     /**
      * Высота периметра в блоках над полом двора.
@@ -236,6 +251,9 @@ public class CampGenerator {
 
         generatePerimeter(level, plan);
         placeDefaultModules(level, plan, record);
+        // Верстаки TaCZ стоят в мастерской на каменном полу: под ними должен
+        // быть дёрн, иначе рабочее место выглядит вырезанным из пола.
+        grassUnderWorkbenches(level, plan);
         // Забор между опорами вышки — только после модулей: шаблон вышки
         // приносит на линию стены воздух и стёр бы панели, поставленные раньше.
         // Сторона — последняя клетка периметра, как у остальных стен: с
@@ -267,6 +285,35 @@ public class CampGenerator {
         // Последним: проволока, под которой нет полотна, висит в воздухе —
         // на скриншотах это обрывки над дорожкой и за последней опорой.
         pruneDanglingWires(level, plan, plan.getFloorY());
+        // И порог калитки: он должен быть тропинкой в конце генерации, а не
+        // только на момент постановки створки. Поздние проходы (зелень,
+        // пересчёт форм, перегенерация соседнего слота) меняют грунт под
+        // дверью, и она слетает при первом же обновлении соседей.
+        restoreGateThreshold(level, plan);
+    }
+
+    /**
+     * Тропинка под калиткой и живая створка в конце генерации.
+     *
+     * <p>Дверь стоит на {@code dirt_path}: она на 1/16 блока ниже дёрна, и
+     * ванильная дверь на ней не держится — {@link CampGateBlock} разрешает
+     * такую опору явно. Но если грунт под створкой позже заменить, дверь
+     * всё равно исчезнет при обновлении блока снизу. Поэтому порог
+     * восстанавливается после всех проходов, а пропавшая створка ставится
+     * заново — проём не должен остаться открытым.
+     *
+     * @param level серверный уровень
+     * @param plan  план застройки
+     */
+    private static void restoreGateThreshold(ServerLevel level, CampSitePlanner.Plan plan) {
+        BlockPos gate = plan.getGatePos();
+        BlockPos ground = gate.below();
+        if (!level.getBlockState(ground).is(Blocks.DIRT_PATH)) {
+            level.setBlock(ground, Blocks.DIRT_PATH.defaultBlockState(), Block.UPDATE_CLIENTS);
+        }
+        if (level.getBlockState(gate).isAir() && level.getBlockState(gate.above()).isAir()) {
+            placeGateLeaf(level, gate, plan.getGateFacing(), DoorHingeSide.LEFT);
+        }
     }
 
     /** Клетки проёма ворот: их проволока держится на раме, а не на панели. */
@@ -393,8 +440,6 @@ public class CampGenerator {
         int gateLocalX = plan.getGateLocalX();
         int gateLocalZ = plan.getGateLocalZ();
         int heartLocalZ = plan.getHeartPathLocalZ();
-        int farmLocalX = plan.getFarmLocalX();
-        int farmLocalZ = plan.getFarmLocalZ();
 
         // Дорожки описаны в локальной сетке и переносятся в мир тем же
         // поворотом, что и вся геометрия. Поэтому рисунок двора при любой
@@ -418,12 +463,16 @@ public class CampGenerator {
             setPath(level, record, plan, cell.x(), cell.z(), floorY);
         }
 
-        // 2. Ответвление к ферме: по колонке ворот до строки перед входом,
-        //    затем по этой строке к оси фермы. Вход фермы смотрит на юг,
-        //    поэтому последняя клетка лежит снаружи габарита модуля.
-        for (CampPathLayout.Cell cell : CampPathLayout.gateToFarmEntrance(gateLocalX,
-                farmLocalX, gateLocalZ, farmLocalZ)) {
-            setPath(level, record, plan, cell.x(), cell.z(), floorY);
+        // 2. Ответвления к входам модулей: по колонке ворот до строки перед
+        //    входом, затем по этой строке к оси модуля. Вход любого шаблона
+        //    смотрит на юг, поэтому последняя клетка лежит снаружи габарита.
+        //    Раньше так подводили только ферму, и склад, ангар и мастерская
+        //    стояли без тропинки — к ним шли по траве.
+        for (CampModuleGrid.ModuleCell module : plan.getModules()) {
+            for (CampPathLayout.Cell cell : CampPathLayout.gateToModuleEntrance(gateLocalX,
+                    module.centerX(), gateLocalZ, module.centerZ())) {
+                setPath(level, record, plan, cell.x(), cell.z(), floorY);
+            }
         }
 
         // 3. От костра к проулку палаток: без этой ветки палатки стояли в
@@ -990,6 +1039,43 @@ public class CampGenerator {
     }
 
     /**
+     * Дёрн под верстаками TaCZ.
+     *
+     * <p>Шаблон мастерской кладёт под рабочие станции камень: у себя автор
+     * строил их на земле, а в лагере пол модуля каменный. Проход ищет блоки
+     * {@code tacz:gun_smith_table} и {@code tacz:ammo_workbench} в габаритах
+     * модулей и меняет блок под ними на траву. Если TaCZ не установлен,
+     * сравнение с чужим id просто ничего не находит.
+     *
+     * @param level серверный уровень
+     * @param plan  план застройки
+     */
+    private static void grassUnderWorkbenches(ServerLevel level, CampSitePlanner.Plan plan) {
+        int floorY = plan.getFloorY();
+        for (CampModuleGrid.ModuleCell module : plan.getModules()) {
+            for (int dx = 0; dx < CampModuleGrid.MODULE_WIDTH; dx++) {
+                for (int dz = 0; dz < CampModuleGrid.MODULE_WIDTH; dz++) {
+                    for (int dy = 0; dy <= 3; dy++) {
+                        BlockPos pos = plan.localToWorld(module.x() + dx, module.z() + dz,
+                                floorY + dy);
+                        BlockState state = level.getBlockState(pos);
+                        ResourceLocation id = BuiltInRegistries.BLOCK.getKey(state.getBlock());
+                        if (!"tacz".equals(id.getNamespace())
+                                || !TACZ_WORKBENCHES.contains(id.getPath())) {
+                            continue;
+                        }
+                        BlockPos ground = pos.below();
+                        if (!level.getBlockState(ground).is(Blocks.GRASS_BLOCK)) {
+                            level.setBlock(ground, Blocks.GRASS_BLOCK.defaultBlockState(),
+                                    Block.UPDATE_CLIENTS);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /**
      * Шаг 3: проволока на ярусе 2 — поверх панелей и над опорами.
      *
      * <p>Линия непрерывная: проволока накрывает и столб (столб занимает ярусы
@@ -1283,13 +1369,17 @@ public class CampGenerator {
     private static void placeWorkshops(ServerLevel level, CampSavedData data, CampRecord record,
                                        CampSitePlanner.Plan plan) {
         int index = 0;
+        // У левой стены мастерская зеркалится: печь и верстак прижаты к одной
+        // стороне модуля, и без отражения они встают вплотную к забору, а не
+        // к правой стене комнаты.
+        Mirror mirror = plan.getLayout().westSide() ? Mirror.LEFT_RIGHT : Mirror.NONE;
         for (CampWorkshopLayout.Placement placement
                 : CampWorkshopLayout.placements(workshopRooms(plan))) {
             BlockPos base = plan.localToWorld(placement.x(), placement.z(), plan.getFloorY() - 1);
             fillModuleBase(level, base, WORKSHOP_ID, plan.getWorkshopRotation());
             CampStructurePlacer.placeModule(level, data, record,
                     WORKSHOP_SLOT_PREFIX + index++, WORKSHOP_ID, 0, base,
-                    plan.getWorkshopRotation());
+                    plan.getWorkshopRotation(), mirror);
         }
     }
 

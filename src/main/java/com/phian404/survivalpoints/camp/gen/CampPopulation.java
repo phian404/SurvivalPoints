@@ -153,6 +153,12 @@ public final class CampPopulation {
                 if (lx < 1 || lz < 1 || lx >= plan.getSide() - 1 || lz >= plan.getSide() - 1) {
                     continue;
                 }
+                // Двор — не квадрат: у ступенчатого обвода углы вырезаны, и
+                // проверка по стороне пускала жителя за забор. Спавн только
+                // по клеткам формы.
+                if (!plan.getShape().contains(lx, lz)) {
+                    continue;
+                }
                 BlockPos pos = plan.localToWorld(lx, lz, plan.getFloorY());
                 if (isSafe(level, record, pos, placed)) {
                     return pos;

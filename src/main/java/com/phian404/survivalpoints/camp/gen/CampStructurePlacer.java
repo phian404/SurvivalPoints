@@ -126,6 +126,24 @@ public final class CampStructurePlacer {
     public static PlacementResult placeModule(ServerLevel level, CampSavedData data, CampRecord record,
                                               String slotId, ResourceLocation moduleId, int levelY,
                                               BlockPos origin, Rotation rotation) {
+        return placeModule(level, data, record, slotId, moduleId, levelY, origin, rotation,
+                Mirror.NONE);
+    }
+
+    /**
+     * Разместить модуль с отражением.
+     *
+     * <p>Отражение нужно модулям, которые стоят у противоположной стены: у
+     * мастерской печь и верстак прижаты к одной стороне, и у левой стены они
+     * оказываются у самого забора. {@link Mirror#LEFT_RIGHT} переставляет их
+     * к правой стороне, не трогая вход: он смотрит на юг, а зеркало по X
+     * направление на север/юг не меняет.
+     *
+     * @param mirror отражение шаблона
+     */
+    public static PlacementResult placeModule(ServerLevel level, CampSavedData data, CampRecord record,
+                                              String slotId, ResourceLocation moduleId, int levelY,
+                                              BlockPos origin, Rotation rotation, Mirror mirror) {
         Optional<StructureTemplate> loaded = level.getStructureManager().get(moduleId);
         if (loaded.isEmpty()) {
             return PlacementResult.failure("Шаблон " + moduleId + " не найден");
@@ -138,7 +156,7 @@ public final class CampStructurePlacer {
 
         // Настройки одинаковы для поиска маркеров и для размещения: координаты
         // маркеров, найденные с другими настройками, после поворота уехали бы.
-        StructurePlaceSettings settings = newSettings(rotation);
+        StructurePlaceSettings settings = newSettings(rotation, mirror);
 
         // Размещение идёт от УГЛА габарита, а вызывающий думает «поставить в
         // точку». Без поправки шаблон 5×5 от точки (x,z) занимает x..x+4 и
@@ -224,10 +242,10 @@ public final class CampStructurePlacer {
      * @param rotation поворот шаблона
      * @return настройки размещения
      */
-    private static StructurePlaceSettings newSettings(Rotation rotation) {
+    private static StructurePlaceSettings newSettings(Rotation rotation, Mirror mirror) {
         return new StructurePlaceSettings()
                 .setRotation(rotation)
-                .setMirror(Mirror.NONE)
+                .setMirror(mirror)
                 .setIgnoreEntities(true);
     }
 

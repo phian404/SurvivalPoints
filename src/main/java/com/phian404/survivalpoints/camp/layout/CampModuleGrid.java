@@ -391,6 +391,22 @@ public final class CampModuleGrid {
      */
     public static CampShape courtyard(List<ModuleCell> cells, int radius, int gap,
                                       CampShape.Side towerSide, CampShape.Rect plaza) {
+        return courtyard(cells, radius, gap, towerSide, plaza, true);
+    }
+
+    /**
+     * Двор с плацем и, по желанию, площадкой под дерево.
+     *
+     * <p>Дерево — необязательный модуль: оно украшает двор, но занимает
+     * пять на пять клеток у южной стены, поэтому выпадает не в каждом лагере.
+     * Решение принимает планировщик от сида, а здесь оно только применяется:
+     * форма либо получает площадку, либо остаётся без неё.
+     *
+     * @param tree     вырезать ли площадку под дерево
+     */
+    public static CampShape courtyard(List<ModuleCell> cells, int radius, int gap,
+                                      CampShape.Side towerSide, CampShape.Rect plaza,
+                                      boolean tree) {
         if (cells.isEmpty()) {
             throw new IllegalArgumentException("двор без модулей");
         }
@@ -463,7 +479,7 @@ public final class CampModuleGrid {
             return base;
         }
         CampShape shape = base.withRect(pocketRect(base, towerSide));
-        if (plaza == null) {
+        if (plaza == null || !tree) {
             // Без плаца палаток нет и площадке под дерево не от чего
             // отсчитываться: она ставится планировщиком, который плац знает.
             return shape;

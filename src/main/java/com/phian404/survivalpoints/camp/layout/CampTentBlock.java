@@ -34,6 +34,9 @@ public final class CampTentBlock {
     /** Колонка веток западного ряда. */
     private static final int BRANCH_WEST = TRUNK - 1;
 
+    /** Колонка веток восточного ряда: от ствола к палаткам, что стоят вплотную. */
+    private static final int BRANCH_EAST = TRUNK + 1;
+
     private CampTentBlock() {
     }
 
@@ -58,7 +61,7 @@ public final class CampTentBlock {
     }
 
     /**
-     * Клетки дорожки: ствол по оси блока и ветки к западным палаткам.
+     * Клетки дорожки: ствол по оси блока и ветки к палаткам обоих рядов.
      *
      * @param x0 северо-западная клетка блока
      * @param z0 северо-западная клетка блока
@@ -72,6 +75,11 @@ public final class CampTentBlock {
         cells.add(new int[]{x0 + BRANCH_WEST, z0 + 1});
         cells.add(new int[]{x0 + BRANCH_WEST, z0 + 4});
         cells.add(new int[]{x0 + BRANCH_WEST, z0 + 7});
+        // Восточные палатки стоят вплотную к стволу, и ветки у них нет вовсе:
+        // вход открывался прямо на траву. Клетка перед входом — та же ветка,
+        // только в одну клетку.
+        cells.add(new int[]{x0 + BRANCH_EAST, z0 + 2});
+        cells.add(new int[]{x0 + BRANCH_EAST, z0 + 6});
         return List.copyOf(cells);
     }
 

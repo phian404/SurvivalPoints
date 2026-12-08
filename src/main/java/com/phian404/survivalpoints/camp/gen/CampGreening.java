@@ -13,7 +13,9 @@ import net.minecraft.world.level.biome.Biomes;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.BonemealableBlock;
+import net.minecraft.world.level.block.DoublePlantBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 
 /**
  * Зелень лагеря: дерево-модуль и костная мука по двору.
@@ -35,10 +37,10 @@ public final class CampGreening {
     private static final int SAPLING_TRIES = 12;
 
     /** Сколько клеток двора получают костную муку за один лагерь. */
-    private static final int BONEMEAL_BUDGET = 56;
+    private static final int BONEMEAL_BUDGET = 26;
 
     /** Доля клеток с дёрном, до которых доходит костная мука. */
-    private static final float BONEMEAL_CHANCE = 0.30F;
+    private static final float BONEMEAL_CHANCE = 0.16F;
 
     private CampGreening() {
     }
@@ -57,6 +59,10 @@ public final class CampGreening {
         RandomSource random = RandomSource.create(plan.getCenter().asLong() ^ 0x5EEDL);
         plantTree(level, plan, random);
         greenCourtyard(level, plan, random);
+        // Мулка поднимает и высокую траву: два блока в лагере читаются как
+        // бурьян, а не как ухоженный двор. Верхняя половина снимается, нижняя
+        // становится обычной травой — рисунок остаётся, высота уходит.
+        trimTallGrass(level, plan);
     }
 
     /**
@@ -73,7 +79,7 @@ public final class CampGreening {
      * модуль читается как ошибка генерации, а кривое дерево — как лес.
      */
     private static void plantTree(ServerLevel level, CampSitePlanner.Plan plan, RandomSource random) {
-        if (plan.getWatchtowerLayout() == null) {
+        if (plan.getWatchtowerLayout() == null || !plan.hasTreeModule()) {
             return;
         }
         CampShape.Rect plot = CampModuleGrid.treePlot(plan.getShape(),
@@ -167,6 +173,33 @@ public final class CampGreening {
             }
             grow(level, ground, random);
             budget--;
+        }
+    }
+
+    /**
+     * Снять высокую траву: верхняя половина в воздух, нижняя — в обычную траву.
+     *
+     * <p>Костная мука поднимает {@code tall_grass} двумя блоками, и такой
+     * куст закрывает обзор через двор. Проверяется весь двор, а не только
+     * клетки, получившие муку: куст вырастает и на соседних клетках, а
+     * повторная генерация могла оставить его от прошлого прохода.
+     *
+     * @param level серверный уровень
+     * @param plan  план застройки
+     */
+    private static void trimTallGrass(ServerLevel level, CampSitePlanner.Plan plan) {
+        int floorY = plan.getFloorY();
+        for (int[] cell : plan.getShape().cells()) {
+            for (int dy = 0; dy <= 1; dy++) {
+                BlockPos pos = plan.localToWorld(cell[0], cell[1], floorY + dy);
+                BlockState state = level.getBlockState(pos);
+                if (!state.is(Blocks.TALL_GRASS)) {
+                    continue;
+                }
+                boolean lower = state.getValue(DoublePlantBlock.HALF) == DoubleBlockHalf.LOWER;
+                level.setBlock(pos, lower ? Blocks.GRASS.defaultBlockState()
+                        : Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+            }
         }
     }
 

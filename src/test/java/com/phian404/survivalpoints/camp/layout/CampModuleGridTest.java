@@ -325,7 +325,7 @@ class CampModuleGridTest {
         for (int[] cell : CampTentBlock.paths(x0, z0)) {
             path.add(key(cell[0], cell[1]));
         }
-        assertEquals(CampTentBlock.HEIGHT + 3, path.size(), "ствол и три ветки без повторов");
+        assertEquals(CampTentBlock.HEIGHT + 5, path.size(), "ствол и пять веток без повторов");
         for (int z = z0; z < z0 + CampTentBlock.HEIGHT; z++) {
             assertTrue(path.contains(key(CampTentBlock.trunkX(x0), z)),
                     "ствол идёт по всей высоте блока, z=" + z);

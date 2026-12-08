@@ -10,6 +10,7 @@ import com.phian404.survivalpoints.init.ModBlocks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -43,15 +44,18 @@ public final class CampTents {
      * формы двора), работает прежняя расстановка по кольцу.
      */
     public static void place(ServerLevel level, CampSitePlanner.Plan plan, CampRecord record) {
-        if (record.getCourtyard() != null && placeAlley(level, plan, record)) {
+        // Цвет палатки выбирается от центра лагеря: у одного лагеря набор
+        // всегда одинаковый, а у соседнего — другой.
+        RandomSource random = RandomSource.create(plan.getCenter().asLong() ^ 0x7E47L);
+        if (record.getCourtyard() != null && placeAlley(level, plan, record, random)) {
             return;
         }
-        placeRing(level, record, plan.getFloorY());
+        placeRing(level, record, plan.getFloorY(), random);
     }
 
     /** Проулок: ствол дорожки, пять палаток вдоль него и бочка. */
     private static boolean placeAlley(ServerLevel level, CampSitePlanner.Plan plan,
-                                      CampRecord record) {
+                                      CampRecord record, RandomSource random) {
         int floorY = plan.getFloorY();
         int x0 = plan.getTentOriginX();
         int z0 = plan.getTentOriginZ();
@@ -67,7 +71,7 @@ public final class CampTents {
         }
         for (int i = 0; i < spots.size(); i++) {
             BlockPos pos = spots.get(i);
-            BlockState tent = tentFor(i)
+            BlockState tent = tentFor(random)
                     .defaultBlockState()
                     .setValue(TentBlock.FACING, facingCenter(pos, trunk));
             level.setBlock(pos, tent, Block.UPDATE_ALL);
@@ -97,7 +101,8 @@ public final class CampTents {
     /** Бочка у проулка не ставится: её клетка упиралась в калитку. */
 
     /** Прежняя расстановка по кольцу: запасной путь для старых лагерей. */
-    private static void placeRing(ServerLevel level, CampRecord record, int floorY) {
+    private static void placeRing(ServerLevel level, CampRecord record, int floorY,
+                                  RandomSource random) {
         BlockPos center = record.getCenter();
         int radius = Math.max(3, record.getRadius() - 2);
         int placed = 0;
@@ -122,7 +127,7 @@ public final class CampTents {
                     if (!canPlaceTent(level, pos)) {
                         continue;
                     }
-                    BlockState tent = tentFor(placed)
+                    BlockState tent = tentFor(random)
                             .defaultBlockState()
                             .setValue(TentBlock.FACING, facingCenter(pos, center));
                     level.setBlock(pos, tent, Block.UPDATE_ALL);
@@ -221,8 +226,14 @@ public final class CampTents {
         return true;
     }
 
-    private static Block tentFor(int index) {
-        return switch (index % 3) {
+    /**
+     * Цвет палатки: три варианта, выбор случайный, но от сида лагеря.
+     *
+     * <p>Раньше цвет шёл по номеру палатки: пять штук всегда давали чёрную,
+     * зелёную, красную, чёрную, зелёную — одинаковый ряд в каждом лагере.
+     */
+    private static Block tentFor(RandomSource random) {
+        return switch (random.nextInt(3)) {
             case 1 -> ModBlocks.TENT_GREEN.get();
             case 2 -> ModBlocks.TENT_RED.get();
             default -> ModBlocks.TENT_BLACK.get();

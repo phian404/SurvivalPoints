@@ -123,14 +123,33 @@ public final class CampPathLayout {
      * @return клетки от колонки ворот до оси фермы без повторов
      */
     public static List<Cell> gateToFarmEntrance(int gateX, int farmX, int side, int farmZ) {
+        return gateToModuleEntrance(gateX, farmX, side, farmZ);
+    }
+
+    /**
+     * Ответвление от колонки ворот к входу любого модуля: буквой Г.
+     *
+     * <p>Вход шаблона лежит на южной стене модуля, поэтому последняя клетка
+     * встаёт вплотную к нему снаружи габарита — на строку
+     * {@link #FARM_ENTRANCE_OFFSET} южнее центра. Раньше так подводили только
+     * ферму, и склад, ангар и мастерская стояли без тропинки: к ним шли по
+     * траве.
+     *
+     * @param gateX   колонка ворот
+     * @param moduleX колонка центра модуля
+     * @param side    сторона двора в клетках
+     * @param moduleZ строка центра модуля
+     * @return клетки от колонки ворот до оси модуля без повторов
+     */
+    public static List<Cell> gateToModuleEntrance(int gateX, int moduleX, int side, int moduleZ) {
         List<Cell> cells = new ArrayList<>();
-        int row = farmZ + FARM_ENTRANCE_OFFSET;
+        int row = moduleZ + FARM_ENTRANCE_OFFSET;
         for (int z = side - 1; z >= row; z--) {
             cells.add(new Cell(gateX, z));
         }
-        if (farmX != gateX) {
-            int step = Integer.compare(farmX, gateX);
-            for (int x = gateX + step; x != farmX + step; x += step) {
+        if (moduleX != gateX) {
+            int step = Integer.compare(moduleX, gateX);
+            for (int x = gateX + step; x != moduleX + step; x += step) {
                 cells.add(new Cell(x, row));
             }
         }
