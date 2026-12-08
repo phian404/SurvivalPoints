@@ -293,6 +293,9 @@ public class CampGenerator {
         // Последним: проволока, под которой нет полотна, висит в воздухе —
         // на скриншотах это обрывки над дорожкой и за последней опорой.
         pruneDanglingWires(level, plan, plan.getFloorY());
+        // И наконечники на опоры: их место освобождается только после того, как
+        // вышка и шаблоны встали — иначе оголовок ушёл бы внутрь башни.
+        placePostTips(level, plan, plan.getFloorY());
         // И порог калитки: он должен быть тропинкой в конце генерации, а не
         // только на момент постановки створки. Поздние проходы (зелень,
         // пересчёт форм, перегенерация соседнего слота) меняют грунт под
@@ -652,6 +655,41 @@ public class CampGenerator {
 
         // === 4. Створка ворот, перемычка и проволока над проёмом ===
         placeGate(level, plan, floorY);
+    }
+
+    /**
+     * Наконечник на каждую опору периметра: углы двора и столбы пролётов.
+     *
+     * <p>Клетку над верхушкой столба забирает проволока, поэтому оголовок
+     * ставится в первую свободную клетку над ней: у обычной опоры это ярус 3,
+     * у стоек проёма, поднятых на два блока, — ярус 4.
+     *
+     * @param level  серверный уровень
+     * @param plan   план
+     * @param floorY ярус пола двора
+     */
+    private static void placePostTips(ServerLevel level, CampSitePlanner.Plan plan, int floorY) {
+        for (int[] cell : plan.getWall().posts()) {
+            int y = floorY + 2;
+            while (y <= floorY + 4) {
+                BlockPos pos = plan.localToWorld(cell[0], cell[1], y);
+                BlockState here = level.getBlockState(pos);
+                if (here.isAir()) {
+                    level.setBlock(pos, ModBlocks.POST_TIP.get().defaultBlockState(),
+                            Block.UPDATE_CLIENTS);
+                    break;
+                }
+                // Проволоку и верхние блоки самой опоры проходим насквозь:
+                // у стоек проёма столб поднят на два блока выше стены. Любой
+                // другой блок над столбом — чужая постройка (вышка), её не
+                // трогаем и оголовок внутрь не ставим.
+                if (!(here.getBlock() instanceof WireSectionBlock
+                        || here.getBlock() instanceof PostBlock)) {
+                    break;
+                }
+                y++;
+            }
+        }
     }
 
     /** Ось клеток стены: северная и южная идут по X, западная и восточная — по Z. */

@@ -23,6 +23,7 @@ public class ModCreativeTabs {
                         output.accept(ModItems.BARREL_ITEM.get());
                         output.accept(ModItems.PLANK_LADDER_ITEM.get());
                         output.accept(ModItems.POST_ITEM.get());
+                        output.accept(ModItems.POST_TIP_ITEM.get());
                         output.accept(ModItems.PLANK_SECTION_ITEM.get());
                         output.accept(ModItems.WIRE_SECTION_ITEM.get());
                         output.accept(ModItems.MESH_SECTION_ITEM.get());

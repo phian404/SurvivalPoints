@@ -1,6 +1,7 @@
 {
   "itemGroup.survivalpoints": "SurvivalPoints",
   "block.survivalpoints.post": "Столб ограждения",
+  "block.survivalpoints.post_tip": "Наконечник столба",
   "block.survivalpoints.plank_section": "Секция из досок",
   "block.survivalpoints.wire_section": "Секция колючей проволоки",
   "block.survivalpoints.mesh_section": "Секция сетки",

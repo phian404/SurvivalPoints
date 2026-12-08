@@ -11,6 +11,7 @@ import com.phian404.survivalpoints.camp.block.TentBlock;
 import com.phian404.survivalpoints.camp.block.fence.MeshSectionBlock;
 import com.phian404.survivalpoints.camp.block.fence.PlankSectionBlock;
 import com.phian404.survivalpoints.camp.block.fence.PostBlock;
+import com.phian404.survivalpoints.camp.block.fence.PostTipBlock;
 import com.phian404.survivalpoints.camp.block.fence.SheetSectionBlock;
 import com.phian404.survivalpoints.camp.block.fence.WireSectionBlock;
 import net.minecraft.world.level.block.Block;
@@ -73,6 +74,10 @@ public final class ModBlocks {
 
     /** Опора периметра: обтёсанное бревно 8×8 px, стекуется вертикально. */
     public static final RegistryObject<Block> POST = BLOCKS.register("post", PostBlock::new);
+
+    /** Наконечник опоры: оголовок 8×8×10 px на верхушку столба. */
+    public static final RegistryObject<Block> POST_TIP =
+            BLOCKS.register("post_tip", PostTipBlock::new);
 
     /** Секция из досок: две доски с просветом, коллизия — забор 1.5 блока. */
     public static final RegistryObject<Block> PLANK_SECTION =

@@ -94,6 +94,7 @@ public class CampGenerationGameTests {
             expectNoDiagonalSteps(helper, level, plan);
             expectNoHolesInWall(helper, level, plan);
             expectNoDanglingWire(helper, level, plan);
+            expectPostTips(helper, level, plan);
             expectCourtyardFloor(helper, level, plan);
             expectGateIsClosed(helper, level, plan);
             expectGateMesh(helper, level, plan);
@@ -529,6 +530,51 @@ public class CampGenerationGameTests {
         if (!dangling.isEmpty()) {
             helper.fail("проволока висит без полотна: " + dangling);
         }
+    }
+
+    /**
+     * На каждой опоре периметра стоит наконечник.
+     *
+     * <p>Оголовок ищется в трёх клетках над опорой: клетку яруса 2 занимает
+     * проволока, а стойки проёма подняты на два блока, поэтому наконечник
+     * оказывается на ярусе 3 или 4. Опоры под вышкой пропускаются — её
+     * шаблон забирает клетки над столбом под себя, и наконечник там не наш
+     * (иначе он оказался бы внутри башни).
+     */
+    private static void expectPostTips(GameTestHelper helper, ServerLevel level,
+                                       CampSitePlanner.Plan plan) {
+        int floorY = plan.getFloorY();
+        int posts = 0;
+        List<String> bare = new ArrayList<>();
+        for (int[] cell : plan.getWall().posts()) {
+            posts++;
+            boolean tipped = false;
+            for (int y = 2; y <= 4 && !tipped; y++) {
+                tipped = level.getBlockState(plan.localToWorld(cell[0], cell[1], floorY + y))
+                        .is(ModBlocks.POST_TIP.get());
+            }
+            if (!tipped && !hasTowerBodyAbove(level, plan, cell, floorY)) {
+                bare.add(cell[0] + "," + cell[1]);
+            }
+        }
+        if (posts == 0) {
+            helper.fail("опор периметра нет — наконечники проверить негде");
+            return;
+        }
+        if (!bare.isEmpty()) {
+            helper.fail("опоры без наконечника: " + bare);
+        }
+    }
+
+    /** Клетки над опорой заняты вышкой, а не пустотой: наконечника там не будет. */
+    private static boolean hasTowerBodyAbove(ServerLevel level, CampSitePlanner.Plan plan,
+                                             int[] cell, int floorY) {
+        for (int y = 2; y <= 4; y++) {
+            if (level.getBlockState(plan.localToWorld(cell[0], cell[1], floorY + y)).isAir()) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**

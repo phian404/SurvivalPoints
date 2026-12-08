@@ -54,6 +54,9 @@ public final class ModItems {
     public static final RegistryObject<Item> POST_ITEM =
             ITEMS.register("post", () -> new BlockItem(ModBlocks.POST.get(), new Item.Properties()));
 
+    public static final RegistryObject<Item> POST_TIP_ITEM =
+            ITEMS.register("post_tip", () -> new BlockItem(ModBlocks.POST_TIP.get(), new Item.Properties()));
+
     public static final RegistryObject<Item> PLANK_SECTION_ITEM =
             ITEMS.register("plank_section",
                     () -> new BlockItem(ModBlocks.PLANK_SECTION.get(), new Item.Properties()));
