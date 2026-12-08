@@ -247,16 +247,27 @@ class CampWallPlanTest {
         CampShape.Rect plaza = CampModuleGrid.tentPlaza(placed, layout.westSide(), gap);
         CampShape.Side towerSide = layout.westSide() ? CampShape.Side.EAST : CampShape.Side.WEST;
         CampShape shape = CampModuleGrid.courtyard(placed, radius, gap, towerSide, plaza);
-        int gateZ = shape.maxZ();
-        int gateX = radius;
-        int bestDistance = Integer.MAX_VALUE;
-        for (int x = shape.minX(); x <= shape.maxX(); x++) {
-            if (!shape.contains(x, gateZ)) {
+        // Ворота — на самом длинном южном отрезке: у двора бывает выступ
+        // южнее основной стены, и строка maxZ дала бы торец этого выступа.
+        CampShape.Segment gateWall = null;
+        for (CampShape.Segment segment : shape.segments()) {
+            if (segment.side() != CampShape.Side.SOUTH
+                    || segment.length() < CampWallPlan.GATE_WIDTH) {
                 continue;
             }
-            if (Math.abs(x - radius) < bestDistance) {
-                bestDistance = Math.abs(x - radius);
-                gateX = x;
+            if (gateWall == null || segment.length() > gateWall.length()) {
+                gateWall = segment;
+            }
+        }
+        int gateZ = gateWall == null ? shape.maxZ() : gateWall.fixed();
+        int gateX = radius;
+        int bestDistance = Integer.MAX_VALUE;
+        if (gateWall != null) {
+            for (int i = 0; i < gateWall.length(); i++) {
+                if (Math.abs(gateWall.xAt(i) - radius) < bestDistance) {
+                    bestDistance = Math.abs(gateWall.xAt(i) - radius);
+                    gateX = gateWall.xAt(i);
+                }
             }
         }
         Set<Long> blocked = new HashSet<>();

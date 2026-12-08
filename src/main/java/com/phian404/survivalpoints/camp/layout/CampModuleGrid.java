@@ -43,10 +43,15 @@ public final class CampModuleGrid {
     public static final int LINK_WIDTH = 3;
 
     /**
-     * Глубина кармана под вышку: ее тело врезано в забор на три клетки, а
-     * четвертая клетка отделяет вышку от резерва костра на западной стороне.
+     * Сторона кармана под вышку и площадки под дерево.
+     *
+     * <p>Карман равен габариту вышки: {@value CampWatchtowerLayout#FOOTPRINT}×{@value CampWatchtowerLayout#FOOTPRINT}
+     * клеток. Раньше он был глубже на две клетки и резался до зазора, поэтому
+     * после {@code withGap(2)} вырастал до 8×9, а вышка 5×5 вставала в его
+     * угол: позади неё оставалась полоса двора, по краям — огрызки обвода в
+     * одну-две клетки, и на них появлялись вторые столбы вплотную к ногам.
      */
-    public static final int POCKET_DEPTH = CampWatchtowerLayout.FOOTPRINT / 2 + 2;
+    public static final int POCKET_SIZE = CampWatchtowerLayout.FOOTPRINT;
 
     private CampModuleGrid() {
     }
@@ -361,12 +366,12 @@ public final class CampModuleGrid {
     }
 
     /**
-     * Двор с карманом под вышку.
+     * Двор с карманом под вышку и площадкой под дерево.
      *
      * <p>Тело вышки — квадрат 5×5, врезанный в забор внутрь двора, а вокруг
-     * костра остаётся только кольцо в зазор. Поэтому двор выступает на три
-     * клетки в сторону {@code towerSide}: в кармане вышка встаёт целиком, и
-     * обвод получает ступеньку, каких у квадрата не было.
+     * костра остаётся только кольцо в зазор. Поэтому двор выступает на четыре
+     * клетки в сторону {@code towerSide}: карман равен габариту вышки, и она
+     * занимает его целиком, а не встаёт в угол площадки.
      *
      * @param towerSide сторона, с которой режется карман под вышку
      */
@@ -414,11 +419,6 @@ public final class CampModuleGrid {
         rects.add(new CampShape.Rect(bandMinX, bandMaxZ + 1,
                 bandMaxX - bandMinX + 1, 1));
         rects.add(new CampShape.Rect(fireMinX, fireMinZ, CAMPFIRE_SIZE, CAMPFIRE_SIZE));
-        int pocketX = towerSide == CampShape.Side.WEST
-                ? fireMinX - POCKET_DEPTH
-                : fireMinX + CAMPFIRE_SIZE;
-        rects.add(new CampShape.Rect(pocketX, radius - CAMPFIRE_HALF + 1,
-                POCKET_DEPTH, CampWatchtowerLayout.FOOTPRINT));
         // Перемычка от полосы построек к площадке костра. Рукав идёт от южного
         // края полосы вниз и всегда доходит до клеток костра: раньше он
         // упирался в край полосы, двор распадался на два пятна, а забор тянул
@@ -446,9 +446,107 @@ public final class CampModuleGrid {
             }
         }
         if (plaza != null) {
-            rects.add(plaza);
+            // Плац доводится до южного края площадки костра. Плац и костёр
+            // режутся разными прямоугольниками, и разница в одну клетку по
+            // низу давала ступеньку в южной стене: забор заходил на клетку
+            // внутрь и сразу возвращался, а на поворотах вставали две опоры
+            // через клетку. Ровнять низ дешевле, чем объяснять эту ступеньку.
+            rects.add(new CampShape.Rect(plaza.x(), plaza.z(), plaza.width(),
+                    Math.max(plaza.depth(), fireMaxZ - plaza.z() + 1)));
         }
-        return CampShape.of(rects).withGap(gap).withHolesFilled();
+        // Карман и площадка под дерево режутся уже по раздутой форме: зазор
+        // нужен проходу между постройками и забором, а не самим площадкам.
+        // Иначе карман вырастает на две клетки с каждой стороны, вышка встаёт
+        // в его угол, а по краям остаются огрызки обвода.
+        CampShape base = CampShape.of(rects).withGap(gap).withHolesFilled();
+        if (towerSide == null) {
+            return base;
+        }
+        CampShape shape = base.withRect(pocketRect(base, towerSide));
+        if (plaza == null) {
+            // Без плаца палаток нет и площадке под дерево не от чего
+            // отсчитываться: она ставится планировщиком, который плац знает.
+            return shape;
+        }
+        return shape.withRect(treePlot(shape, towerSide, plaza.z()));
+    }
+
+    /**
+     * Карман под вышку: квадрат {@value #POCKET_SIZE}×{@value #POCKET_SIZE} в
+     * южном углу двора.
+     *
+     * <p>Карман прижат к южному краю двора, чтобы его южная грань была
+     * продолжением южной стены: тогда на юго-восточном углу нет ступени, а
+     * нога вышки стоит в углу обвода. Внутренняя грань кармана совпадает с
+     * боковым краем двора — тело вышки начинается прямо от него, и дверь
+     * выходит во двор, а не в стену.
+     *
+     * <p>Форма передаётся ДО кармана: метод не идемпотентен, повторный вызов
+     * на готовой форме сдвинул бы карман ещё на четыре клетки наружу.
+     *
+     * @param shape форма двора без кармана
+     * @param side  сторона, с которой режется карман
+     * @return прямоугольник кармана в клетках двора
+     */
+    public static CampShape.Rect pocketRect(CampShape shape, CampShape.Side side) {
+        int z = shape.maxZ() - POCKET_SIZE + 1;
+        int edge = innerEdge(shape, side, z, shape.maxZ());
+        int x = side == CampShape.Side.WEST ? edge - POCKET_SIZE + 1 : edge;
+        return new CampShape.Rect(x, z, POCKET_SIZE, POCKET_SIZE);
+    }
+
+    /**
+     * Внутренний край двора на стороне {@code side} в полосе строк.
+     *
+     * <p>Берётся самая глубокая клетка полосы, а не габарит всей формы: у
+     * ступенчатого двора боковой край на разных строках разный, и карман,
+     * отсчитанный от общего габарита, отрывается от двора на клетку. Тогда
+     * вышка стоит в стороне от забора, а между ними остаётся щель.
+     */
+    private static int innerEdge(CampShape shape, CampShape.Side side, int zFrom, int zTo) {
+        boolean west = side == CampShape.Side.WEST;
+        int edge = west ? Integer.MIN_VALUE : Integer.MAX_VALUE;
+        for (int z = zFrom; z <= zTo; z++) {
+            int rowEdge = west ? Integer.MAX_VALUE : Integer.MIN_VALUE;
+            for (int x = shape.minX(); x <= shape.maxX(); x++) {
+                if (!shape.contains(x, z)) {
+                    continue;
+                }
+                rowEdge = west ? Math.min(rowEdge, x) : Math.max(rowEdge, x);
+            }
+            if (rowEdge == (west ? Integer.MAX_VALUE : Integer.MIN_VALUE)) {
+                continue;
+            }
+            edge = west ? Math.max(edge, rowEdge) : Math.min(edge, rowEdge);
+        }
+        return edge;
+    }
+
+    /**
+     * Площадка под дерево: квадрат {@value #POCKET_SIZE}×{@value #POCKET_SIZE}
+     * в южном углу, противоположном вышке.
+     *
+     * <p>Дерево — такой же модуль лагеря, как мастерская или ферма, только
+     * вместо стен у него крона: пять на пять клеток, ствол по центру. Породу
+     * выбирает биом на генерации, поэтому площадка одна на все биомы.
+     *
+     * <p>Угол выбран так, чтобы крона не наезжала на вышку и на палатки:
+     * площадка прижата к боку, противоположному карману, и начинается сразу за
+     * последней строкой проулка палаток. Южнее палаток двор кончается, поэтому
+     * площадка выступает за обвод — сад читается отдельным закутком, а не
+     * клумбой посреди двора.
+     *
+     * @param shape       форма двора (с карманом или без)
+     * @param towerSide   сторона, с которой стоит вышка
+     * @param tentOriginZ первая строка проулка палаток
+     * @return прямоугольник площадки в клетках двора
+     */
+    public static CampShape.Rect treePlot(CampShape shape, CampShape.Side towerSide,
+                                          int tentOriginZ) {
+        CampShape.Side side = towerSide == CampShape.Side.WEST
+                ? CampShape.Side.EAST : CampShape.Side.WEST;
+        int x = side == CampShape.Side.WEST ? shape.minX() : shape.maxX() - POCKET_SIZE + 1;
+        return new CampShape.Rect(x, tentOriginZ + CampTentBlock.HEIGHT, POCKET_SIZE, POCKET_SIZE);
     }
 
     /**

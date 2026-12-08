@@ -59,6 +59,77 @@ public final class CampWatchtowerLayout {
     }
 
     /**
+     * Вышка в готовом кармане двора.
+     *
+     * <p>Карман {@link CampModuleGrid#pocketRect} — квадрат ровно по габариту
+     * вышки, поэтому его наружная грань становится отрезком обвода длины
+     * {@value #FOOTPRINT}. Такой отрезок и есть готовое место: вышка встаёт в
+     * карман целиком, без перебора и без {@code Random}. Перебор остаётся
+     * запасным путём для старых лагерей, где кармана нет.
+     *
+     * @param shape форма двора
+     * @param side  сторона, с которой вырезан карман
+     * @return место в кармане или {@code null}, если кармана нет
+     */
+    public static CampWatchtowerLayout pocket(CampShape shape, CampShape.Side side) {
+        if (side == null) {
+            return null;
+        }
+        for (CampShape.Segment segment : shape.segments()) {
+            if (segment.side() != side || segment.length() != FOOTPRINT) {
+                continue;
+            }
+            CampWatchtowerLayout candidate = new CampWatchtowerLayout(segment, 0);
+            if (candidate.fitsBody(shape) && candidate.onOuterEdge(shape)) {
+                return candidate;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Выступает ли ряд вышки из стены.
+     *
+     * <p>Отрезок в пять клеток бывает и просто участком длинной стены: тогда
+     * вышка встала бы в глубине двора, а не в кармане. Карман узнаётся по
+     * тому, что его ряд — самый дальний в этих строках, а соседние строки
+     * уже: снаружи за ним уже ничего нет.
+     */
+    private boolean onOuterEdge(CampShape shape) {
+        boolean east = this.segment.side() == CampShape.Side.EAST;
+        int wall = this.segment.fixed();
+        int from = centerZ() - HALF;
+        int to = centerZ() + HALF;
+        for (int z = from; z <= to; z++) {
+            if (edgeAt(shape, z, east) != wall) {
+                return false;
+            }
+        }
+        return narrower(shape, from - 1, east, wall) && narrower(shape, to + 1, east, wall);
+    }
+
+    /** Строка уже ряда вышки: пустая строка считается уже. */
+    private static boolean narrower(CampShape shape, int z, boolean east, int wall) {
+        int edge = edgeAt(shape, z, east);
+        if (edge == (east ? Integer.MIN_VALUE : Integer.MAX_VALUE)) {
+            return true;
+        }
+        return east ? edge < wall : edge > wall;
+    }
+
+    /** Крайняя клетка двора в строке: восточная или западная. */
+    private static int edgeAt(CampShape shape, int z, boolean east) {
+        int edge = east ? Integer.MIN_VALUE : Integer.MAX_VALUE;
+        for (int x = shape.minX(); x <= shape.maxX(); x++) {
+            if (!shape.contains(x, z)) {
+                continue;
+            }
+            edge = east ? Math.max(edge, x) : Math.min(edge, x);
+        }
+        return edge;
+    }
+
+    /**
      * Выбрать место вышке на обводе двора.
      *
      * <p>Отсекаются места, где пяти клеткам мешают занятые клетки (модули,
@@ -166,7 +237,7 @@ public final class CampWatchtowerLayout {
             }
             for (int from = 0; from + FOOTPRINT <= segment.length(); from++) {
                 CampWatchtowerLayout candidate = new CampWatchtowerLayout(segment, from);
-                if (!candidate.fitsBody(shape) || candidate.hits(blocked)) {
+                if (!candidate.fitsBody(shape) || candidate.overlaps(blocked)) {
                     continue;
                 }
                 if (cleanStub && !candidate.stubIsClean()) {
@@ -250,12 +321,21 @@ public final class CampWatchtowerLayout {
         return this.from == 0 || this.from + FOOTPRINT == this.segment.length();
     }
 
-    private boolean hits(Set<Long> blocked) {
-        for (int i = 0; i < FOOTPRINT; i++) {
-            for (int depth = 0; depth <= HALF; depth++) {
-                int lx = this.segment.xAt(this.from + i) - this.segment.side().dx() * depth;
-                int lz = this.segment.zAt(this.from + i) - this.segment.side().dz() * depth;
-                if (blocked.contains(cellKey(lx, lz))) {
+    /**
+     * Задевает ли тело вышки занятые клетки.
+     *
+     * <p>Проверяется весь квадрат, а не три ряда в глубину: шаблон вышки
+     * занимает пять клеток во все стороны, и его внутренние два ряда раньше
+     * не проверялись вовсе — вышка могла лечь на резерв костра или на плац
+     * палаток, и валидация этого не видела.
+     *
+     * @param blocked занятые клетки в координатах двора
+     * @return {@code true}, если хоть одна клетка квадрата занята
+     */
+    public boolean overlaps(Set<Long> blocked) {
+        for (int dz = -HALF; dz <= HALF; dz++) {
+            for (int dx = -HALF; dx <= HALF; dx++) {
+                if (blocked.contains(cellKey(centerX() + dx, centerZ() + dz))) {
                     return true;
                 }
             }
@@ -263,12 +343,16 @@ public final class CampWatchtowerLayout {
         return false;
     }
 
+    /**
+     * Входит ли тело вышки во двор целиком.
+     *
+     * <p>Тот же квадрат {@value #FOOTPRINT}×{@value #FOOTPRINT}, что и в
+     * {@link #covers}: габарит у постановки, у проверки и у шаблона один.
+     */
     private boolean fitsBody(CampShape shape) {
-        for (int i = 0; i < FOOTPRINT; i++) {
-            for (int depth = 0; depth <= HALF; depth++) {
-                int lx = this.segment.xAt(this.from + i) - this.segment.side().dx() * depth;
-                int lz = this.segment.zAt(this.from + i) - this.segment.side().dz() * depth;
-                if (!shape.contains(lx, lz)) {
+        for (int dz = -HALF; dz <= HALF; dz++) {
+            for (int dx = -HALF; dx <= HALF; dx++) {
+                if (!shape.contains(centerX() + dx, centerZ() + dz)) {
                     return false;
                 }
             }
