@@ -1,4 +1,8 @@
 {
+    "java.project.outputPath": "build/classes/java/main",
+    "java.project.sourcePaths": [
+        "src/main/java"
+    ],
     "java.compile.nullAnalysis.mode": "disabled",
     "java.configuration.updateBuildConfiguration": "automatic",
     "java.debug.settings.console": "internalConsole",

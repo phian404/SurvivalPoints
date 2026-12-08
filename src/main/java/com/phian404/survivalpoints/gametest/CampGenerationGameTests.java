@@ -5,6 +5,7 @@ import com.phian404.survivalpoints.camp.CampTents;
 import com.phian404.survivalpoints.camp.block.TentBlock;
 import com.phian404.survivalpoints.camp.block.fence.PostBlock;
 import com.phian404.survivalpoints.camp.block.fence.SectionBlock;
+import com.phian404.survivalpoints.camp.block.fence.SheetSectionBlock;
 import com.phian404.survivalpoints.camp.block.fence.WireSectionBlock;
 import com.phian404.survivalpoints.camp.gen.CampGenerator;
 import com.phian404.survivalpoints.camp.gen.CampStructurePlacer;
@@ -92,6 +93,7 @@ public class CampGenerationGameTests {
             expectNoDanglingWire(helper, level, plan);
             expectCourtyardFloor(helper, level, plan);
             expectGateIsClosed(helper, level, plan);
+            expectGateMesh(helper, level, plan);
             expectGateThreshold(helper, level, plan);
             expectCampfireAtCenter(helper, level, plan);
             expectFarmPlotsPlaced(helper, record);
@@ -396,7 +398,8 @@ public class CampGenerationGameTests {
             for (int offset = -half + 1; offset <= half - 1; offset++) {
                 int lx = tower.centerX() + (alongX ? side * half : offset);
                 int lz = tower.centerZ() + (alongX ? offset : side * half);
-                if (plan.getShape().isBoundary(lx, lz)) {
+                if (plan.getShape().isBoundary(lx, lz)
+                        || faceCarriesWallLine(plan, tower, lx, lz, alongX)) {
                     continue;
                 }
                 for (int y = 0; y < 2; y++) {
@@ -546,6 +549,43 @@ public class CampGenerationGameTests {
         BlockState gate = level.getBlockState(plan.getGatePos());
         if (!(gate.getBlock() instanceof DoorBlock)) {
             helper.fail("в проёме ворот не створка: " + plan.getGatePos() + " — " + gate);
+        }
+    }
+
+    /**
+     * В проёме ворот стоит сетка, а не листы.
+     *
+     * <p>Полотно сетки ставит рама проёма раньше панелей. Если панель ляжет
+     * поверх, ворота превращаются в глухую стену из листов: так и было, пока
+     * из панелей исключалась одна центральная клетка проёма.
+     */
+    private static void expectGateMesh(GameTestHelper helper, ServerLevel level,
+                                       CampSitePlanner.Plan plan) {
+        CampWallPlan.Gate gate = plan.getWall().gate();
+        if (gate == null) {
+            return;
+        }
+        int floorY = plan.getFloorY();
+        List<String> sheets = new ArrayList<>();
+        for (int i = gate.from() + 1; i < gate.to(); i++) {
+            if (i == gate.center()) {
+                continue;
+            }
+            for (int y = 0; y < 2; y++) {
+                int lx = gate.segment().xAt(i);
+                int lz = gate.segment().zAt(i);
+                BlockState state = level.getBlockState(plan.localToWorld(lx, lz, floorY + y));
+                if (state.getBlock() instanceof SheetSectionBlock) {
+                    sheets.add("lx=" + lx + " lz=" + lz + " y=" + y
+                            + " panel=" + plan.getWall().isPanel(lx, lz)
+                            + " gate i=" + i + " from=" + gate.from() + " to=" + gate.to()
+                            + " cx=" + plan.getWatchtowerLayout().centerX()
+                            + " cz=" + plan.getWatchtowerLayout().centerZ());
+                }
+            }
+        }
+        if (!sheets.isEmpty()) {
+            helper.fail("в проёме ворот листы вместо сетки: " + sheets);
         }
     }
 
@@ -765,5 +805,71 @@ public class CampGenerationGameTests {
                 }
             }
         }
+    }
+
+    /**
+     * В линии забора у вышки нет одиночных щелей.
+     *
+     * <p>Вышка стоит в кармане у ступени обвода, и клетка между её ногами не
+     * попадает ни в план, ни в клетки обвода. Если по её ряду идёт линия стены
+     * двора, такая клетка обязана быть зашита панелью: иначе в линии остаётся
+     * щель в клетку, и снаружи сквозь неё видно двор.
+     */
+    private static void expectNoOpenSlots(GameTestHelper helper, ServerLevel level,
+                                          CampSitePlanner.Plan plan) {
+        CampWatchtowerLayout tower = plan.getWatchtowerLayout();
+        if (tower == null) {
+            return;
+        }
+        int floorY = plan.getFloorY();
+        int half = CampWatchtowerLayout.FOOTPRINT / 2;
+        for (int lz = tower.centerZ() - half; lz <= tower.centerZ() + half; lz++) {
+            for (int lx = tower.centerX() - half; lx <= tower.centerX() + half; lx++) {
+                if (!level.getBlockState(plan.localToWorld(lx, lz, floorY)).isAir()) {
+                    continue;
+                }
+                for (Direction.Axis axis : new Direction.Axis[]{Direction.Axis.X, Direction.Axis.Z}) {
+                    int dx = axis == Direction.Axis.X ? 1 : 0;
+                    int dz = axis == Direction.Axis.Z ? 1 : 0;
+                    if (!fenceAt(level, plan, lx - dx, lz - dz, floorY)
+                            || !fenceAt(level, plan, lx + dx, lz + dz, floorY)) {
+                        continue;
+                    }
+                    if (!faceCarriesWallLine(plan, tower, lx, lz, axis == Direction.Axis.X)) {
+                        continue;
+                    }
+                    BlockPos at = plan.localToWorld(lx, lz, floorY);
+                    helper.fail("щель в заборе у вышки: " + at.getX() + "," + at.getZ());
+                    return;
+                }
+            }
+        }
+    }
+
+    /**
+     * Ряд клетки продолжает стену двора за пределами стены самой вышки.
+     *
+     * <p>Обвод у стены вышки есть всегда, иначе вышка не стояла бы на линии.
+     * Грань считается продолжением забора только тогда, когда по её ряду идёт
+     * ещё и участок обвода вне стены вышки — там забор кончается на углу.
+     */
+    private static boolean faceCarriesWallLine(CampSitePlanner.Plan plan,
+                                               CampWatchtowerLayout tower,
+                                               int lx, int lz, boolean alongX) {
+        int half = CampWatchtowerLayout.FOOTPRINT / 2;
+        for (int offset = -half; offset <= half; offset++) {
+            int x = lx + (alongX ? offset : 0);
+            int z = lz + (alongX ? 0 : offset);
+            if (plan.getShape().isBoundary(x, z) && !tower.onWallCell(x, z)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean fenceAt(ServerLevel level, CampSitePlanner.Plan plan,
+                                   int lx, int lz, int floorY) {
+        BlockState state = level.getBlockState(plan.localToWorld(lx, lz, floorY));
+        return state.getBlock() instanceof SectionBlock || state.getBlock() instanceof PostBlock;
     }
 }

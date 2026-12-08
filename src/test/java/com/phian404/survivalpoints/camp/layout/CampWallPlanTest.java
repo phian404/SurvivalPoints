@@ -90,6 +90,10 @@ class CampWallPlanTest {
         int doorZ = gate.segment().zAt(doorIndex);
         assertFalse(wall.isPost(doorX, doorZ), "в проходе опоры нет");
         assertFalse(wall.isPanel(doorX, doorZ), "в проходе панели нет");
+        for (int i = gate.from() + 1; i < gate.to(); i++) {
+            assertFalse(wall.isPanel(gate.segment().xAt(i), gate.segment().zAt(i)),
+                    "клетка проёма остаётся сетке рамы: " + i);
+        }
         for (int i = gate.from(); i <= gate.to(); i++) {
             assertFalse(wall.isWire(gate.segment().xAt(i), gate.segment().zAt(i)),
                     "над проёмом проволоки нет");

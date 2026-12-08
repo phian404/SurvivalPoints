@@ -221,7 +221,9 @@ public final class CampWallPlan {
             }
             for (int i = 0; i <= last; i++) {
                 long key = cellKey(segment, i);
-                if (posts.contains(key) || (gateFrom >= 0 && i == gate.center())) {
+                // Проём ворот остаётся за рамой: створка и полотно сетки по бокам
+                // от неё ставятся отдельно, панель легла бы поверх сетки.
+                if (posts.contains(key) || (gateFrom >= 0 && i >= gateFrom && i <= gateTo)) {
                     continue;
                 }
                 if (tower != null && tower.covers(segment.xAt(i), segment.zAt(i))) {

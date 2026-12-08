@@ -246,6 +246,9 @@ public class CampGenerator {
         // И последним — по всему обводу: клетки, которых в плане нет вовсе,
         // прежний проход не видел, а шаблоны и рельеф оставляют там дыры.
         sealOutline(level, plan, plan.getFloorY());
+        // И последнее в линии забора: довести стену до грани основания вышки,
+        // если обвод упирается в её открытую грань.
+        sealOpenSlots(level, plan, plan.getFloorY());
 
         // Пересчёт форм по всей площадке — после того, как стоят и периметр,
         // и модули. Секции держат языки и вертикальное сшивание в состоянии,
@@ -789,6 +792,87 @@ public class CampGenerator {
         return isWallBlock(level.getBlockState(plan.localToWorld(nx, nz, floorY)));
     }
 
+    /**
+     * Ось линии, по которой клетка зажата забором с двух сторон.
+     *
+     * @return ось линии или {@code null}, если клетка не в линии забора
+     */
+    private static Direction.Axis slotAxis(ServerLevel level, CampSitePlanner.Plan plan,
+                                           int lx, int lz, int floorY) {
+        for (Direction.Axis axis : new Direction.Axis[]{Direction.Axis.X, Direction.Axis.Z}) {
+            if (fenceAlong(level, plan, lx, lz, floorY, axis, -1)
+                    && fenceAlong(level, plan, lx, lz, floorY, axis, 1)) {
+                return axis;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Довести линию забора до грани основания вышки.
+     *
+     * <p>Вышка стоит в кармане у ступени обвода, и её открытая грань встаёт
+     * вровень с линией забора: стена обвода кончается на углу, дальше идут
+     * только ноги вышки, а между ними остаётся клетка воздуха. Снаружи сквозь
+     * неё видно двор, а проволока над ней висит без полотна. Проход идёт после
+     * {@code sealOutline}: если ряд или столбец грани вышки несёт клетки обвода
+     * за пределами её собственной стены, линия продолжается — воздух между
+     * ногами зашивается панелью на двух ярусах, сверху ложится проволока.
+     */
+    private static void sealOpenSlots(ServerLevel level, CampSitePlanner.Plan plan, int floorY) {
+        CampWatchtowerLayout tower = plan.getWatchtowerLayout();
+        if (tower == null) {
+            return;
+        }
+        CampShape shape = plan.getShape();
+        Set<Long> gateCells = gateCells(plan);
+        int half = CampWatchtowerLayout.FOOTPRINT / 2;
+        for (int lz = tower.centerZ() - half; lz <= tower.centerZ() + half; lz++) {
+            for (int lx = tower.centerX() - half; lx <= tower.centerX() + half; lx++) {
+                if (gateCells.contains(cellKey(lx, lz))
+                        || !level.getBlockState(plan.localToWorld(lx, lz, floorY)).isAir()) {
+                    continue;
+                }
+                Direction.Axis axis = slotAxis(level, plan, lx, lz, floorY);
+                if (axis == null || !lineRunsInto(shape, tower, lx, lz, axis)) {
+                    continue;
+                }
+                for (int y = 0; y < 2; y++) {
+                    BlockPos pos = plan.localToWorld(lx, lz, floorY + y);
+                    if (level.getBlockState(pos).isAir()) {
+                        fillSpan(level, plan, lx, lz, floorY + y, axis, y + lx * 3 + lz);
+                    }
+                }
+                BlockPos wire = plan.localToWorld(lx, lz, floorY + 2);
+                if (level.getBlockState(wire).isAir()) {
+                    placeWire(level, wire, plan.worldAxis(axis));
+                }
+            }
+        }
+    }
+
+    /**
+     * Линия обвода идёт по ряду клетки снаружи стены самой вышки.
+     *
+     * <p>Грань, за которой начинается забор, — продолжение стены двора; грань,
+     * где обвод есть только у стены самой вышки, остаётся открытой, иначе
+     * вокруг основания встаёт второй забор.
+     */
+    private static boolean lineRunsInto(CampShape shape, CampWatchtowerLayout tower,
+                                        int lx, int lz, Direction.Axis axis) {
+        int half = CampWatchtowerLayout.FOOTPRINT / 2;
+        int from = axis == Direction.Axis.X ? tower.centerX() - half : tower.centerZ() - half;
+        int to = axis == Direction.Axis.X ? tower.centerX() + half : tower.centerZ() + half;
+        for (int i = from; i <= to; i++) {
+            int x = axis == Direction.Axis.X ? i : lx;
+            int z = axis == Direction.Axis.X ? lz : i;
+            if (shape.isBoundary(x, z) && !tower.onWallCell(x, z)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static void sealWallCell(ServerLevel level, CampSitePlanner.Plan plan,
                                      CampWallPlan wall, int lx, int lz, int floorY) {
         CampShape.Side side = wall.sideOf(lx, lz);
@@ -941,8 +1025,8 @@ public class CampGenerator {
         // неподходящем блоке и сломалась бы при проверке опоры.
         level.setBlock(plan.getGatePos().below(), Blocks.DIRT_PATH.defaultBlockState(),
                 Block.UPDATE_ALL);
-        // Одна створка ровно в центре пролёта. Соседние клетки обшиты панелями
-        // до яруса 2, поэтому створка стоит в раме.
+        // Одна створка ровно в центре пролёта. Соседние клетки держат сетку
+        // рамы на трёх ярусах, поставленную placeGateFrame раньше панелей.
         placeGateLeaf(level, plan.getGatePos(), plan.getGateFacing(), DoorHingeSide.LEFT);
 
         // Перемычка над створкой — строго на ярусе 2.
