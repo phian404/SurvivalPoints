@@ -500,6 +500,13 @@ public final class CampStructurePlacer {
             level.setBlock(pos.immutable(), Blocks.AIR.defaultBlockState(),
                     Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
         }
+        for (BlockPos pos : BlockPos.betweenClosed(box.minX(), box.minY(), box.minZ(),
+                box.maxX(), box.maxY(), box.maxZ())) {
+            BlockState state = level.getBlockState(pos);
+            if (isModdedFurniture(state)) {
+                grassUnder(level, pos.immutable());
+            }
+        }
         ensureBlockIds(level, box);
     }
 
@@ -598,11 +605,6 @@ public final class CampStructurePlacer {
             // Мод не загружен (тесты без tacz): в мире таких блоков нет.
             return;
         }
-        // Шаблон уже поставил обе половины — их клетки и есть источник истины:
-        // они прошли поворот и отражение вместе с комнатой.
-        if (alignGunSmithPair(level, box, wanted)) {
-            return;
-        }
         BlockPos workbench = null;
         for (BlockPos pos : BlockPos.betweenClosed(box.minX(), box.minY(), box.minZ(),
                 box.maxX(), box.maxY(), box.maxZ())) {
@@ -612,23 +614,32 @@ public final class CampStructurePlacer {
                 break;
             }
         }
+        // Место пары задаёт стена комнаты, а не `facing` верстака: у TaCZ
+        // `facing` у этих двух блоков означает разное. Шаблон ставит пару
+        // перпендикулярно стене, и это верно; неверен сам `facing` — с ним
+        // доска стола повёрнута в комнату. Доска висит на стороне `facing`,
+        // поэтому стол разворачивается на 180°: `facing` смотрит в стену,
+        // перед — в комнату. Клетки пары те же, что в шаблоне.
         if (workbench != null) {
-            // Сторону пары берём не от `facing` верстака: `facing` у него уже
-            // довёрнут вместе с комнатой, а место пары автор шаблона задал
-            // относительно стены. Ориентир — дощатая стена комнаты: в шаблоне
-            // она сзади, нога стола сбоку от верстака, а голова — со стороны
-            // двора.
             Direction back = backWallSide(level, box, workbench);
             if (back != null) {
-                Direction side = back.getCounterClockWise();
-                Direction facing = back.getOpposite();
-                BlockPos foot = workbench.relative(side);
-                BlockPos head = foot.relative(facing);
+                BlockPos head = workbench.relative(back.getCounterClockWise());
+                BlockPos foot = head.relative(back.getOpposite());
                 if (box.isInside(foot) && box.isInside(head)
-                        && placePairAt(level, block, foot, head, facing, wanted)) {
-                    return;
+                        && canPlacePair(level, foot, head)) {
+                    clearGunSmithTables(level, box);
+                    if (placePairAt(level, block, foot, head, back, wanted)) {
+                        return;
+                    }
                 }
             }
+        }
+        // Стены не нашли — держимся за клетки шаблона: они прошли поворот и
+        // отражение вместе с комнатой.
+        if (alignGunSmithPair(level, box, wanted)) {
+            return;
+        }
+        if (workbench != null) {
             // Стены не нашли (комната без досок) — берём первую раскладку,
             // которая целиком влезает в габарит модуля и не затирает блоки.
             for (Direction side : Direction.Plane.HORIZONTAL) {
@@ -650,6 +661,40 @@ public final class CampStructurePlacer {
         repairGunSmithFromWorld(level, box, block, wanted);
     }
 
+    /** Дёрн под мебелью мастерской: пол комнаты остаётся дёрном, а не тропинкой. */
+    static void grassUnder(ServerLevel level, BlockPos pos) {
+        level.setBlock(pos.below(), Blocks.GRASS_BLOCK.defaultBlockState(), Block.UPDATE_CLIENTS);
+    }
+
+    /** Обе клетки пары свободны или заняты половинами старого шаблонного стола. */
+    private static boolean canPlacePair(ServerLevel level, BlockPos foot, BlockPos head) {
+        for (BlockPos pos : List.of(foot, head)) {
+            BlockState state = level.getBlockState(pos);
+            if (!state.isAir() && !isGunSmithTable(state)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Снять половины стола, которые поставил шаблон.
+     *
+     * <p>Их клетки и {@code facing} к повороту TaCZ не относятся: мод не
+     * переопределяет {@code rotate/mirror}, а у стола доска и ось длины не
+     * совпадают с {@code facing} верстака для патронов. Пара ставится заново
+     * по стене комнаты.
+     */
+    private static void clearGunSmithTables(ServerLevel level, BoundingBox box) {
+        for (BlockPos pos : BlockPos.betweenClosed(box.minX(), box.minY(), box.minZ(),
+                box.maxX(), box.maxY(), box.maxZ())) {
+            if (isGunSmithTable(level.getBlockState(pos))) {
+                level.setBlock(pos.immutable(), Blocks.AIR.defaultBlockState(),
+                        Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+            }
+        }
+    }
+
     private static boolean placePairAt(ServerLevel level, Block block, BlockPos foot, BlockPos head,
                                        Direction facing, Set<BlockPos> wanted) {
         BlockState air = Blocks.AIR.defaultBlockState();
@@ -665,6 +710,8 @@ public final class CampStructurePlacer {
         level.setBlock(head, headState, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
         ensureBlockId(level, foot);
         ensureBlockId(level, head);
+        grassUnder(level, foot);
+        grassUnder(level, head);
         wanted.add(foot);
         wanted.add(head);
         return true;
@@ -779,7 +826,10 @@ public final class CampStructurePlacer {
             if (!isTaczWorkbench(state)) {
                 continue;
             }
-            level.setBlock(pos, state, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+            level.setBlock(pos.immutable(), state,
+                    Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+            ensureBlockId(level, pos);
+            grassUnder(level, pos.immutable());
             wanted.add(pos.immutable());
         }
     }

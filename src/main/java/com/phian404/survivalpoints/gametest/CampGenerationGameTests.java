@@ -243,6 +243,7 @@ public class CampGenerationGameTests {
         List<BlockPos> heads = new ArrayList<>();
         List<BlockPos> feet = new ArrayList<>();
         Direction facing = null;
+        List<BlockPos> tableCells = new ArrayList<>();
         for (int dy = 0; dy <= 4; dy++) {
             for (int lx = room.x(); lx < room.x() + CampModuleGrid.MODULE_WIDTH; lx++) {
                 for (int lz = room.z(); lz < room.z() + CampModuleGrid.MODULE_WIDTH; lz++) {
@@ -260,6 +261,7 @@ public class CampGenerationGameTests {
                     if (state.hasProperty(BlockStateProperties.HORIZONTAL_FACING)) {
                         facing = state.getValue(BlockStateProperties.HORIZONTAL_FACING);
                     }
+                    tableCells.add(pos.immutable());
                 }
             }
         }
@@ -294,7 +296,14 @@ public class CampGenerationGameTests {
         if (tableId != null) {
             return tableId;
         }
-        String benchProblem = ammoBenchProblem(level, plan, room, floorY);
+        for (BlockPos pos : tableCells) {
+            BlockState under = level.getBlockState(pos.below());
+            if (!under.is(Blocks.GRASS_BLOCK)) {
+                return "под оружейным столом не дёрн: " + pos.below() + " = "
+                        + BuiltInRegistries.BLOCK.getKey(under.getBlock());
+            }
+        }
+        String benchProblem = ammoBenchProblem(level, plan, room, floorY, heads.get(0), facing);
         if (benchProblem != null) {
             return benchProblem;
         }
@@ -335,12 +344,14 @@ public class CampGenerationGameTests {
      * @return описание дефекта или {@code null}
      */
     private static String ammoBenchProblem(ServerLevel level, CampSitePlanner.Plan plan,
-                                           CampModuleGrid.ModuleCell room, int floorY) {
+                                           CampModuleGrid.ModuleCell room, int floorY,
+                                           BlockPos tableHead, Direction tableFacing) {
         ResourceLocation id = ResourceLocation.parse("tacz:workbench_a");
         if (!BuiltInRegistries.BLOCK.containsKey(id)) {
             return null;
         }
         Block bench = BuiltInRegistries.BLOCK.get(id);
+        List<BlockPos> benches = new ArrayList<>();
         for (int dy = 0; dy <= 4; dy++) {
             for (int lx = room.x(); lx < room.x() + CampModuleGrid.MODULE_WIDTH; lx++) {
                 for (int lz = room.z(); lz < room.z() + CampModuleGrid.MODULE_WIDTH; lz++) {
@@ -349,6 +360,7 @@ public class CampGenerationGameTests {
                     if (!state.is(bench)) {
                         continue;
                     }
+                    benches.add(pos.immutable());
                     String missing = missingBlockId(level, pos, "tacz:ammo_workbench");
                     if (missing != null) {
                         return missing;
@@ -363,8 +375,24 @@ public class CampGenerationGameTests {
                         return "верстак для боеприпасов стоит спиной к комнате: " + pos
                                 + " facing=" + facing + ", перед " + front + ", за спиной " + back;
                     }
+                    BlockState under = level.getBlockState(pos.below());
+                    if (!under.is(Blocks.GRASS_BLOCK)) {
+                        return "под верстаком для боеприпасов не дёрн: " + pos.below()
+                                + " = " + BuiltInRegistries.BLOCK.getKey(under.getBlock());
+                    }
                 }
             }
+        }
+        if (benches.size() != 1) {
+            return "верстаков для боеприпасов в комнате: " + benches.size() + " " + benches;
+        }
+        // Справа от игрока, смотрящего на стену: это сторона
+        // `tableFacing.getClockWise()` — туда же смотрит и `facing` верстака,
+        // вплотную к голове стола.
+        BlockPos expected = tableHead.relative(tableFacing.getClockWise());
+        if (!benches.get(0).equals(expected)) {
+            return "верстак для боеприпасов не справа от оружейного стола: " + benches.get(0)
+                    + ", ожидали " + expected + " (head=" + tableHead + ", facing=" + tableFacing + ")";
         }
         return null;
     }
