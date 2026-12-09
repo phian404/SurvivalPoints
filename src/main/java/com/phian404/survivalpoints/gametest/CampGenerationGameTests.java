@@ -197,6 +197,37 @@ public class CampGenerationGameTests {
     }
 
     /** Первый инвариант серии, который нарушен, или {@code null}. */
+    /**
+     * Опоры каркаса должны стоять на земле, а не висеть над пустой клеткой.
+     *
+     * <p>Проверка идёт по фактическим блокам {@code survivalpoints:post} в
+     * пределах лагеря: опора может стоять на ярус выше пола, если её подняли
+     * вместе со склоном, и тогда сверка с клеткой плана на {@code floorY} её
+     * пропускает — а в игре под опорой видна дыра.
+     *
+     * @return координаты висящей опоры с блоком под ней или {@code null}
+     */
+    private static String postBaseProblem(ServerLevel level, CampSitePlanner.Plan plan) {
+        int floorY = plan.getFloorY();
+        int radius = plan.getRadius() + 2;
+        BlockPos center = plan.getCenter();
+        for (BlockPos pos : BlockPos.betweenClosed(center.getX() - radius, floorY - 1,
+                center.getZ() - radius, center.getX() + radius, floorY + 2,
+                center.getZ() + radius)) {
+            BlockState state = level.getBlockState(pos);
+            if (!(state.getBlock() instanceof PostBlock)
+                    || state.getValue(PostBlock.AXIS) != Direction.Axis.Y) {
+                continue;
+            }
+            BlockState below = level.getBlockState(pos.below());
+            if (below.isAir() || below.canBeReplaced()) {
+                return "опора висит над пустой клеткой " + pos.immutable()
+                        + ", под ней " + below;
+            }
+        }
+        return null;
+    }
+
     private static String sweepProblem(ServerLevel level, CampSitePlanner.Plan plan) {
         int floorY = plan.getFloorY();
         for (CampModuleGrid.ModuleCell room : plan.getModules()) {
@@ -215,6 +246,10 @@ public class CampGenerationGameTests {
             if (gunsmith != null) {
                 return gunsmith;
             }
+        }
+        String postBase = postBaseProblem(level, plan);
+        if (postBase != null) {
+            return postBase;
         }
         BlockPos warehouse = plan.getWarehousePos();
         if (warehouse != null && !level.getBlockState(warehouse.offset(0, 3, 0)).is(Blocks.LANTERN)) {

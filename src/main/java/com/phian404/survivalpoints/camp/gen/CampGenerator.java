@@ -712,18 +712,34 @@ public class CampGenerator {
      * @param floorY ярус пола
      */
     private static void sealPostBases(ServerLevel level, CampSitePlanner.Plan plan, int floorY) {
-        for (int[] cell : plan.getWall().posts()) {
-            BlockPos base = plan.localToWorld(cell[0], cell[1], floorY);
-            if (!(level.getBlockState(base).getBlock() instanceof PostBlock)) {
+        // Подсыпка идёт по фактическим блокам, а не по клеткам плана: опора
+        // может стоять на ярус выше пола (на склоне её подняли вместе с
+        // рельефом) или прийти из шаблона постройки. Тогда сверка «клетка плана
+        // на floorY занята PostBlock» её пропускала, и под опорой оставался
+        // воздух — «пустой блок, там нет земли».
+        int radius = plan.getRadius() + 2;
+        BlockPos center = plan.getCenter();
+        for (BlockPos pos : BlockPos.betweenClosed(center.getX() - radius, floorY - 1,
+                center.getZ() - radius, center.getX() + radius, floorY + 2,
+                center.getZ() + radius)) {
+            BlockState state = level.getBlockState(pos);
+            if (!(state.getBlock() instanceof PostBlock)
+                    || state.getValue(PostBlock.AXIS) != Direction.Axis.Y) {
                 continue;
             }
-            for (int depth = 1; depth <= POST_BASE_DEPTH; depth++) {
-                BlockPos ground = base.below(depth);
-                if (!level.getBlockState(ground).isAir()) {
-                    break;
-                }
-                level.setBlock(ground, Blocks.DIRT.defaultBlockState(), Block.UPDATE_CLIENTS);
+            fillPostBase(level, pos);
+        }
+    }
+
+    /** Подсыпать землю под одну вертикальную опору до первой твёрдой клетки. */
+    private static void fillPostBase(ServerLevel level, BlockPos post) {
+        for (int depth = 1; depth <= POST_BASE_DEPTH; depth++) {
+            BlockPos ground = post.below(depth);
+            BlockState state = level.getBlockState(ground);
+            if (!state.isAir() && !state.canBeReplaced()) {
+                return;
             }
+            level.setBlock(ground, Blocks.DIRT.defaultBlockState(), Block.UPDATE_CLIENTS);
         }
     }
 
