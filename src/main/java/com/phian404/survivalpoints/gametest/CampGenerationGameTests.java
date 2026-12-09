@@ -386,13 +386,18 @@ public class CampGenerationGameTests {
         if (benches.size() != 1) {
             return "верстаков для боеприпасов в комнате: " + benches.size() + " " + benches;
         }
-        // Справа от игрока, смотрящего на стену: это сторона
-        // `tableFacing.getClockWise()` — туда же смотрит и `facing` верстака,
-        // вплотную к голове стола.
-        BlockPos expected = tableHead.relative(tableFacing.getClockWise());
-        if (!benches.get(0).equals(expected)) {
-            return "верстак для боеприпасов не справа от оружейного стола: " + benches.get(0)
-                    + ", ожидали " + expected + " (head=" + tableHead + ", facing=" + tableFacing + ")";
+        // Раскладку задаёт шаблон: верстак стоит вплотную к одной из половин
+        // стола. Диагональ через проход — след ручной перестановки пары, из-за
+        // неё верстак отрывается от стола и повисает в проходе.
+        BlockPos benchPos = benches.get(0);
+        BlockPos foot = tableHead.relative(tableFacing.getOpposite());
+        boolean beside = benchPos.equals(tableHead.relative(tableFacing.getClockWise()))
+                || benchPos.equals(tableHead.relative(tableFacing.getCounterClockWise()))
+                || benchPos.equals(foot.relative(tableFacing.getClockWise()))
+                || benchPos.equals(foot.relative(tableFacing.getCounterClockWise()));
+        if (!beside) {
+            return "верстак для боеприпасов стоит не вплотную к оружейному столу: " + benchPos
+                    + " (head=" + tableHead + ", foot=" + foot + ", facing=" + tableFacing + ")";
         }
         return null;
     }
