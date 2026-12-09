@@ -286,6 +286,23 @@ public class CampGenerationGameTests {
             return "половинки оружейного стола не сходятся: head=" + heads.get(0)
                     + ", foot=" + feet.get(0) + ", facing=" + facing;
         }
+        // Половина без пары не рисуется, но держит коллизию: снаружи это
+        // невидимый стол. Ищем такие клетки в окрестности комнаты.
+        Set<BlockPos> pair = Set.of(heads.get(0), feet.get(0));
+        BlockPos corner = plan.localToWorld(room.x(), room.z(), floorY);
+        for (int dx = -3; dx <= CampModuleGrid.MODULE_WIDTH + 3; dx++) {
+            for (int dz = -3; dz <= CampModuleGrid.MODULE_WIDTH + 3; dz++) {
+                for (int dy = -2; dy <= 4; dy++) {
+                    BlockPos pos = corner.offset(dx, dy, dz);
+                    BlockState state = level.getBlockState(pos);
+                    if (!state.is(table) || pair.contains(pos)) {
+                        continue;
+                    }
+                    return "лишняя половина стола TaCZ: " + pos + " " + state
+                            + ", пара " + pair + ", комната " + corner;
+                }
+            }
+        }
         return null;
     }
 
