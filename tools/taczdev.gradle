@@ -1,0 +1,49 @@
+// Init-скрипт для локального прогона GameTest с настоящим модом TaCZ.
+//
+// Запуск:
+//   ./gradlew runGameTestServer --init-script tools/taczdev.gradle ...
+//
+// В jar TaCZ лежит refmap только с SRG-целями (`LivingEntity;m_8119_`), а
+// dev-окружение работает с named (`tick`). Штатный выход ForgeGradle — сказать
+// Mixin'у перевести refmap по `build/createSrgToMcp/output.srg`; вырезать
+// миксины нельзя: `common.LivingEntityMixin` добавляет сущностям интерфейс
+// `IGunOperator`, без которого падает наш же `TaCzRaw`.
+//
+// Остальные моды из libs/ (oculus, embeddium, ragdollified, cruor,
+// zombieawareness) срезаются, как в tools/noclient.gradle: у них та же беда
+// с SRG-refmap, а для GameTest они не нужны.
+
+allprojects {
+    afterEvaluate { project ->
+        project.configurations.configureEach { c ->
+            def n = c.name.toLowerCase()
+            try {
+                if (n.contains('runtime')) {
+                    c.withDependencies { deps ->
+                        deps.removeAll { d ->
+                            d.group == 'maven.modrinth' ||
+                                    (d.group == 'blank' && !d.name.toLowerCase().startsWith('tacz-forge'))
+                        }
+                    }
+                } else if (n.contains('obfuscated')) {
+                    c.withDependencies { deps ->
+                        deps.removeAll { d ->
+                            d.group == 'maven.modrinth' ||
+                                    (d.group == 'blank' && d.name.toLowerCase().contains('zombieawareness'))
+                        }
+                    }
+                }
+            } catch (Throwable ignored) { }
+        }
+        def srg = project.file('build/createSrgToMcp/output.srg')
+        project.tasks.matching { it.name == 'runGameTestServer' }.configureEach { task ->
+            task.jvmArgs(
+                    '-Dmixin.env.remapRefMap=true',
+                    "-Dmixin.env.refMapRemappingFile=${srg.absolutePath.replace('\\', '/')}"
+            )
+            task.doFirst {
+                project.logger.lifecycle("[taczdev] TaCZ: оригинал из libs/, refmap → ${srg.name}")
+            }
+        }
+    }
+}

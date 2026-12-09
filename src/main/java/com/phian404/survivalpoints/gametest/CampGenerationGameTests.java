@@ -24,15 +24,22 @@ import com.phian404.survivalpoints.camp.blockentity.CampRadioBlockEntity;
 import com.phian404.survivalpoints.init.ModBlocks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.DirtPathBlock;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.LadderBlock;
+import net.minecraft.world.level.block.Mirror;
+import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.Property;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
@@ -41,6 +48,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.TreeSet;
 
 /**
  * Сквозная генерация лагеря: планировщик, подготовка площадки, застройка,
@@ -60,6 +68,11 @@ public class CampGenerationGameTests {
     private static final int RADIUS = 9;
     private static final int PLATFORM_Y = 160;
     private static final int PLATFORM_HALF = 17;
+    private static final int PLATFORM_CLEAR = 8;
+
+    /** Площадка серии: покрывает зону проверки планировщика (до ±33) с запасом. */
+    private static final int SWEEP_HALF = 40;
+    private static final int SWEEP_CLEAR = 20;
 
     @GameTest(template = "empty3x3x3", timeoutTicks = 600, batch = "campGeneration")
     public static void camp_is_generated_with_floor_gate_modules_and_posts(GameTestHelper helper) {
@@ -116,6 +129,217 @@ public class CampGenerationGameTests {
             CampManager.data(level).removeCamp(record.getId());
         }
         helper.succeed();
+    }
+
+    /**
+     * Серия из сотни генераций: дефекты «иногда» ловятся только на серии.
+     *
+     * <p>Каждый лагерь получает свою площадку, планируется и строится тем же
+     * путём, что и в игре, после чего проверяются инварианты, не зависящие от
+     * вкуса: фонарь под крышей в каждой мастерской и в ангаре, тропинка от
+     * лестницы вышки без разрывов до дорожки двора. Первый дефект печатается с
+     * номером лагеря — по нему видно, на какой раскладке всё ломается.
+     */
+    @GameTest(template = "empty3x3x3", timeoutTicks = 12000, batch = "campSweep")
+    public static void camp_sweep_of_hundred_camps_keeps_invariants(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos origin = helper.absolutePos(new BlockPos(0, 0, 0));
+        // Планировщик сканирует квадрат ±radius вокруг выбранного центра, а
+        // радиус поднимается до compactRadius (23..27) и центр ещё уезжает на
+        // несколько клеток: площадка 35×35 в серии не покрывала зону проверки,
+        // и по краям планировщик видел настоящий рельеф мира с водой. Площадку
+        // берём с запасом и ставим далеко от сетки структур GameTest.
+        int baseX = origin.getX() + 1024;
+        int baseZ = origin.getZ() + 1024;
+        int bad = 0;
+        String first = null;
+        for (int i = 0; i < 100; i++) {
+            buildFlatPlatform(level, baseX, baseZ, SWEEP_HALF, SWEEP_CLEAR, Block.UPDATE_CLIENTS);
+            // Сдвиг запроса меняет сид раскладки: сто лагерей выходят разными,
+            // а весь лагерь остаётся внутри площадки.
+            int jx = (i * 37) % 11 - 5;
+            int jz = (i * 53) % 11 - 5;
+            int centerX = baseX + jx;
+            int centerZ = baseZ + jz;
+            CampSitePlanner.Outcome outcome = CampSitePlanner.plan(level,
+                    new BlockPos(centerX, PLATFORM_Y + 1, centerZ), RADIUS);
+            if (!outcome.isSuccess()) {
+                bad++;
+                first = first == null ? "#" + i + " планировщик отказал: "
+                        + outcome.getRefusal() : first;
+                continue;
+            }
+            CampSitePlanner.Plan plan = outcome.getPlan();
+            CampRecord record = new CampRecord("sweep_" + i, plan.getCenter(),
+                    plan.getRadius(), null);
+            record.setCenter(plan.getCenter());
+            CampGenerator.prepareTerrain(level, plan);
+            CampManager.data(level).addCamp(record);
+            try {
+                CampGenerator.generate(level, plan, record);
+                String problem = sweepProblem(level, plan);
+                if (problem != null) {
+                    bad++;
+                    if (first == null) {
+                        first = "#" + i + ": " + problem;
+                    }
+                }
+            } finally {
+                CampManager.data(level).removeCamp(record.getId());
+            }
+        }
+        if (bad > 0) {
+            helper.fail("дефектных лагерей " + bad + " из 100, первый — " + first);
+            return;
+        }
+        helper.succeed();
+    }
+
+    /** Первый инвариант серии, который нарушен, или {@code null}. */
+    private static String sweepProblem(ServerLevel level, CampSitePlanner.Plan plan) {
+        int floorY = plan.getFloorY();
+        for (CampModuleGrid.ModuleCell room : plan.getModules()) {
+            if (room.module().kind() != CampModuleGrid.Kind.WORKSHOP) {
+                continue;
+            }
+            BlockPos center = plan.localToWorld(room.centerX(), room.centerZ(), floorY);
+            boolean lantern = false;
+            for (int dy = 2; dy <= 4 && !lantern; dy++) {
+                lantern = level.getBlockState(center.above(dy)).is(Blocks.LANTERN);
+            }
+            if (!lantern) {
+                return "в мастерской нет фонаря: " + center;
+            }
+            String gunsmith = gunsmithProblem(level, plan, room, floorY);
+            if (gunsmith != null) {
+                return gunsmith;
+            }
+        }
+        BlockPos warehouse = plan.getWarehousePos();
+        if (warehouse != null && !level.getBlockState(warehouse.offset(0, 3, 0)).is(Blocks.LANTERN)) {
+            return "в ангаре нет фонаря: " + warehouse
+                    + " — в клетке " + level.getBlockState(warehouse.offset(0, 3, 0))
+                    + ", над ней " + level.getBlockState(warehouse.offset(0, 4, 0));
+        }
+        return brokenTowerPath(level, plan);
+    }
+
+    /**
+     * Оружейный стол TaCZ: половинки стоят рядом и сходятся по правилу мода —
+     * {@code head} лежит в клетке {@code foot.relative(facing)}.
+     *
+     * <p>Правило не наше: его держит {@code AbstractGunSmithTableBlock} самого
+     * TaCZ, поэтому здесь и ловятся половинки, развёрнутые не той стороной.
+     * Если TaCZ не загружен, проверять нечего.
+     */
+    private static String gunsmithProblem(ServerLevel level, CampSitePlanner.Plan plan,
+                                          CampModuleGrid.ModuleCell room, int floorY) {
+        ResourceLocation id = ResourceLocation.parse("tacz:gun_smith_table");
+        if (!BuiltInRegistries.BLOCK.containsKey(id)) {
+            return null;
+        }
+        Block table = BuiltInRegistries.BLOCK.get(id);
+        List<BlockPos> heads = new ArrayList<>();
+        List<BlockPos> feet = new ArrayList<>();
+        Direction facing = null;
+        for (int dy = 0; dy <= 4; dy++) {
+            for (int lx = room.x(); lx < room.x() + CampModuleGrid.MODULE_WIDTH; lx++) {
+                for (int lz = room.z(); lz < room.z() + CampModuleGrid.MODULE_WIDTH; lz++) {
+                    BlockPos pos = plan.localToWorld(lx, lz, floorY + dy);
+                    BlockState state = level.getBlockState(pos);
+                    if (!state.is(table)) {
+                        continue;
+                    }
+                    String part = stringProperty(state, "part");
+                    if ("head".equals(part)) {
+                        heads.add(pos.immutable());
+                    } else if ("foot".equals(part)) {
+                        feet.add(pos.immutable());
+                    }
+                    if (state.hasProperty(BlockStateProperties.HORIZONTAL_FACING)) {
+                        facing = state.getValue(BlockStateProperties.HORIZONTAL_FACING);
+                    }
+                }
+            }
+        }
+        if (heads.size() != 1 || feet.size() != 1) {
+            Set<String> ids = new TreeSet<>();
+            for (int dy = 0; dy <= 1; dy++) {
+                for (int lx = room.x(); lx < room.x() + CampModuleGrid.MODULE_WIDTH; lx++) {
+                    for (int lz = room.z(); lz < room.z() + CampModuleGrid.MODULE_WIDTH; lz++) {
+                        BlockState state = level.getBlockState(plan.localToWorld(lx, lz, floorY + dy));
+                        if (!state.isAir()) {
+                            ids.add(BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString());
+                        }
+                    }
+                }
+            }
+            BlockPos probe = plan.localToWorld(room.x(), room.z(), floorY);
+            return "оружейный стол TaCZ развалился: head=" + heads + ", foot=" + feet
+                    + ", комната lx=" + room.x() + " lz=" + room.z() + " floorY=" + floorY
+                    + " угол=" + probe + ", блоки комнаты " + ids;
+        }
+        if (facing == null) {
+            return "у оружейного стола нет facing: " + heads.get(0);
+        }
+        if (!heads.get(0).equals(feet.get(0).relative(facing))) {
+            return "половинки оружейного стола не сходятся: head=" + heads.get(0)
+                    + ", foot=" + feet.get(0) + ", facing=" + facing;
+        }
+        return null;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <T extends Comparable<T>> String stringProperty(BlockState state, String name) {
+        for (Property<?> property : state.getProperties()) {
+            if (property.getName().equals(name)) {
+                return String.valueOf(state.getValue((Property<T>) property));
+            }
+        }
+        return null;
+    }
+
+    /** Тропинка от лестницы вышки до дорожки двора без дыр. */
+    private static String brokenTowerPath(ServerLevel level, CampSitePlanner.Plan plan) {
+        CampWatchtowerLayout tower = plan.getWatchtowerLayout();
+        if (tower == null) {
+            return "вышка не размещена";
+        }
+        int floorY = plan.getFloorY();
+        int half = CampWatchtowerLayout.FOOTPRINT / 2;
+        BlockPos ladder = null;
+        for (int dx = -half; dx <= half && ladder == null; dx++) {
+            for (int dz = -half; dz <= half; dz++) {
+                BlockPos pos = plan.localToWorld(tower.centerX() + dx, tower.centerZ() + dz,
+                        floorY);
+                if (level.getBlockState(pos).is(ModBlocks.PLANK_LADDER.get())) {
+                    ladder = pos;
+                    break;
+                }
+            }
+        }
+        if (ladder == null) {
+            return "лестница вышки не найдена";
+        }
+        BlockPos center = plan.getCenter();
+        int dx = center.getX() - ladder.getX();
+        int dz = center.getZ() - ladder.getZ();
+        Direction inward = Math.abs(dx) >= Math.abs(dz)
+                ? (dx > 0 ? Direction.EAST : Direction.WEST)
+                : (dz > 0 ? Direction.SOUTH : Direction.NORTH);
+        for (int step = 1; step <= plan.getRadius(); step++) {
+            BlockPos cell = ladder.relative(inward, step);
+            BlockState floor = level.getBlockState(cell.below());
+            if (floor.is(Blocks.DIRT_PATH)) {
+                return null;
+            }
+            boolean soil = floor.is(Blocks.GRASS_BLOCK) || floor.is(Blocks.DIRT)
+                    || floor.is(Blocks.COARSE_DIRT);
+            if (soil) {
+                return "разрыв тропинки к вышке на шаге " + step + " от " + ladder;
+            }
+        }
+        return null;
     }
 
     /**
@@ -452,6 +676,29 @@ public class CampGenerationGameTests {
         if (!CampStructurePlacer.gunSmithFootCell(foot, mirroredHead, Direction.EAST)
                 .equals(mirroredHead)) {
             helper.fail("зеркало: ногой должна стать бывшая голова, направление не меняется");
+            return;
+        }
+        // Эталон — ванильный блок с HORIZONTAL_FACING: у блоков TaCZ своего
+        // mirror/rotate нет, поэтому направление стола обязано меняться ровно
+        // так же, как у печи, иначе пара половин разъезжается с шаблоном.
+        BlockState probe = Blocks.FURNACE.defaultBlockState();
+        for (Mirror mirror : Mirror.values()) {
+            for (Rotation rotation : Rotation.values()) {
+                for (Direction facing : Direction.Plane.HORIZONTAL) {
+                    Direction vanilla = probe
+                            .setValue(BlockStateProperties.HORIZONTAL_FACING, facing)
+                            .mirror(mirror)
+                            .rotate(rotation)
+                            .getValue(BlockStateProperties.HORIZONTAL_FACING);
+                    Direction ours = CampStructurePlacer.moddedFacing(facing, rotation, mirror);
+                    if (ours != vanilla) {
+                        helper.fail("направление стола разошлось с ванилью: facing=" + facing
+                                + ", mirror=" + mirror + ", rotation=" + rotation
+                                + " — ваниль " + vanilla + ", у нас " + ours);
+                        return;
+                    }
+                }
+            }
         }
     }
 
@@ -463,10 +710,23 @@ public class CampGenerationGameTests {
      * готовит участок — иначе тест зависел бы от генерации мира.
      */
     private static void buildFlatPlatform(ServerLevel level, int centerX, int centerZ) {
-        int minX = centerX - PLATFORM_HALF;
-        int maxX = centerX + PLATFORM_HALF;
-        int minZ = centerZ - PLATFORM_HALF;
-        int maxZ = centerZ + PLATFORM_HALF;
+        buildFlatPlatform(level, centerX, centerZ, PLATFORM_HALF, PLATFORM_CLEAR, Block.UPDATE_ALL);
+    }
+
+    /**
+     * Площадка заданной ширины: трава на {@link #PLATFORM_Y}, земля под ней и
+     * воздух сверху до {@code clear} клеток.
+     *
+     * <p>Флаги обновления задаёт вызывающий: карта высот пересчитывается в
+     * {@code LevelChunk.setBlockState} при любой постановке, поэтому для серии,
+     * где площадка перестраивается сто раз, хватает {@link Block#UPDATE_CLIENTS}.
+     */
+    private static void buildFlatPlatform(ServerLevel level, int centerX, int centerZ,
+                                          int half, int clear, int flags) {
+        int minX = centerX - half;
+        int maxX = centerX + half;
+        int minZ = centerZ - half;
+        int maxZ = centerZ + half;
         for (int chunkX = minX >> 4; chunkX <= maxX >> 4; chunkX++) {
             for (int chunkZ = minZ >> 4; chunkZ <= maxZ >> 4; chunkZ++) {
                 level.getChunk(chunkX, chunkZ);
@@ -475,11 +735,11 @@ public class CampGenerationGameTests {
         for (int x = minX; x <= maxX; x++) {
             for (int z = minZ; z <= maxZ; z++) {
                 level.setBlock(new BlockPos(x, PLATFORM_Y, z),
-                        Blocks.GRASS_BLOCK.defaultBlockState(), 2);
+                        Blocks.GRASS_BLOCK.defaultBlockState(), flags);
                 level.setBlock(new BlockPos(x, PLATFORM_Y - 1, z),
-                        Blocks.DIRT.defaultBlockState(), 2);
-                for (int y = PLATFORM_Y + 1; y <= PLATFORM_Y + 8; y++) {
-                    level.setBlock(new BlockPos(x, y, z), Blocks.AIR.defaultBlockState(), 2);
+                        Blocks.DIRT.defaultBlockState(), flags);
+                for (int y = PLATFORM_Y + 1; y <= PLATFORM_Y + clear; y++) {
+                    level.setBlock(new BlockPos(x, y, z), Blocks.AIR.defaultBlockState(), flags);
                 }
             }
         }
@@ -963,6 +1223,7 @@ public class CampGenerationGameTests {
             BlockState state = level.getBlockState(ground);
             if (!state.is(Blocks.DIRT_PATH)) {
                 helper.fail("перед входом фермы нет дорожки: " + ground + " — " + state
+                        + ", сверху " + level.getBlockState(ground.above())
                         + " (клетка двора " + x + "," + row + ", ворота " + gateX
                         + ", ферма " + farmX + ")");
                 return;
