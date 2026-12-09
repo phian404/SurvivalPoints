@@ -26,8 +26,10 @@ import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemp
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * Размещение модуля лагеря из {@link StructureTemplate}.
@@ -220,10 +222,11 @@ public final class CampStructurePlacer {
 
         alignModdedFacings(level, box, settings.getRotation(), settings.getMirror());
 
-        // Пара оружейного стола TaCZ: после отражения шаблона клетки половин
+        // Мебель TaCZ: после отражения шаблона клетки половин стола
         // переставлены, а facing довёрнут — пара не сходится, и updateShape
-        // стирает половину. Сводим пару по клеткам, не трогая направление.
-        alignGunSmithPair(level, box);
+        // стирает половину. Ставим мебель по клеткам шаблона заново, а
+        // осиротевшие половины из габарита снимаем.
+        enforceModdedFurniture(level, template, placedAt, settings, box);
 
         updateShapes(level, box);
 
@@ -280,12 +283,26 @@ public final class CampStructurePlacer {
                 continue;
             }
             Direction facing = state.getValue(BlockStateProperties.HORIZONTAL_FACING);
-            Direction turned = rotation.rotate(mirror.mirror(facing));
+            Direction turned = moddedFacing(facing, rotation, mirror);
             if (turned != facing) {
                 level.setBlock(pos, state.setValue(BlockStateProperties.HORIZONTAL_FACING, turned),
                         Block.UPDATE_CLIENTS);
             }
         }
+    }
+
+    /**
+     * Направление, в котором шаблон должен оставить блок мода после вставки.
+     *
+     * <p>Ваниль переставляет позиции по {@code rotation} и {@code mirror}, а
+     * направление у блока без своих {@code mirror}/{@code rotate} не трогает.
+     * Для блока с {@code HORIZONTAL_FACING} эталон — ванильный
+     * {@code HorizontalDirectionalBlock.mirror}: зеркало там сводится к
+     * повороту на 180° вокруг оси отражения, после чего применяется поворот
+     * вставки. Здесь то же самое, но без зависимости от класса блока.
+     */
+    public static Direction moddedFacing(Direction facing, Rotation rotation, Mirror mirror) {
+        return rotation.rotate(mirror.getRotation(facing).rotate(facing));
     }
 
     /**
@@ -440,6 +457,200 @@ public final class CampStructurePlacer {
     private static boolean isGunSmithTable(BlockState state) {
         ResourceLocation id = BuiltInRegistries.BLOCK.getKey(state.getBlock());
         return "tacz".equals(id.getNamespace()) && "gun_smith_table".equals(id.getPath());
+    }
+
+    /** Идентификаторы мебели TaCZ, которую ставим из шаблона вторым проходом. */
+    private static final ResourceLocation GUN_SMITH_TABLE_ID =
+            new ResourceLocation("tacz", "gun_smith_table");
+    private static final ResourceLocation WORKBENCH_A_ID =
+            new ResourceLocation("tacz", "workbench_a");
+
+    /**
+     * Поставить мебель TaCZ по клеткам шаблона и снять её обломки.
+     *
+     * <p>Стол оружия — два блока, связанные условием «голова ровно по
+     * {@code facing} от ноги», и TaCZ стирает половину при первом же соседнем
+     * обновлении, если условие нарушено. Половина без пары не рисуется вовсе
+     * ({@code RenderShape.ENTITYBLOCK_ANIMATED}: модель рисует только нога),
+     * но держит коллизию — снаружи это «невидимый блок». После отражения
+     * шаблона пара расходится, а осиротевшая половина остаётся стоять где-нибудь
+     * под угловой опорой.
+     *
+     * <p>Поэтому размещение сверяется с шаблоном: обе половины ставятся заново
+     * по клеткам шаблона флагом {@code UPDATE_CLIENTS | UPDATE_KNOWN_SHAPE} —
+     * без соседних обновлений, чтобы пару не стёрло раньше времени. Всё, что
+     * лежит в габарите модуля, но в шаблоне не значится, снимается: это обломки
+     * прежних размещений.
+     *
+     * @param level     серверный уровень
+     * @param template  шаблон модуля
+     * @param placedAt  точка размещения (та же, что у {@code placeInWorld})
+     * @param settings  настройки размещения (поворот и зеркало)
+     * @param box       габарит размещённого модуля
+     */
+    private static void enforceModdedFurniture(ServerLevel level, StructureTemplate template,
+                                               BlockPos placedAt, StructurePlaceSettings settings,
+                                               BoundingBox box) {
+        Set<BlockPos> wanted = new HashSet<>();
+        placeGunSmithPair(level, template, placedAt, settings, wanted);
+        placeWorkbenchA(level, template, placedAt, settings, wanted);
+        for (BlockPos pos : BlockPos.betweenClosed(box.minX(), box.minY(), box.minZ(),
+                box.maxX(), box.maxY(), box.maxZ())) {
+            BlockState state = level.getBlockState(pos);
+            if (!isModdedFurniture(state) || wanted.contains(pos)) {
+                continue;
+            }
+            level.setBlock(pos.immutable(), Blocks.AIR.defaultBlockState(),
+                    Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+        }
+    }
+
+    /**
+     * Свести пару оружейного стола по клеткам шаблона.
+     *
+     * @param level    серверный уровень
+     * @param template шаблон модуля
+     * @param placedAt точка размещения
+     * @param settings настройки размещения
+     * @param wanted   сюда складываются клетки занятой пары — их проход чистки не трогает
+     */
+    private static void placeGunSmithPair(ServerLevel level, StructureTemplate template,
+                                          BlockPos placedAt, StructurePlaceSettings settings,
+                                          Set<BlockPos> wanted) {
+        Block block = BuiltInRegistries.BLOCK.get(GUN_SMITH_TABLE_ID);
+        if (block == Blocks.AIR) {
+            // Мод не загружен (тесты без tacz): в мире таких блоков нет.
+            return;
+        }
+        BlockPos templateFoot = null;
+        BlockPos templateHead = null;
+        BlockState footState = null;
+        BlockState headState = null;
+        for (StructureTemplate.StructureBlockInfo info :
+                template.filterBlocks(placedAt, settings, block)) {
+            if ("foot".equals(partOf(info.state()))) {
+                templateFoot = info.pos().immutable();
+                footState = info.state();
+            } else if ("head".equals(partOf(info.state()))) {
+                templateHead = info.pos().immutable();
+                headState = info.state();
+            }
+        }
+        if (templateFoot == null || templateHead == null
+                || footState == null || headState == null) {
+            // В шаблоне половина одна: её снимет проход чистки, ставить
+            // невидимый обломок незачем.
+            return;
+        }
+        Direction facing = moddedFacing(
+                footState.getValue(BlockStateProperties.HORIZONTAL_FACING),
+                settings.getRotation(), settings.getMirror());
+        // Отражение могло поменять половины местами: ногой становится та
+        // клетка, от которой голова ровно по facing.
+        BlockPos foot = templateFoot;
+        BlockPos head = templateHead;
+        facing = gunSmithFacing(foot, head, facing);
+        if (gunSmithFootCell(foot, head, facing).equals(head)) {
+            foot = templateHead;
+            head = templateFoot;
+            BlockState swap = footState;
+            footState = headState;
+            headState = swap;
+        }
+        level.setBlock(foot, footState.setValue(BlockStateProperties.HORIZONTAL_FACING, facing),
+                Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+        level.setBlock(head, headState.setValue(BlockStateProperties.HORIZONTAL_FACING, facing),
+                Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+        wanted.add(foot);
+        wanted.add(head);
+    }
+
+    /**
+     * Поставить верстак для патронов по клетке шаблона.
+     *
+     * @param level    серверный уровень
+     * @param template шаблон модуля
+     * @param placedAt точка размещения
+     * @param settings настройки размещения
+     * @param wanted   сюда складываются занятые клетки
+     */
+    private static void placeWorkbenchA(ServerLevel level, StructureTemplate template,
+                                        BlockPos placedAt, StructurePlaceSettings settings,
+                                        Set<BlockPos> wanted) {
+        Block block = BuiltInRegistries.BLOCK.get(WORKBENCH_A_ID);
+        if (block == Blocks.AIR) {
+            return;
+        }
+        for (StructureTemplate.StructureBlockInfo info :
+                template.filterBlocks(placedAt, settings, block)) {
+            BlockState state = info.state();
+            if (state.hasProperty(BlockStateProperties.HORIZONTAL_FACING)) {
+                state = state.setValue(BlockStateProperties.HORIZONTAL_FACING,
+                        moddedFacing(state.getValue(BlockStateProperties.HORIZONTAL_FACING),
+                                settings.getRotation(), settings.getMirror()));
+            }
+            level.setBlock(info.pos(), state,
+                    Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+            wanted.add(info.pos().immutable());
+        }
+    }
+
+    private static boolean isModdedFurniture(BlockState state) {
+        return isGunSmithTable(state) || isTaczWorkbench(state);
+    }
+
+    private static boolean isTaczWorkbench(BlockState state) {
+        ResourceLocation id = BuiltInRegistries.BLOCK.getKey(state.getBlock());
+        return "tacz".equals(id.getNamespace()) && "workbench_a".equals(id.getPath());
+    }
+
+    /**
+     * Свести пары оружейного стола по факту и снять половины без пары.
+     *
+     * <p>Идёт последним проходом генерации: поздние правки (зелень, дорожки,
+     * пересчёт форм) ставят блоки с соседними обновлениями, и TaCZ успевает
+     * стереть половину стола. Половина без пары не рисуется, но держит
+     * коллизию. Шаблона здесь нет, поэтому половину не восстанавливаем, а
+     * снимаем: клетку вернёт следующий прогон {@code placeModule}.
+     *
+     * @param level  серверный уровень
+     * @param record лагерь
+     */
+    public static void repairModdedFurniture(ServerLevel level, CampRecord record) {
+        for (CampModuleSlot slot : record.getModuleSlots().values()) {
+            CampModuleSlot.SlotBounds bounds = slot.getBounds();
+            BoundingBox box = new BoundingBox(bounds.getMinX(), bounds.getMinY(), bounds.getMinZ(),
+                    bounds.getMaxX(), bounds.getMaxY(), bounds.getMaxZ());
+            alignGunSmithPair(level, box);
+            removeLoneHalves(level, box);
+        }
+    }
+
+    /**
+     * Снять половину оружейного стола, у которой нет пары.
+     *
+     * @param level серверный уровень
+     * @param box   габарит модуля
+     */
+    private static void removeLoneHalves(ServerLevel level, BoundingBox box) {
+        for (BlockPos pos : BlockPos.betweenClosed(box.minX(), box.minY(), box.minZ(),
+                box.maxX(), box.maxY(), box.maxZ())) {
+            BlockState state = level.getBlockState(pos);
+            if (!isGunSmithTable(state)) {
+                continue;
+            }
+            Direction facing = state.getValue(BlockStateProperties.HORIZONTAL_FACING);
+            String part = partOf(state);
+            BlockPos partner = "foot".equals(part)
+                    ? pos.relative(facing)
+                    : pos.relative(facing.getOpposite());
+            BlockState other = level.getBlockState(partner);
+            if (isGunSmithTable(other) && !part.equals(partOf(other))) {
+                continue;
+            }
+            level.setBlock(pos.immutable(), Blocks.AIR.defaultBlockState(),
+                    Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+        }
     }
 
     /**
@@ -630,6 +841,20 @@ public final class CampStructurePlacer {
                     // и жизнеспособный посев. Выживание проверит ванильный
                     // neighborChanged/randomTick, когда свет станет актуальным.
                     if (state.getBlock() instanceof CropBlock) {
+                        continue;
+                    }
+                    // Блоки чужих модов пропускаются: их updateShape — не
+                    // «сшить свойства с соседом», а собственная логика
+                    // соединения. У оружейного стола TaCZ updateShape
+                    // превращает соседнюю половину в свою (part=foot), и один
+                    // проход по области оставляет в мире три foot подряд без
+                    // head: пара разваливается, стол рисуется куском и
+                    // «спиной» к двору. Сшивку таких блоков делает
+                    // alignGunSmithPair. Свои блоки (survivalpoints) и
+                    // ванильные проходят: секциям забора нужен пересчёт
+                    // сторон, иначе полотно не цепляется при генерации.
+                    String ns = BuiltInRegistries.BLOCK.getKey(state.getBlock()).getNamespace();
+                    if (!"minecraft".equals(ns) && !"survivalpoints".equals(ns)) {
                         continue;
                     }
                     // Соседей НЕ оповещаем: каждый блок области всё равно

@@ -34,8 +34,10 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.BushBlock;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.LadderBlock;
+import net.minecraft.world.level.block.LanternBlock;
 import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.state.BlockState;
@@ -301,6 +303,9 @@ public class CampGenerator {
         // пересчёт форм, перегенерация соседнего слота) меняют грунт под
         // дверью, и она слетает при первом же обновлении соседей.
         restoreGateThreshold(level, plan);
+        // И мебель TaCZ напоследок: пары оружейного стола сходятся, осиротевшие
+        // половины (не рисуются, но держат коллизию) сняты.
+        CampStructurePlacer.repairModdedFurniture(level, record);
     }
 
     /**
@@ -673,13 +678,20 @@ public class CampGenerator {
      */
     private static void placePostTips(ServerLevel level, CampSitePlanner.Plan plan, int floorY) {
         CampWallPlan wall = plan.getWall();
-        for (int[] cell : wall.cornerPosts()) {
+        for (int[] cell : wall.posts()) {
             BlockPos pos = plan.localToWorld(cell[0], cell[1], floorY + 2);
-            if (!(level.getBlockState(pos).getBlock() instanceof WireSectionBlock)) {
-                // В клетке угла уже стоит чужая постройка (вышка) — её не трогаем.
+            BlockState state = level.getBlockState(pos);
+            if (state.getBlock() instanceof WireSectionBlock) {
+                placePostTip(level, pos);
                 continue;
             }
-            placePostTip(level, pos);
+            // Опору подняли выше проволоки (столб или брус): оголовок встаёт
+            // на её верх, полотно при этом не режется.
+            BlockPos above = pos.above();
+            if (state.getBlock() instanceof PostBlock && level.getBlockState(above).isAir()) {
+                placePostTip(level, above);
+            }
+            // В клетке опоры уже стоит чужая постройка (вышка) — её не трогаем.
         }
     }
 
@@ -1421,6 +1433,7 @@ public class CampGenerator {
         BlockPos lanternSpot = null;
         boolean composterPlaced = false;
         int baseY = plan.getFarmPos().getY();
+        Set<Long> entrance = farmEntranceCells(plan);
         for (int x = bounds.minX(); x <= bounds.maxX(); x++) {
             for (int z = bounds.minZ(); z <= bounds.maxZ(); z++) {
                 for (int y = baseY; y <= baseY + 4; y++) {
@@ -1435,7 +1448,7 @@ public class CampGenerator {
                     if (lanternSpot == null) {
                         lanternSpot = above;
                     } else if (!composterPlaced) {
-                        composterPlaced = placeComposter(level, pos);
+                        composterPlaced = placeComposter(level, pos, entrance);
                     }
                 }
             }
@@ -1445,10 +1458,34 @@ public class CampGenerator {
         }
     }
 
+    /**
+     * Клетки дорожки к входу фермы (XZ-ключи): компостница не должна их занимать.
+     *
+     * <p>Дорожка к модулю входит в него по ряду {@link CampPathLayout#FARM_ENTRANCE_OFFSET}
+     * южнее центра. Компостница в такой клетке перекрывает проход, и проход
+     * к ферме остаётся с дырой в полотне — так и вышло в серии.
+     */
+    private static Set<Long> farmEntranceCells(CampSitePlanner.Plan plan) {
+        Set<Long> cells = new HashSet<>();
+        int row = plan.getFarmLocalZ() + CampPathLayout.FARM_ENTRANCE_OFFSET;
+        for (int lx = plan.getFarmLocalX() - 4; lx <= plan.getFarmLocalX() + 4; lx++) {
+            BlockPos cell = plan.localToWorld(lx, row, plan.getFarmPos().getY());
+            cells.add(packXZ(cell));
+        }
+        return cells;
+    }
+
+    private static long packXZ(BlockPos pos) {
+        return ((long) pos.getX() << 32) ^ (pos.getZ() & 0xFFFFFFFFL);
+    }
+
     /** Компостница в свободной клетке рядом с опорой; {@code false}, если места нет. */
-    private static boolean placeComposter(ServerLevel level, BlockPos post) {
+    private static boolean placeComposter(ServerLevel level, BlockPos post, Set<Long> entrance) {
         for (Direction side : Direction.Plane.HORIZONTAL) {
             BlockPos spot = post.relative(side);
+            if (entrance.contains(packXZ(spot))) {
+                continue;
+            }
             if (!level.getBlockState(spot).isAir()) {
                 continue;
             }
@@ -1486,25 +1523,25 @@ public class CampGenerator {
     private static void placeWorkshops(ServerLevel level, CampSavedData data, CampRecord record,
                                        CampSitePlanner.Plan plan) {
         int index = 0;
-        // Верстаки в шаблоне прижаты к правой стороне комнаты. Отражение по X
-        // (FRONT_BACK) переносит их к левой стене, сохраняя вход со стороны
-        // двора; LEFT_RIGHT в 1.20.1 меняет местами перед и зад, из-за чего
-        // дощатая ограда оказывается спереди, а верстаки — у калитки.
-        // Зеркало нужно только мастерской в левом углу: мебель стоит у
-        // внешней стены двора (забора), а в правом углу внешняя — восточная,
-        // и отражение увело бы печь и верстак к внутренней стороне.
-        // Блоки TaCZ шаблон не поворачивает — их facing доворачивает
-        // CampStructurePlacer.alignModdedFacings.
-        Mirror mirror = plan.getLayout().westSide() ? Mirror.FRONT_BACK : Mirror.NONE;
+        // Мебель шаблона прижата к правой стене комнаты, её смещение от центра
+        // WAREHOUSE_FURNITURE_DX зеркалит. Зеркало считаем по клетке самой
+        // комнаты: угловая мастерская ставит комнаты вдоль разных стен, и одно
+        // зеркало на всех (по layout.westSide) уводило мебель правой комнаты от
+        // её внешней стены — верстак вставал спиной к лагерю.
         for (CampWorkshopLayout.Placement placement
                 : CampWorkshopLayout.placements(workshopRooms(plan))) {
             BlockPos base = plan.localToWorld(placement.x(), placement.z(), plan.getFloorY() - 1);
+            Mirror mirror = mirrorToOuterWall(plan, base, plan.getWorkshopRotation(),
+                    WORKSHOP_FURNITURE_DX);
             fillModuleBase(level, base, WORKSHOP_ID, plan.getWorkshopRotation());
             CampStructurePlacer.placeModule(level, data, record,
                     WORKSHOP_SLOT_PREFIX + index++, WORKSHOP_ID, 0, base,
                     plan.getWorkshopRotation(), mirror);
         }
     }
+
+    /** Смещение мебели мастерской по X шаблона: верстаки стоят в столбцах 2-3. */
+    private static final int WORKSHOP_FURNITURE_DX = 1;
 
     private static List<CampModuleGrid.ModuleCell> workshopRooms(CampSitePlanner.Plan plan) {
         return plan.getModules().stream()
@@ -1571,6 +1608,18 @@ public class CampGenerator {
             // Молчаливый отказ оставлял лагерь без ангара: шаблон в неверном
             // формате (несжатый .nbt) не загружался, а исключений не было.
             throw new IllegalStateException("Склад-ангар не размещён: " + result.getMessage());
+        }
+
+        // Фонарь под потолком по центру: в шаблоне его нет, а в остальных
+        // модулях он висит с потолка. Клетка центра не зависит от поворота.
+        BlockPos lantern = base.offset(0, 3, 0);
+        if (level.getBlockState(lantern).isAir()
+                && level.getBlockState(lantern.above()).isFaceSturdy(level, lantern.above(),
+                Direction.DOWN)) {
+            // HANGING: фонарь висит на потолке; напольный без опоры снизу
+            // выпадает на ближайшем обновлении формы и оставлял клетку пустой.
+            level.setBlock(lantern, Blocks.LANTERN.defaultBlockState()
+                    .setValue(LanternBlock.HANGING, true), Block.UPDATE_ALL);
         }
     }
 
@@ -1659,10 +1708,13 @@ public class CampGenerator {
             }
             boolean soil = floor.is(Blocks.GRASS_BLOCK) || floor.is(Blocks.DIRT)
                     || floor.is(Blocks.COARSE_DIRT);
-            // Костная мука уже прорастила двор, и на линии тропинки стоит трава:
-            // её снимаем, иначе проход «занят» и дорожки не будет вовсе.
+            // Костная мука уже прорастила двор: на линии тропинки стоят трава и
+            // цветы. Цветок не replaceable (в отличие от BushBlock без цветка),
+            // поэтому проверяем именно растение, иначе клетка с цветком читается
+            // занятой и в тропинке остаётся дырка.
             BlockState standing = level.getBlockState(pos);
-            if (!soil || !standing.canBeReplaced()) {
+            boolean plant = standing.getBlock() instanceof BushBlock || standing.canBeReplaced();
+            if (!soil || !plant) {
                 continue;
             }
             if (!standing.isAir()) {
