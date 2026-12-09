@@ -1642,14 +1642,15 @@ public class CampGenerator {
         int lift = plan.getFloorY() - base.getY();
         BlockPos ladder = towerCell(base, plan.getWatchtowerRotation(),
                 LADDER_LOCAL_X, LADDER_LOCAL_Z).offset(0, lift, 0);
-        int half = CampWatchtowerLayout.FOOTPRINT / 2;
         BlockPos center = plan.getCenter();
-        int dx = center.getX() - (base.getX() + half);
-        int dz = center.getZ() - (base.getZ() + half);
+        // Направление считаем от самой клетки лестницы: башня стоит углом к
+        // центру, и на диагонали сдвиг на клетку меняет «ближайшую» ось.
+        int dx = center.getX() - ladder.getX();
+        int dz = center.getZ() - ladder.getZ();
         Direction inward = Math.abs(dx) >= Math.abs(dz)
                 ? (dx > 0 ? Direction.EAST : Direction.WEST)
                 : (dz > 0 ? Direction.SOUTH : Direction.NORTH);
-        for (int step = 1; step <= 12; step++) {
+        for (int step = 1; step <= plan.getRadius(); step++) {
             BlockPos pos = ladder.relative(inward, step);
             BlockPos ground = pos.below();
             BlockState floor = level.getBlockState(ground);
@@ -1658,8 +1659,14 @@ public class CampGenerator {
             }
             boolean soil = floor.is(Blocks.GRASS_BLOCK) || floor.is(Blocks.DIRT)
                     || floor.is(Blocks.COARSE_DIRT);
-            if (!soil || !level.getBlockState(pos).isAir()) {
+            // Костная мука уже прорастила двор, и на линии тропинки стоит трава:
+            // её снимаем, иначе проход «занят» и дорожки не будет вовсе.
+            BlockState standing = level.getBlockState(pos);
+            if (!soil || !standing.canBeReplaced()) {
                 continue;
+            }
+            if (!standing.isAir()) {
+                level.removeBlock(pos, false);
             }
             level.setBlock(ground, Blocks.DIRT_PATH.defaultBlockState(), Block.UPDATE_ALL);
         }
@@ -1736,10 +1743,16 @@ public class CampGenerator {
      * @return мировая клетка
      */
     private static BlockPos towerCell(BlockPos base, Rotation rotation, int localX, int localZ) {
+        // placeModule ставит шаблон центром в base, а не углом: локальный
+        // (2,2) — это и есть base, поэтому координаты шаблона сдвинуты на
+        // половину габарита. Без поправки реквизит уезжал на две клетки.
+        int half = CampWatchtowerLayout.FOOTPRINT / 2;
         Direction east = rotation.rotate(Direction.EAST);
         Direction south = rotation.rotate(Direction.SOUTH);
-        return base.offset(east.getStepX() * localX + south.getStepX() * localZ, 0,
-                east.getStepZ() * localX + south.getStepZ() * localZ);
+        int dx = localX - half;
+        int dz = localZ - half;
+        return base.offset(east.getStepX() * dx + south.getStepX() * dz, 0,
+                east.getStepZ() * dx + south.getStepZ() * dz);
     }
 
     /**

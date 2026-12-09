@@ -95,6 +95,8 @@ public class CampGenerationGameTests {
             expectNoHolesInWall(helper, level, plan);
             expectNoDanglingWire(helper, level, plan);
             expectPostTips(helper, level, plan);
+            expectTowerLantern(helper, level, plan);
+            expectTowerLadderPath(helper, level, plan);
             expectGunSmithPairFacing(helper);
             expectCourtyardFloor(helper, level, plan);
             expectGateIsClosed(helper, level, plan);
@@ -319,6 +321,102 @@ public class CampGenerationGameTests {
             CampManager.data(level).removeCamp(record.getId());
         }
         helper.succeed();
+    }
+
+    /**
+     * От лестницы вышки во двор ведёт дорожка, а клетка под лестницей остаётся
+     * своей: пол лестницы не перекрываем.
+     *
+     * <p>Лестница стоит у внешней стены, заходят на неё изнутри, поэтому
+     * тропинка идёт от клетки лестницы к центру двора и упирается в дорожку
+     * лагеря.
+     */
+    private static void expectTowerLadderPath(GameTestHelper helper, ServerLevel level,
+                                             CampSitePlanner.Plan plan) {
+        CampWatchtowerLayout tower = plan.getWatchtowerLayout();
+        if (tower == null) {
+            helper.fail("вышка не размещена — тропинку проверить негде");
+            return;
+        }
+        int floorY = plan.getFloorY();
+        int half = CampWatchtowerLayout.FOOTPRINT / 2;
+        BlockPos ladder = null;
+        for (int dx = -half; dx <= half && ladder == null; dx++) {
+            for (int dz = -half; dz <= half; dz++) {
+                BlockPos pos = plan.localToWorld(tower.centerX() + dx, tower.centerZ() + dz, floorY);
+                if (level.getBlockState(pos).is(ModBlocks.PLANK_LADDER.get())) {
+                    ladder = pos;
+                    break;
+                }
+            }
+        }
+        if (ladder == null) {
+            helper.fail("лестница вышки не найдена");
+            return;
+        }
+        if (level.getBlockState(ladder.below()).is(Blocks.DIRT_PATH)) {
+            helper.fail("под лестницей вышки лежит дорожка: пол лестницы не трогаем");
+            return;
+        }
+        BlockPos center = plan.getCenter();
+        int dx = center.getX() - ladder.getX();
+        int dz = center.getZ() - ladder.getZ();
+        Direction inward = Math.abs(dx) >= Math.abs(dz)
+                ? (dx > 0 ? Direction.EAST : Direction.WEST)
+                : (dz > 0 ? Direction.SOUTH : Direction.NORTH);
+        StringBuilder seen = new StringBuilder();
+        for (int step = 1; step <= 4; step++) {
+            BlockPos cell = ladder.relative(inward, step);
+            BlockState floor = level.getBlockState(cell.below());
+            if (floor.is(Blocks.DIRT_PATH)) {
+                return;
+            }
+            seen.append(' ').append(step).append('=').append(floor.getBlock())
+                    .append('/').append(level.getBlockState(cell).getBlock());
+        }
+        helper.fail("от лестницы вышки во двор нет дорожки: смотрели " + inward
+                + " от " + ladder + ", радиус " + plan.getRadius()
+                + ", база " + plan.getWatchtowerPos()
+                + ", поворот " + plan.getWatchtowerRotation()
+                + ", клетки:" + seen);
+    }
+
+    /**
+     * Фонарь на площадке вышки стоит на плитах пола, а не в воздухе.
+     *
+     * <p>Шаблон вышки ставится центром в точку слота, поэтому клетки реквизита
+     * считаются со сдвигом на половину габарита. Без поправки фонарь уезжал на
+     * две клетки в сторону: он оказывался за башней и висел в воздухе, потому
+     * что под ним нет плит площадки.
+     */
+    private static void expectTowerLantern(GameTestHelper helper, ServerLevel level,
+                                           CampSitePlanner.Plan plan) {
+        CampWatchtowerLayout tower = plan.getWatchtowerLayout();
+        if (tower == null) {
+            helper.fail("вышка не размещена — фонарь проверить негде");
+            return;
+        }
+        int floorY = plan.getFloorY();
+        int half = CampWatchtowerLayout.FOOTPRINT / 2;
+        List<BlockPos> found = new ArrayList<>();
+        for (int dx = -half; dx <= half; dx++) {
+            for (int dz = -half; dz <= half; dz++) {
+                BlockPos pos = plan.localToWorld(tower.centerX() + dx, tower.centerZ() + dz,
+                        floorY + 4);
+                if (level.getBlockState(pos).is(Blocks.LANTERN)) {
+                    found.add(pos);
+                }
+            }
+        }
+        if (found.size() != 1) {
+            helper.fail("фонарей на площадке вышки " + found.size() + " вместо одного: " + found);
+            return;
+        }
+        BlockPos lantern = found.get(0);
+        if (!level.getBlockState(lantern.below()).is(Blocks.OAK_SLAB)) {
+            helper.fail("фонарь висит не на плитах площадки: под ним "
+                    + level.getBlockState(lantern.below()).getBlock() + " в " + lantern);
+        }
     }
 
     /**

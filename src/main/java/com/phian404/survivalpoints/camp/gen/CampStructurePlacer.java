@@ -122,7 +122,7 @@ public final class CampStructurePlacer {
      * @param slotId   id слота внутри лагеря
      * @param moduleId шаблон модуля
      * @param levelY   ярус слота (0 — земля)
-     * @param origin   точка размещения (угол шаблона)
+     * @param origin   точка размещения (центр габарита шаблона)
      * @param rotation поворот шаблона
      * @return результат размещения
      */

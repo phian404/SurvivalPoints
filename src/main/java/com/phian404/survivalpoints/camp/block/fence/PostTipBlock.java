@@ -21,13 +21,16 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 public class PostTipBlock extends Block {
 
     /**
-     * Столбик 8×8 px той же ширины, что и опора, высотой 10 px.
+     * Оголовок 12×12 px, высотой 10 px — шире опоры на 2 px с каждой стороны.
      *
      * <p>Высота 10 px — ровно высота полотна проволоки ({@code box(...10...)}),
      * поэтому в клетке проволоки наконечник стыкуется с соседними секциями
-     * вровень, без ступеньки и без захода в блок под собой.
+     * вровень, без ступеньки и без захода в блок под собой. Ширина 12 px —
+     * это ширина самой нити полотна ({@code 2..14} своей клетки): полотно
+     * упирается в грань оголовка без зазора. При 8 px, как у опоры, между
+     * торцом нити и оголовком оставалась щель в 4 px.
      */
-    private static final VoxelShape SHAPE = Block.box(4.0D, 0.0D, 4.0D, 12.0D, 10.0D, 12.0D);
+    private static final VoxelShape SHAPE = Block.box(2.0D, 0.0D, 2.0D, 14.0D, 10.0D, 14.0D);
 
     public PostTipBlock() {
         super(BlockBehaviour.Properties.of()
