@@ -105,6 +105,9 @@ public class CampGenerator {
     /** Сколько клеток наружу выкладывается подход к воротам. */
     private static final int APPROACH_LENGTH = 1;
 
+    /** На сколько клеток вниз подсыпать землю под опорой, если под ней воздух. */
+    private static final int POST_BASE_DEPTH = 3;
+
     /** Вышка 5×8×5 — модуль в углу периметра. */
     private static final ResourceLocation WATCHTOWER_ID = ResourceLocation.parse(WATCHTOWER_MODULE);
 
@@ -692,6 +695,35 @@ public class CampGenerator {
                 placePostTip(level, above);
             }
             // В клетке опоры уже стоит чужая постройка (вышка) — её не трогаем.
+        }
+        sealPostBases(level, plan, floorY);
+    }
+
+    /**
+     * Подсыпать землю под опоры периметра.
+     *
+     * <p>Выравнивание площадки идёт по клеткам двора, а опоры стоят на клетках
+     * обвода: на склоне там остаётся воздух, и опора висит над дырой — «пустой
+     * блок, там нет земли». Подсыпка доходит до первой твёрдой клетки, но не
+     * глубже трёх, чтобы не пробивать скалу под лагерем.
+     *
+     * @param level  серверный уровень
+     * @param plan   план лагеря
+     * @param floorY ярус пола
+     */
+    private static void sealPostBases(ServerLevel level, CampSitePlanner.Plan plan, int floorY) {
+        for (int[] cell : plan.getWall().posts()) {
+            BlockPos base = plan.localToWorld(cell[0], cell[1], floorY);
+            if (!(level.getBlockState(base).getBlock() instanceof PostBlock)) {
+                continue;
+            }
+            for (int depth = 1; depth <= POST_BASE_DEPTH; depth++) {
+                BlockPos ground = base.below(depth);
+                if (!level.getBlockState(ground).isAir()) {
+                    break;
+                }
+                level.setBlock(ground, Blocks.DIRT.defaultBlockState(), Block.UPDATE_CLIENTS);
+            }
         }
     }
 

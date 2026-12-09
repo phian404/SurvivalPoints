@@ -18,6 +18,7 @@ import net.minecraft.world.level.block.CropBlock;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.Rotation;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.Property;
@@ -222,6 +223,11 @@ public final class CampStructurePlacer {
 
         BoundingBox box = template.getBoundingBox(settings, placedAt);
 
+        // Направление блоков мода шаблон не поворачивает: TaCZ не переопределяет
+        // mirror/rotate, и facing приезжает из файла как есть. Доворачиваем до
+        // чистки мебели, чтобы пара стола и верстак смотрели внутрь комнаты.
+        alignModdedFacings(level, box, rotation, mirror);
+
         // Мебель TaCZ ставим сами: после отражения и поворота шаблон разводит
         // половины стола по неверным клеткам, и updateShape стирает обе.
         enforceModdedFurniture(level, box, settings.getMirror());
@@ -283,8 +289,10 @@ public final class CampStructurePlacer {
             Direction facing = state.getValue(BlockStateProperties.HORIZONTAL_FACING);
             Direction turned = moddedFacing(facing, rotation, mirror);
             if (turned != facing) {
+                // Без соседних обновлений: иначе updateShape пары успевает
+                // стереть половину до того, как её поправит следующий проход.
                 level.setBlock(pos, state.setValue(BlockStateProperties.HORIZONTAL_FACING, turned),
-                        Block.UPDATE_CLIENTS);
+                        Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
             }
         }
     }
@@ -492,6 +500,74 @@ public final class CampStructurePlacer {
             level.setBlock(pos.immutable(), Blocks.AIR.defaultBlockState(),
                     Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
         }
+        ensureBlockIds(level, box);
+    }
+
+    /** Тег {@code BlockEntity} TaCZ с id записи каталога (модель верстака). */
+    private static final String BLOCK_ID_TAG = "BlockId";
+
+    /**
+     * Проставить {@code BlockId} мебели, у которой его нет.
+     *
+     * <p>Модель верстака рисует не блокстейт, а рендерер по данным
+     * {@code BlockEntity}: {@code GunSmithTableRenderer} берёт {@code getId()}
+     * и по нему ищет модель в каталоге TaCZ. Шаблон {@code workshop_lvl1}
+     * хранит {@code BlockId} только у {@code tacz:workbench_a}; у половин
+     * {@code tacz:gun_smith_table} BlockEntity-данных нет вовсе, поэтому после
+     * вставки они получают {@code id == null} — клетки и коллизия есть, а
+     * рисунка нет: верстак выглядит невидимым.
+     *
+     * @param level серверный уровень
+     * @param box   габарит модуля
+     */
+    private static void ensureBlockIds(ServerLevel level, BoundingBox box) {
+        for (BlockPos pos : BlockPos.betweenClosed(box.minX(), box.minY(), box.minZ(),
+                box.maxX(), box.maxY(), box.maxZ())) {
+            if (isModdedFurniture(level.getBlockState(pos))) {
+                ensureBlockId(level, pos);
+            }
+        }
+    }
+
+    private static void ensureBlockId(ServerLevel level, BlockPos pos) {
+        BlockEntity entity = level.getBlockEntity(pos);
+        if (entity == null) {
+            return;
+        }
+        String stored = entity.saveWithoutMetadata().getString(BLOCK_ID_TAG);
+        if (!stored.isEmpty() && !"null".equals(stored)) {
+            return;
+        }
+        ResourceLocation blockId = tableBlockId(level.getBlockState(pos));
+        if (blockId == null) {
+            return;
+        }
+        CompoundTag tag = new CompoundTag();
+        tag.putString(BLOCK_ID_TAG, blockId.toString());
+        entity.load(tag);
+        entity.setChanged();
+        BlockState state = level.getBlockState(pos);
+        level.sendBlockUpdated(pos, state, state, Block.UPDATE_CLIENTS);
+    }
+
+    /**
+     * Какой записи каталога TaCZ соответствует блок мебели.
+     *
+     * @param state блокстейт клетки
+     * @return id записи ({@code tacz:gun_smith_table} и т.п.) или {@code null}
+     */
+    @Nullable
+    private static ResourceLocation tableBlockId(BlockState state) {
+        ResourceLocation id = BuiltInRegistries.BLOCK.getKey(state.getBlock());
+        if (!"tacz".equals(id.getNamespace())) {
+            return null;
+        }
+        return switch (id.getPath()) {
+            case "gun_smith_table" -> GUN_SMITH_TABLE_ID;
+            case "workbench_a" -> ResourceLocation.parse("tacz:ammo_workbench");
+            case "workbench_b" -> ResourceLocation.parse("tacz:attachment_workbench");
+            default -> null;
+        };
     }
 
     /**
@@ -537,10 +613,11 @@ public final class CampStructurePlacer {
             }
         }
         if (workbench != null) {
-            // У `workbench_a` нет свойства `facing` (модель одинарная), поэтому
-            // сторону пары угадывать не по чему. Ориентир — дощатая стена
-            // комнаты: в шаблоне она сзади, нога стола сбоку от верстака, а
-            // голова — со стороны двора.
+            // Сторону пары берём не от `facing` верстака: `facing` у него уже
+            // довёрнут вместе с комнатой, а место пары автор шаблона задал
+            // относительно стены. Ориентир — дощатая стена комнаты: в шаблоне
+            // она сзади, нога стола сбоку от верстака, а голова — со стороны
+            // двора.
             Direction back = backWallSide(level, box, workbench);
             if (back != null) {
                 Direction side = back.getCounterClockWise();
@@ -586,6 +663,8 @@ public final class CampStructurePlacer {
         }
         level.setBlock(foot, footState, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
         level.setBlock(head, headState, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+        ensureBlockId(level, foot);
+        ensureBlockId(level, head);
         wanted.add(foot);
         wanted.add(head);
         return true;
@@ -770,6 +849,7 @@ public final class CampStructurePlacer {
                 // стол заново от уцелевшего верстака.
                 placeGunSmithPair(level, box, new HashSet<>(), Mirror.NONE);
             }
+            ensureBlockIds(level, box);
         }
     }
 

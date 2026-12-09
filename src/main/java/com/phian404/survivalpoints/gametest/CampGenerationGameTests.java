@@ -37,6 +37,7 @@ import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.LadderBlock;
 import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.Rotation;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.Property;
@@ -286,6 +287,17 @@ public class CampGenerationGameTests {
             return "половинки оружейного стола не сходятся: head=" + heads.get(0)
                     + ", foot=" + feet.get(0) + ", facing=" + facing;
         }
+        String tableId = missingBlockId(level, heads.get(0), "tacz:gun_smith_table");
+        if (tableId == null) {
+            tableId = missingBlockId(level, feet.get(0), "tacz:gun_smith_table");
+        }
+        if (tableId != null) {
+            return tableId;
+        }
+        String benchProblem = ammoBenchProblem(level, plan, room, floorY);
+        if (benchProblem != null) {
+            return benchProblem;
+        }
         // Половина без пары не рисуется, но держит коллизию: снаружи это
         // невидимый стол. Ищем такие клетки в окрестности комнаты.
         Set<BlockPos> pair = Set.of(heads.get(0), feet.get(0));
@@ -302,6 +314,78 @@ public class CampGenerationGameTests {
                             + ", пара " + pair + ", комната " + corner;
                 }
             }
+        }
+        return null;
+    }
+
+    /**
+     * Проверить верстак для боеприпасов: он стоит в мастерской у стены.
+     *
+     * <p>Две беды, которые видно только в игре. Первая: {@code facing} у блоков
+     * TaCZ не поворачивается вместе с шаблоном — мод не переопределяет
+     * {@code rotate/mirror}, поэтому в повёрнутом модуле верстак смотрит в
+     * стену спиной. Вторая: модель рисует рендерер по
+     * {@code BlockEntity.getId()}, и без тега {@code BlockId} клетка держит
+     * коллизию, но не рисуется — невидимый верстак.
+     *
+     * @param level  серверный уровень
+     * @param plan   план лагеря
+     * @param room   клетка мастерской
+     * @param floorY ярус пола
+     * @return описание дефекта или {@code null}
+     */
+    private static String ammoBenchProblem(ServerLevel level, CampSitePlanner.Plan plan,
+                                           CampModuleGrid.ModuleCell room, int floorY) {
+        ResourceLocation id = ResourceLocation.parse("tacz:workbench_a");
+        if (!BuiltInRegistries.BLOCK.containsKey(id)) {
+            return null;
+        }
+        Block bench = BuiltInRegistries.BLOCK.get(id);
+        for (int dy = 0; dy <= 4; dy++) {
+            for (int lx = room.x(); lx < room.x() + CampModuleGrid.MODULE_WIDTH; lx++) {
+                for (int lz = room.z(); lz < room.z() + CampModuleGrid.MODULE_WIDTH; lz++) {
+                    BlockPos pos = plan.localToWorld(lx, lz, floorY + dy);
+                    BlockState state = level.getBlockState(pos);
+                    if (!state.is(bench)) {
+                        continue;
+                    }
+                    String missing = missingBlockId(level, pos, "tacz:ammo_workbench");
+                    if (missing != null) {
+                        return missing;
+                    }
+                    if (!state.hasProperty(BlockStateProperties.HORIZONTAL_FACING)) {
+                        return "у верстака для боеприпасов нет facing: " + pos;
+                    }
+                    Direction facing = state.getValue(BlockStateProperties.HORIZONTAL_FACING);
+                    BlockState front = level.getBlockState(pos.relative(facing));
+                    BlockState back = level.getBlockState(pos.relative(facing.getOpposite()));
+                    if (!front.isAir() || back.isAir()) {
+                        return "верстак для боеприпасов стоит спиной к комнате: " + pos
+                                + " facing=" + facing + ", перед " + front + ", за спиной " + back;
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Проверить тег {@code BlockId} у мебели TaCZ.
+     *
+     * @param level    серверный уровень
+     * @param pos      клетка мебели
+     * @param expected ожидаемая запись каталога TaCZ
+     * @return описание дефекта или {@code null}
+     */
+    private static String missingBlockId(ServerLevel level, BlockPos pos, String expected) {
+        BlockEntity entity = level.getBlockEntity(pos);
+        if (entity == null) {
+            return "у мебели TaCZ нет BlockEntity: " + pos + ", ожидали BlockId=" + expected;
+        }
+        String stored = entity.saveWithoutMetadata().getString("BlockId");
+        if (!expected.equals(stored)) {
+            return "у мебели TaCZ пустой BlockId: " + pos + " = '" + stored
+                    + "', ожидали " + expected;
         }
         return null;
     }
