@@ -267,7 +267,9 @@ public class CampRestGoal extends Goal {
     private static BlockPos standableCell(ServerLevel level, BlockPos around, CampRecord camp) {
         for (int dy = 2; dy >= -2; dy--) {
             BlockPos pos = around.offset(0, dy, 0);
-            if (!camp.contains(pos)) {
+            // Место отдыха — только внутри двора за забором: круг лагеря шире
+            // двора, и по нему страж «отдыхал» снаружи у калитки.
+            if (!camp.isInsideCourtyard(pos)) {
                 continue;
             }
             BlockState feet = level.getBlockState(pos);

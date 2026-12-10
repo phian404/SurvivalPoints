@@ -18,9 +18,10 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 /**
  * Стальная бочка: декоративный блок по модели Blockbench.
  *
- * <p>Геометрия модели занимает 9×9 px в основании (3.5..12.5) и 12 px по высоте,
- * поэтому блок не является полным кубом: {@code noOcclusion} и собственный
- * {@link VoxelShape} вместо стандартного куба.
+ * <p>Габарит модели — 13×15 px в основании (2..15 по X, 1..16 по Z) и 20 px по
+ * высоте, поэтому блок не является полным кубом: {@code noOcclusion} и
+ * собственный {@link VoxelShape} ровно по этим числам. Раньше коробка была
+ * 9×9×12 от центра, и рамка выделения не совпадала с бочкой.
  *
  * <p>Огонь лежит на дне бочки, дым валит из неё так же часто, как из костра.
  *
@@ -29,7 +30,7 @@ import net.minecraft.world.phys.shapes.VoxelShape;
  * стенки), а из невидимого источника в клетке над горловиной.
  */
 public final class BarrelBlock extends Block {
-    private static final VoxelShape SHAPE = Block.box(3.5D, 0.0D, 3.5D, 12.5D, 12.0D, 12.5D);
+    private static final VoxelShape SHAPE = Block.box(2.0D, 0.0D, 1.0D, 15.0D, 20.0D, 16.0D);
 
     private static final double FIRE_Y = 0.5D / 16.0D;
     private static final double RIM_Y = 20.0D / 16.0D;

@@ -18,6 +18,7 @@ import com.phian404.survivalpoints.camp.layout.CampWatchtowerLayout;
 import com.phian404.survivalpoints.camp.model.CampPoi;
 import com.phian404.survivalpoints.camp.model.CampPost;
 import com.phian404.survivalpoints.camp.model.CampRecord;
+import com.phian404.survivalpoints.camp.model.CampSavedData;
 import com.phian404.survivalpoints.camp.site.CampSitePlanner;
 import com.phian404.survivalpoints.camp.site.CampSiteRequest;
 import com.phian404.survivalpoints.camp.blockentity.CampRadioBlockEntity;
@@ -115,6 +116,10 @@ public class CampGenerationGameTests {
         buildFlatPlatform(level, centerX, centerZ);
 
         BlockPos request = new BlockPos(centerX, PLATFORM_Y + 1, centerZ);
+        // Мир GameTest живёт между прогонами: лагерь этого теста, оставленный
+        // упавшим прогоном, планировщику ничем не отличается от чужого, и
+        // следующая попытка получает отказ «слишком близко».
+        clearStaleCamps(level, request, RADIUS * 3);
         CampSitePlanner.Outcome outcome = CampSitePlanner.plan(level, request, RADIUS);
         if (!outcome.isSuccess()) {
             helper.fail("планировщик отказал: " + outcome.status() + " — " + outcome.getRefusal());
@@ -906,6 +911,10 @@ public class CampGenerationGameTests {
     public static void auto_camp_is_built_without_radio(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos origin = helper.absolutePos(new BlockPos(0, 0, 0));
+        // Мир GameTest переживает прогоны: тест фермера кладёт запись
+        // gametest_farmer и не убирает её, а планировщик честно отказывает
+        // «слишком близко». Чистим чужие записи вокруг площадки.
+        clearStaleCamps(level, origin, 96);
         // Тесты идут параллельными батчами в общем мире, поэтому рядом может
         // стоять чужой лагерь и планировщик честно откажет. Сдвигаем площадку,
         // пока не найдётся свободное место: проверка не про расстояние.
@@ -1728,16 +1737,92 @@ public class CampGenerationGameTests {
                 }
             }
         }
-        for (int x = minX; x <= maxX; x++) {
-            for (int z = minZ; z <= maxZ; z++) {
+        List<BlockPos> barrels = new ArrayList<>();
+        for (int x = minX - 1; x <= maxX + 1; x++) {
+            for (int z = minZ - 1; z <= maxZ + 1; z++) {
                 for (int y = plan.getFloorY() - 1; y <= plan.getFloorY() + 1; y++) {
-                    if (level.getBlockState(new BlockPos(x, y, z)).getBlock()
-                            == ModBlocks.BARREL.get()) {
-                        helper.fail("в проулке палаток осталась бочка: " + x + "," + y + "," + z);
+                    BlockPos pos = new BlockPos(x, y, z);
+                    if (level.getBlockState(pos).getBlock() == ModBlocks.BARREL.get()) {
+                        barrels.add(pos);
                     }
                 }
             }
         }
+        // Бочки стоят в проулке по одной-две и только вне следов палаток:
+        // клетка внутри 3×3-следа отдана полотну, бочка там режет вход.
+        if (barrels.isEmpty() || barrels.size() > 2) {
+            helper.fail("бочек в проулке " + barrels.size() + " из 1..2: " + barrels);
+        }
+        for (BlockPos barrel : barrels) {
+            if (level.getBlockState(barrel.below()).is(Blocks.DIRT_PATH)
+                    || level.getBlockState(barrel.below().below()).is(Blocks.DIRT_PATH)) {
+                helper.fail("бочка на дорожке: " + barrel);
+            }
+            for (BlockPos tent : tents) {
+                int dx = Math.abs(barrel.getX() - tent.getX());
+                int dz = Math.abs(barrel.getZ() - tent.getZ());
+                if (dx <= CampTentBlock.TENT_SPAN / 2 && dz <= CampTentBlock.TENT_SPAN / 2
+                        && Math.abs(barrel.getY() - tent.getY()) <= 2) {
+                    helper.fail("бочка впритык к палатке " + tent + ": " + barrel);
+                }
+            }
+        }
+        for (int i = 0; i < barrels.size(); i++) {
+            for (int j = i + 1; j < barrels.size(); j++) {
+                BlockPos a = barrels.get(i);
+                BlockPos b = barrels.get(j);
+                if (Math.abs(a.getX() - b.getX()) + Math.abs(a.getZ() - b.getZ()) < 2) {
+                    helper.fail("бочки стоят впритык друг к другу: " + a + " и " + b);
+                }
+            }
+        }
+        if (!betweenTwoTents(barrels, tents)) {
+            helper.fail("ни одна бочка не стоит между двумя палатками: " + barrels);
+        }
+    }
+
+    /**
+     * Снять лагеря прошлых прогонов вокруг площадки.
+     *
+     * <p>Мир GameTest сохраняется между запусками: упавший прогон оставляет
+     * запись лагеря, и планировщик отказывает следующему с «слишком близко».
+     * Батчи идут по очереди, так что живых чужих лагерей в этот момент нет.
+     */
+    private static void clearStaleCamps(ServerLevel level, BlockPos near, int range) {
+        int rangeSqr = range * range;
+        for (CampRecord stale : List.copyOf(CampSavedData.get(level).getCamps())) {
+            if (stale.getCenter().distSqr(near) <= rangeSqr) {
+                CampManager.removeCamp(level, stale.getId());
+            }
+        }
+    }
+
+    /** Бочка стоит в проулке между двумя палатками по одну сторону от неё. */
+    private static boolean betweenTwoTents(List<BlockPos> barrels, List<BlockPos> tents) {
+        for (BlockPos barrel : barrels) {
+            for (Direction axis : new Direction[]{Direction.NORTH, Direction.EAST}) {
+                boolean before = false;
+                boolean after = false;
+                for (BlockPos tent : tents) {
+                    int along = axis.getAxis() == Direction.Axis.Z
+                            ? tent.getZ() - barrel.getZ() : tent.getX() - barrel.getX();
+                    int across = axis.getAxis() == Direction.Axis.Z
+                            ? Math.abs(tent.getX() - barrel.getX()) : Math.abs(tent.getZ() - barrel.getZ());
+                    if (across > 2 || Math.abs(along) > 3) {
+                        continue;
+                    }
+                    if (along < 0) {
+                        before = true;
+                    } else if (along > 0) {
+                        after = true;
+                    }
+                }
+                if (before && after) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static void expectGatePostExists(GameTestHelper helper, CampRecord record,

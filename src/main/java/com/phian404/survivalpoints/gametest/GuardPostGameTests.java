@@ -51,10 +51,7 @@ import javax.annotation.Nullable;
 @PrefixGameTestTemplate(false)
 public class GuardPostGameTests {
 
-    /** Сектор осмотра у стены — как в голе (градусы в каждую сторону). */
-    private static final float SCAN_AMPLITUDE = 20.0F;
-
-    /** Окно наблюдения за осмотром (тики): половина периода качания. */
+    /** Окно наблюдения за неподвижностью на посту (тики). */
     private static final int SAMPLE_TICKS = 70;
 
     /** Предельный шаг стража за тик при подходе к посту (блоки). */
@@ -86,13 +83,13 @@ public class GuardPostGameTests {
         guard.setCampId(camp.getId());
         guard.setCampPostId(post.getId());
 
-        // Вторая фаза: страж в клетке поста и осматривается. Разброс курса за
-        // окно наблюдения доказывает, что доворот действительно работает: без
-        // него тело смотрит в одну сторону и разброс равен нулю.
+        // Вторая фаза: страж в клетке поста. Автоповорота больше нет — корпус
+        // доворачивается к внешней стороне один раз и стоит. Поэтому проверяем
+        // и направление, и неподвижность: покачивание в секторе теперь ошибка.
         float[] seen = {Float.NaN, Float.NaN};
         int[] samples = {0};
         pollUntil(helper, 300, "страж дошёл до поста",
-                () -> pollUntil(helper, 120, "страж осматривается на посту",
+                () -> pollUntil(helper, 120, "страж стоит на посту лицом наружу",
                         succeedAndDiscard(helper, guard), () -> {
                     requireInCell(guard, postPos, "на посту");
                     GuardPostGoal goal = postGoal(guard);
@@ -102,8 +99,8 @@ public class GuardPostGameTests {
                     }
                     float body = guard.yBodyRot;
                     float error = Math.abs(Mth.wrapDegrees(body - outwardYaw));
-                    if (error > SCAN_AMPLITUDE + 8.0F) {
-                        throw new IllegalStateException("страж смотрит не наружу: тело "
+                    if (error > 2.0F) {
+                        throw new IllegalStateException("страж ещё доворачивается: тело "
                                 + body + "°, пост " + outwardYaw + "°, ошибка " + error + "°");
                     }
                     seen[0] = Float.isNaN(seen[0]) ? body : Math.min(seen[0], body);
@@ -112,9 +109,9 @@ public class GuardPostGameTests {
                         throw new IllegalStateException("наблюдаем " + samples[0] + "/" + SAMPLE_TICKS);
                     }
                     float swing = seen[1] - seen[0];
-                    if (swing < 12.0F) {
-                        throw new IllegalStateException("страж не осматривается: разброс курса "
-                                + swing + "° за " + SAMPLE_TICKS + " тиков");
+                    if (swing > 2.0F) {
+                        throw new IllegalStateException("страж автоматически поворачивается на посту: "
+                                + "разброс курса " + swing + "° за " + SAMPLE_TICKS + " тиков");
                     }
                 }),
                 () -> requireInCell(guard, postPos, "на подходе"));

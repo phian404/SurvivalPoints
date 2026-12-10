@@ -33,6 +33,9 @@ import java.util.UUID;
 public final class CampTents {
     public static final int TENT_COUNT = 5;
 
+    /** Шанс второй бочки: первая стоит всегда, вторая — реже, итого 1–2. */
+    public static final float SECOND_BARREL_CHANCE = 0.3F;
+
     private static final int TENT_SPACING = 4;
 
     private CampTents() {
@@ -83,8 +86,52 @@ public final class CampTents {
             level.setBlock(pos, tent, Block.UPDATE_ALL);
         }
         layTrunk(level, plan, x0, z0);
-        // Бочки у проулка нет: её клетка приходится вплотную к калитке, и
-        // декор перекрывал проход.
+        placeBarrels(level, plan, record, random);
+        return true;
+    }
+
+    /**
+     * Бочки-модули 1×1 вдоль проулка.
+     *
+     * <p>Одна бочка в лагере есть всегда — между двумя восточными палатками.
+     * Вторая добавляется с шансом {@link #SECOND_BARREL_CHANCE} в северо-восточном
+     * углу: от одной до двух бочек, по одной на клетку, не впритык друг к другу
+     * и не на дорожке. Раньше бочка стояла у калитки и перекрывала проход.
+     */
+    private static void placeBarrels(ServerLevel level, CampSitePlanner.Plan plan,
+                                     CampRecord record, RandomSource random) {
+        List<int[]> cells = CampTentBlock.barrels(plan.getTentOriginX(), plan.getTentOriginZ());
+        int wanted = 1 + (random.nextFloat() < SECOND_BARREL_CHANCE ? 1 : 0);
+        List<BlockPos> placed = new ArrayList<>(wanted);
+        for (int i = 0; i < cells.size() && placed.size() < wanted; i++) {
+            BlockPos pos = plan.localToWorld(cells.get(i)[0], cells.get(i)[1], plan.getFloorY());
+            if (!barrelSpot(level, record, pos, placed)) {
+                continue;
+            }
+            level.setBlock(pos, ModBlocks.BARREL.get().defaultBlockState(), Block.UPDATE_ALL);
+            placed.add(pos);
+        }
+    }
+
+    /** Клетка годится под бочку: двор, воздух, твёрдая опора, не калитка, не впритык. */
+    private static boolean barrelSpot(ServerLevel level, CampRecord record, BlockPos pos,
+                                      List<BlockPos> placed) {
+        if (!insideCourtyard(record, pos) || !level.getBlockState(pos).isAir()) {
+            return false;
+        }
+        BlockPos below = pos.below();
+        if (!level.getBlockState(below).isFaceSturdy(level, below, Direction.UP)) {
+            return false;
+        }
+        BlockPos gate = record.getGatePos();
+        if (gate != null && gate.distSqr(pos) <= 4.0D) {
+            return false;
+        }
+        for (BlockPos other : placed) {
+            if (other.distSqr(pos) < 4.0D) {
+                return false;
+            }
+        }
         return true;
     }
 

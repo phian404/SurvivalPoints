@@ -20,6 +20,10 @@
     },
     "firstperson_lefthand": {
       "scale": [0.55, 0.55, 0.55]
+    },
+    "ground": {
+      "translation": [0, 3, 0],
+      "scale": [0.25, 0.25, 0.25]
     }
   }
 }

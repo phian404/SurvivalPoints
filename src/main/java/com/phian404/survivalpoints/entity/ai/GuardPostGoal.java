@@ -65,14 +65,8 @@ public class GuardPostGoal extends Goal {
     /** Насколько близко к недостижимому посту страж всё же несёт службу (8 блоков²). */
     private static final double STALL_FALLBACK_SQR = 64.0D;
 
-    /** Половина сектора осмотра у стены и ворот (градусы). */
-    private static final float SCAN_AMPLITUDE = 20.0F;
-
-    /** Период полного прохода сектора туда и обратно (тики). */
-    private static final float SCAN_PERIOD = 140.0F;
-
-    /** Скорость оборота на башне (градусы за тик): полный круг примерно за 47 с. */
-    private static final float TOWER_SPIN_SPEED = 0.3F;
+    /** Сколько тиков спуска может не давать прогресса, прежде чем страж сдастся. */
+    private static final int DESCEND_STALL_TICKS = 60;
 
     /**
      * Скорость подъёма по лестнице, блоков за тик.
@@ -115,6 +109,12 @@ public class GuardPostGoal extends Goal {
     private CampSchedule failedTowerPhase;
     /** {@code arrived} получен стоя в клетке поста, а не запасным «рядом». */
     private boolean inCellOnArrival;
+    /** Корпус уже довёрнут к внешней стороне поста: автоповорота больше нет. */
+    private boolean facingSettled;
+    /** Страж уходит с настила вниз по лестнице, а не прыжком. */
+    private boolean descending;
+    private int descendTicks;
+    private double descendBestY;
     private boolean abandoned;
     private int repathTicks;
     private int nudgeTicks;
@@ -162,6 +162,8 @@ public class GuardPostGoal extends Goal {
     public void start() {
         this.arrived = false;
         this.inCellOnArrival = false;
+        this.facingSettled = false;
+        this.descending = false;
         this.abandoned = false;
         this.repathTicks = 0;
         this.nudgeTicks = 0;
@@ -185,7 +187,8 @@ public class GuardPostGoal extends Goal {
         // Смена фазы суток меняет и пост: гол уступает, canUse выберет новый.
         CampSchedule current = CampSchedule.of(level);
         if (current != this.phase) {
-            return false;
+            // Смена фазы: с настила вышки уходим по лестнице, а не прыжком.
+            return this.descending || this.startDescent(level);
         }
         // Ночью, войдя во двор, страж меняет клетку у калитки на вышку.
         if (this.derived && current == CampSchedule.NIGHT) {
@@ -202,6 +205,12 @@ public class GuardPostGoal extends Goal {
 
     @Override
     public void tick() {
+        if (this.descending) {
+            if (!(this.guardian.level() instanceof ServerLevel level) || !this.descendStep(level)) {
+                this.descending = false;
+            }
+            return;
+        }
         if (this.arrived) {
             // В клетку страж встал сам — если его оттуда сдвинули (толкнули,
             // бой, предмет под ногами), служба «рядом с постом» не считается:
@@ -213,6 +222,7 @@ public class GuardPostGoal extends Goal {
             }
             this.arrived = false;
             this.inCellOnArrival = false;
+            this.facingSettled = false;
             this.nudgeTicks = 0;
             this.repathTicks = 0;
             this.bestDistSqr = Double.MAX_VALUE;
@@ -345,6 +355,8 @@ public class GuardPostGoal extends Goal {
         this.guardian.clearStrafeInput();
         this.guardian.getNavigation().stop();
         this.arrived = false;
+        this.facingSettled = false;
+        this.descending = false;
         this.nudgeTicks = 0;
     }
 
@@ -407,6 +419,75 @@ public class GuardPostGoal extends Goal {
         return true;
     }
 
+    /**
+     * Начать спуск с настила вышки по лестнице.
+     *
+     * <p>Без этого гол просто уступал на смене фазы, и следующий маршрут вёл
+     * стража с настила напролом — он спрыгивал с вышки вместо спуска.
+     */
+    private boolean startDescent(ServerLevel level) {
+        if (this.post == null || this.post.getType() != CampPost.Type.TOWER) {
+            return false;
+        }
+        if (this.ladderBase == null && !this.findLadder(level)) {
+            return false;
+        }
+        // Уже на земле — спуска нет, гол просто уступает маршруту.
+        if (this.guardian.getY() <= this.ladderBase.getY() + 0.8D) {
+            return false;
+        }
+        this.descending = true;
+        this.arrived = false;
+        this.inCellOnArrival = false;
+        this.descendTicks = 0;
+        this.descendBestY = this.guardian.getY();
+        this.guardian.getNavigation().stop();
+        return true;
+    }
+
+    /** Один тик спуска; {@code false} — страж на земле или спуск сорвался. */
+    private boolean descendStep(ServerLevel level) {
+        if (this.ladderBase == null) {
+            return false;
+        }
+        BlockPos column = this.ladderBase;
+        this.descendTicks++;
+        if (this.guardian.getY() < this.descendBestY - 0.3D) {
+            this.descendBestY = this.guardian.getY();
+            this.descendTicks = 0;
+        } else if (this.descendTicks > DESCEND_STALL_TICKS) {
+            // До шахты не добраться: не держим гол, обычный маршрут решит сам.
+            return false;
+        }
+        double dx = column.getX() + 0.5D - this.guardian.getX();
+        double dz = column.getZ() + 0.5D - this.guardian.getZ();
+        // Ещё на настиле: дойти до шахты лестницы обычным шагом.
+        if (this.guardian.getY() > this.ladderTop.getY() + 0.6D) {
+            if (dx * dx + dz * dz > CLIMB_REACH_SQR) {
+                this.guardian.followPath(column.getX() + 0.5D, this.ladderTop.getY() + 1.0D,
+                        column.getZ() + 0.5D, GuardianTuning.NAV_BLOCKS_PER_TICK);
+            } else {
+                this.stepDown(dx, dz);
+            }
+            return true;
+        }
+        this.guardian.getNavigation().stop();
+        this.guardian.resetFallDistance();
+        if (this.guardian.onGround() && this.guardian.getY() <= column.getY() + 0.2D) {
+            return false;
+        }
+        this.stepDown(dx, dz);
+        return true;
+    }
+
+    /** Тянет корпус к центру колонки и вниз: на лестнице gravity не разгоняет. */
+    private void stepDown(double dx, double dz) {
+        this.guardian.setDeltaMovement(
+                Mth.clamp(dx * 0.3D, -CLIMB_DRIFT, CLIMB_DRIFT),
+                -CLIMB_RISE,
+                Mth.clamp(dz * 0.3D, -CLIMB_DRIFT, CLIMB_DRIFT));
+    }
+
     /** Ищет колонку лестницы в тени поста: ниже него и не дальше трёх блоков. */
     private boolean findLadder(ServerLevel level) {
         BlockPos postPos = this.post.getPos();
@@ -450,15 +531,15 @@ public class GuardPostGoal extends Goal {
 
     private void standOnPost() {
         this.guardian.standStill();
-        this.guardian.turnTowardsYaw(this.scanYaw());
-    }
-
-    private float scanYaw() {
-        if (this.post.getType() == CampPost.Type.TOWER) {
-            return Mth.wrapDegrees(this.outwardYaw + this.guardian.tickCount * TOWER_SPIN_SPEED);
+        // Автоповорота корпуса и головы на посту нет: доворачиваемся к внешней
+        // стороне один раз, дальше страж держит курс (корпус и голова стоят).
+        if (this.facingSettled) {
+            return;
         }
-        float phase = (this.guardian.tickCount % (int) SCAN_PERIOD) / SCAN_PERIOD * Mth.TWO_PI;
-        return Mth.wrapDegrees(this.outwardYaw + Mth.sin(phase) * SCAN_AMPLITUDE);
+        this.guardian.turnTowardsYaw(this.outwardYaw);
+        boolean bodyDone = Math.abs(Mth.wrapDegrees(this.guardian.getYRot() - this.outwardYaw)) < 1.5F;
+        boolean headDone = Math.abs(Mth.wrapDegrees(this.guardian.getYHeadRot() - this.outwardYaw)) < 2.0F;
+        this.facingSettled = bodyDone && headDone;
     }
 
     private boolean postStillInCamp(ServerLevel level) {

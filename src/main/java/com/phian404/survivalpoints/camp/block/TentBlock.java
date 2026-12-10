@@ -40,13 +40,12 @@ public final class TentBlock extends Block implements EntityBlock {
     private static final VoxelShape[] SHAPE = new VoxelShape[4];
 
     /**
-     * Коллизия: след модели без клетки входа.
+     * Коллизия — само полотно палатки, а не залитый след.
      *
-     * <p>Клетка входа — соседняя с якорем по {@code FACING}: туда житель встаёт
-     * при спавне и возвращается после сна. Коллизия режется по её границе, иначе
-     * полотно выдавливает сущность из собственного входа. Спящий житель лежит в
-     * средней клетке, поэтому {@code CampRestGoal} на ночь выключает ему физику:
-     * сущность с {@code noPhysics} стену не проверяет и удушье не получает.
+     * <p>Стены: задняя, две боковые и два полога по бокам входа. Между пологами
+     * остаётся проём 8 px по центру — та самая клетка входа, в которой житель
+     * появляется и через которую заходит внутрь. Сквозь полотно пройти нельзя,
+     * внутрь и наружу — только через проём.
      */
     private static final VoxelShape[] COLLISION = new VoxelShape[4];
 
@@ -58,10 +57,39 @@ public final class TentBlock extends Block implements EntityBlock {
         SHAPE[Direction.SOUTH.get2DDataValue()] = Block.box(-8.0D, 0.0D, -16.0D, 24.0D, 22.0D, 27.0D);
         SHAPE[Direction.WEST.get2DDataValue()] = Block.box(-11.0D, 0.0D, -8.0D, 32.0D, 22.0D, 24.0D);
 
-        COLLISION[Direction.NORTH.get2DDataValue()] = Block.box(-8.0D, 0.0D, 0.0D, 24.0D, 22.0D, 32.0D);
-        COLLISION[Direction.EAST.get2DDataValue()] = Block.box(-16.0D, 0.0D, -8.0D, 16.0D, 22.0D, 24.0D);
-        COLLISION[Direction.SOUTH.get2DDataValue()] = Block.box(-8.0D, 0.0D, -16.0D, 24.0D, 22.0D, 16.0D);
-        COLLISION[Direction.WEST.get2DDataValue()] = Block.box(0.0D, 0.0D, -8.0D, 32.0D, 22.0D, 24.0D);
+        VoxelShape walls = Shapes.or(
+                Block.box(-8.0D, 0.0D, 30.0D, 24.0D, 22.0D, 32.0D),
+                Block.box(-8.0D, 0.0D, -10.0D, -6.0D, 22.0D, 32.0D),
+                Block.box(22.0D, 0.0D, -10.0D, 24.0D, 22.0D, 32.0D),
+                Block.box(-6.0D, 0.0D, -10.0D, 4.0D, 22.0D, -8.0D),
+                Block.box(12.0D, 0.0D, -10.0D, 22.0D, 22.0D, -8.0D));
+        COLLISION[Direction.NORTH.get2DDataValue()] = walls;
+        COLLISION[Direction.EAST.get2DDataValue()] = turn(walls, 1);
+        COLLISION[Direction.SOUTH.get2DDataValue()] = turn(walls, 2);
+        COLLISION[Direction.WEST.get2DDataValue()] = turn(walls, 3);
+    }
+
+    /** Поворот готовой формы вокруг центра клетки на {@code quarters} по 90°. */
+    private static VoxelShape turn(VoxelShape shape, int quarters) {
+        VoxelShape result = Shapes.empty();
+        for (net.minecraft.world.phys.AABB box : shape.toAabbs()) {
+            double x1 = box.minX;
+            double z1 = box.minZ;
+            double x2 = box.maxX;
+            double z2 = box.maxZ;
+            for (int i = 0; i < quarters; i++) {
+                double nx1 = 1.0D - z2;
+                double nz1 = x1;
+                double nx2 = 1.0D - z1;
+                double nz2 = x2;
+                x1 = nx1;
+                z1 = nz1;
+                x2 = nx2;
+                z2 = nz2;
+            }
+            result = Shapes.or(result, Shapes.box(x1, box.minY, z1, x2, box.maxY, z2));
+        }
+        return result;
     }
 
     public TentBlock() {

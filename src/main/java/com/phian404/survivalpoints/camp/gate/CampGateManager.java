@@ -2,7 +2,7 @@ package com.phian404.survivalpoints.camp.gate;
 
 import com.phian404.survivalpoints.camp.CampManager;
 import com.phian404.survivalpoints.camp.CampTuning;
-import com.phian404.survivalpoints.camp.layout.CampBorder;
+import com.phian404.survivalpoints.camp.model.CampPost;
 import com.phian404.survivalpoints.camp.model.CampRecord;
 import com.phian404.survivalpoints.camp.model.CampSchedule;
 import com.phian404.survivalpoints.entity.BaseSurvivorEntity;
@@ -194,7 +194,12 @@ public final class CampGateManager {
                 continue;
             }
             BlockPos pos = npc.blockPosition();
-            if (!CampBorder.inside(pos.getX() - center.getX(), pos.getZ() - center.getZ(), radius, 1)) {
+            // «Снаружи» — вне двора за забором, а не вне круга радиуса: житель
+            // за стеной по кругу считался внутри, и калитка закрывалась у него
+            // перед носом. Часовой на посту не считается идущим домой: пост
+            // у ворот стоит за забором, вышка — у стены, и без этой поправки
+            // калитка не закрылась бы всю ночь.
+            if (!record.isInsideCourtyard(pos) && !atPost(record, pos)) {
                 outside = true;
             }
             if (npc.getTarget() != null) {
@@ -206,6 +211,19 @@ public final class CampGateManager {
             }
         }
         return new Scan(outside, eligible, guard);
+    }
+
+    /** Стоит ли житель на клетке поста (у калитки, на вышке, у стены). */
+    private static boolean atPost(CampRecord record, BlockPos pos) {
+        for (CampPost post : record.getPosts()) {
+            BlockPos cell = post.getPos();
+            int dx = cell.getX() - pos.getX();
+            int dz = cell.getZ() - pos.getZ();
+            if (dx * dx + dz * dz <= 1 && Math.abs(cell.getY() - pos.getY()) <= 2) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Результат одного прохода по жителям лагеря. */
