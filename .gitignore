@@ -22,6 +22,9 @@ out
 build
 .gradle
 
+# зависимости инструментов в tools/ (ставятся на месте, в историю не попадают)
+tools/node_modules/
+
 # other
 eclipse
 run
