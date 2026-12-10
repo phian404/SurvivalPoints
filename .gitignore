@@ -53,7 +53,15 @@ report.txt
 Report.txt
 oldAI_CONTEXT
 
-# Черновики агентов в корне проекта (.tmp_*.js, .tmp_*.json, .tmpo.txt) и их планы
+# Черновики агентов в корне проекта (.tmp_*.js, .tmp_*.json, .tmpo.txt)
 .tmp_*
 .tmpo.txt
-.roo/plans/
+
+# Локальное состояние агентов: скриншоты, заметки, прогоны.
+# Правила и скиллы (.mlai/CONVENTIONS.md, .mlai/skills/) остаются в git.
+.mlai/attachments/
+.mlai/memory/
+.mlai/learned/
+
+# Личный конфиг Kilo
+.kilo/
