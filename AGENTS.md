@@ -32,13 +32,14 @@ Minecraft 1.20.1 Forge-мод, Java 17. Где что лежит:
 ## Сборка
 
 ```sh
-export JAVA_HOME="C:/Program Files/Eclipse Adoptium/jdk-17.0.6.10-hotspot"
-export PATH="$JAVA_HOME/bin:$PATH"
-TMP="C:\\grtmp" ./gradlew compileJava --offline
-TMP="C:\\grtmp" ./gradlew test --offline
+J17="-Dorg.gradle.java.home=C:\\Program Files\\Eclipse Adoptium\\jdk-17.0.6.10-hotspot"
+TMP="C:\\grtmp" ./gradlew compileJava --offline "$J17"
+TMP="C:\\grtmp" ./gradlew test --offline "$J17"
 ```
 
-Без JDK 17 и ASCII-пути в `TMP` воркер Gradle падает. Другие рабочие варианты запуска и тесты
+JDK 17 передаётся флагом `-Dorg.gradle.java.home`, а не через `JAVA_HOME`: с `export JAVA_HOME=...`
+gradlew падает с «JAVA_HOME is set to an invalid directory» (проверено 2026-12-10, хотя сам JDK рабочий).
+ASCII-путь в `TMP` нужен, иначе воркер Gradle падает. Другие рабочие варианты запуска и тесты
 GameTest — в навыке.
 
 ## Правила о правилах
