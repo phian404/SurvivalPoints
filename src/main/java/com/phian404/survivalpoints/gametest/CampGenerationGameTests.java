@@ -47,9 +47,12 @@ import net.minecraftforge.gametest.PrefixGameTestTemplate;
 
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.UUID;
 
 /**
  * Сквозная генерация лагеря: планировщик, подготовка площадки, застройка,
@@ -71,9 +74,37 @@ public class CampGenerationGameTests {
     private static final int PLATFORM_HALF = 17;
     private static final int PLATFORM_CLEAR = 8;
 
+    /**
+     * Мир GameTest живёт между прогонами: палатки прошлых прогонов держат
+     * жильцов, и новым жителям не достаётся свободной палатки.
+     */
+    private static void clearOldTentResidents(ServerLevel level, CampSitePlanner.Plan plan) {
+        BlockPos center = plan.getCenter();
+        int r = plan.getRadius();
+        for (BlockPos p : BlockPos.betweenClosed(center.getX() - r, plan.getFloorY() - 3,
+                center.getZ() - r, center.getX() + r, plan.getFloorY() + 3, center.getZ() + r)) {
+            if (level.getBlockState(p).getBlock() instanceof TentBlock) {
+                CampTents.release(level, p.immutable());
+            }
+        }
+    }
+
     /** Площадка серии: покрывает зону проверки планировщика (до ±33) с запасом. */
     private static final int SWEEP_HALF = 40;
     private static final int SWEEP_CLEAR = 20;
+
+    /**
+     * Принудительная загрузка чанков лагеря: без неё сущности жителей на краю
+     * лагеря не тикают (чанк загружен, но не entity-ticking) и выпадают из
+     * выборки {@code getEntitiesOfClass}. В игре чанки держит игрок.
+     */
+    private static void forceCampChunks(ServerLevel level, BlockPos center, int radius, boolean forced) {
+        for (int chunkX = (center.getX() - radius) >> 4; chunkX <= (center.getX() + radius) >> 4; chunkX++) {
+            for (int chunkZ = (center.getZ() - radius) >> 4; chunkZ <= (center.getZ() + radius) >> 4; chunkZ++) {
+                level.setChunkForced(chunkX, chunkZ, forced);
+            }
+        }
+    }
 
     @GameTest(template = "empty3x3x3", timeoutTicks = 600, batch = "campGeneration")
     public static void camp_is_generated_with_floor_gate_modules_and_posts(GameTestHelper helper) {
@@ -97,7 +128,12 @@ public class CampGenerationGameTests {
         // Порядок как в CampManager.createCamp: запись в CampSavedData идёт до
         // застройки. Без неё onPlace радио-блока не находит лагерь и строит
         // второй лагерь в точке радио — его стена встаёт в чужой двор.
+        // Палатки стоят по краю лагеря, дальше одного чанка от площадки теста;
+        // без принудительной загрузки их чанки не тикают, сущности жителей не
+        // видны выборке и не спят. В игре рядом игрок, и чанки тикают сами.
+        forceCampChunks(level, plan.getCenter(), plan.getRadius() + 4, true);
         CampGenerator.prepareTerrain(level, plan);
+        clearOldTentResidents(level, plan);
         CampManager.data(level).addCamp(record);
         try {
             CampGenerator.generate(level, plan, record);
@@ -127,9 +163,149 @@ public class CampGenerationGameTests {
             expectFarmEntrancePath(helper, level, plan);
             expectGatePostExists(helper, record, plan);
         } finally {
-            CampManager.data(level).removeCamp(record.getId());
+            // Уборка ниже: жителям нужно дожить до ночи внутри палаток.
         }
-        helper.succeed();
+        // Принудительный тикет поднимает чанк до entity-ticking не за один тик:
+        // пока чанк не тикает, поиск сущностей по AABB жителя не видит. Даём
+        // серверу двадцать тиков, только потом спавним.
+        helper.runAfterDelay(20, () -> {
+            // Клетки спавна берём прямо у CampPopulation: сразу после
+            // addFreshEntity жителя ещё не видно ни по UUID, ни выборкой.
+            Map<UUID, BlockPos> spots = com.phian404.survivalpoints.camp.gen.CampPopulation
+                    .spawn(level, record, plan);
+            String misplaced = expectSpawnAtTentEntrance(level, record, spots);
+            if (misplaced != null) {
+                cleanupResidents(level, record);
+                helper.fail("житель появился не у входа своей палатки: " + misplaced);
+                return;
+            }
+            level.setDayTime(14000L);
+            expectTentsSleep(helper, level, record, 0);
+        });
+    }
+
+    /** Жители своей записи лагеря, уже видимые в мире (по UUID). */
+    private static List<com.phian404.survivalpoints.entity.BaseSurvivorNpcEntity> residents(
+            ServerLevel level, CampRecord record) {
+        // Выборка по AABB видит только тикающие секции, поиск по UUID — тех,
+        // кого уже зарегистрировал менеджер сущностей. Берём оба источника.
+        Map<UUID, com.phian404.survivalpoints.entity.BaseSurvivorNpcEntity> found = new LinkedHashMap<>();
+        Set<UUID> expected = new HashSet<>(record.getResidents());
+        for (com.phian404.survivalpoints.entity.BaseSurvivorNpcEntity npc
+                : level.getEntitiesOfClass(com.phian404.survivalpoints.entity.BaseSurvivorNpcEntity.class,
+                new net.minecraft.world.phys.AABB(record.getCenter()).inflate(record.getRadius() + 4))) {
+            if (expected.contains(npc.getIdentityId())) {
+                found.put(npc.getIdentityId(), npc);
+            }
+        }
+        for (UUID id : expected) {
+            if (level.getEntity(id) instanceof com.phian404.survivalpoints.entity.BaseSurvivorNpcEntity npc
+                    && !npc.isRemoved()) {
+                found.putIfAbsent(id, npc);
+            }
+        }
+        return new ArrayList<>(found.values());
+    }
+
+    /**
+     * Клетка появления — вход своей палатки.
+     *
+     * <p>Жителю без палатки клетку выдаёт раскладка, это штатный запасной
+     * вариант и здесь не проверяется.
+     *
+     * @return описание расхождения или {@code null}, если все на месте
+     */
+    private static String expectSpawnAtTentEntrance(ServerLevel level, CampRecord record,
+                                                    Map<UUID, BlockPos> spots) {
+        StringBuilder sb = new StringBuilder();
+        int checked = 0;
+        for (Map.Entry<UUID, BlockPos> spot : spots.entrySet()) {
+            BlockPos tent = CampTents.tentFor(level, record, spot.getKey());
+            if (tent == null) {
+                continue;
+            }
+            BlockPos entrance = CampTents.entrance(level, tent);
+            checked++;
+            if (entrance == null || !spot.getValue().equals(entrance)) {
+                sb.append("палатка=").append(tent.toShortString())
+                        .append(" вход=").append(entrance)
+                        .append(" появление=").append(spot.getValue().toShortString())
+                        .append("; ");
+            }
+        }
+        if (checked == 0) {
+            return "ни один житель не появился: в записи " + record.getResidents().size();
+        }
+        return sb.isEmpty() ? null : sb.toString();
+    }
+
+    /**
+     * Ночь: каждый житель лежит в своей палатке.
+     *
+     * <p>Коллизия палатки не должна накрывать клетку входа: иначе житель не
+     * доходит до места отдыха и остаётся на улице.
+     */
+    private static void expectTentsSleep(GameTestHelper helper, ServerLevel level, CampRecord record,
+                                         int waited) {
+        helper.runAfterDelay(20, () -> {
+            level.setDayTime(14000L);
+            // Смотрим сущности по UUID записи каждый раз: чанк края лагеря
+            // становится entity-ticking не сразу, и житель появляется в выборке
+            // позже, чем создан.
+            List<com.phian404.survivalpoints.entity.BaseSurvivorNpcEntity> npcs = residents(level, record);
+            StringBuilder sb = new StringBuilder("найдено=").append(npcs.size())
+                    .append(" в записи=").append(record.getResidents().size())
+                    .append(" жители: ");
+            boolean allAsleep = !npcs.isEmpty();
+            for (com.phian404.survivalpoints.entity.BaseSurvivorNpcEntity npc : npcs) {
+                // Страж сюда не попадает: он BaseGuardianEntity, а не NPC.
+                BlockPos tent = CampTents.tentFor(level, record, npc.getIdentityId());
+                sb.append(npc.blockPosition().toShortString())
+                        .append(" pose=").append(npc.getPose())
+                        .append(" tent=").append(tent).append("; ");
+                if (tent == null || npc.getPose() != net.minecraft.world.entity.Pose.SLEEPING) {
+                    allAsleep = false;
+                }
+            }
+            if (allAsleep || waited >= 240) {
+                int tents = 0;
+                int occupied = 0;
+                for (int x = record.getCenter().getX() - record.getRadius();
+                     x <= record.getCenter().getX() + record.getRadius(); x++) {
+                    for (int z = record.getCenter().getZ() - record.getRadius();
+                         z <= record.getCenter().getZ() + record.getRadius(); z++) {
+                        for (int y = record.getCenter().getY() - 4;
+                             y <= record.getCenter().getY() + 4; y++) {
+                            if (level.getBlockEntity(new BlockPos(x, y, z))
+                                    instanceof com.phian404.survivalpoints.camp.blockentity.TentBlockEntity be) {
+                                tents++;
+                                if (be.getResident() != null) {
+                                    occupied++;
+                                }
+                            }
+                        }
+                    }
+                }
+                cleanupResidents(level, record);
+                if (!allAsleep) {
+                    throw new IllegalStateException("жители не легли в палатки: " + sb
+                            + " палаток=" + tents + " занято=" + occupied);
+                }
+                helper.succeed();
+                return;
+            }
+            expectTentsSleep(helper, level, record, waited + 20);
+        });
+    }
+
+    /** Убирает жителей и запись лагеря, чтобы площадка не мешала следующим тестам. */
+    private static void cleanupResidents(ServerLevel level, CampRecord record) {
+        level.getEntitiesOfClass(com.phian404.survivalpoints.entity.BaseSurvivorEntity.class,
+                new net.minecraft.world.phys.AABB(record.getCenter()).inflate(record.getRadius() + 2))
+                .forEach(e -> e.discard());
+        CampManager.data(level).removeCamp(record.getId());
+        forceCampChunks(level, record.getCenter(), record.getRadius() + 4, false);
+        level.setDayTime(1000L);
     }
 
     /**
@@ -196,7 +372,6 @@ public class CampGenerationGameTests {
         helper.succeed();
     }
 
-    /** Первый инвариант серии, который нарушен, или {@code null}. */
     /**
      * Опоры каркаса должны стоять на земле, а не висеть над пустой клеткой.
      *
@@ -228,6 +403,7 @@ public class CampGenerationGameTests {
         return null;
     }
 
+    /** Первый инвариант серии, который нарушен, или {@code null}. */
     private static String sweepProblem(ServerLevel level, CampSitePlanner.Plan plan) {
         int floorY = plan.getFloorY();
         for (CampModuleGrid.ModuleCell room : plan.getModules()) {
@@ -756,6 +932,7 @@ public class CampGenerationGameTests {
                 plan.getRadius(), null);
         record.setCenter(plan.getCenter());
         CampGenerator.prepareTerrain(level, plan);
+        clearOldTentResidents(level, plan);
         CampManager.data(level).addCamp(record);
         try {
             CampGenerator.generate(level, plan, record);

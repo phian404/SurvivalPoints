@@ -20,7 +20,9 @@ import net.minecraft.world.level.block.state.BlockState;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -53,60 +55,84 @@ public final class CampPopulation {
      * @param record лагерь, уже записанный в {@link CampSavedData} и застроенный
      * @param plan   план застройки
      */
-    public static void spawn(ServerLevel level, CampRecord record, CampSitePlanner.Plan plan) {
+    public static Map<UUID, BlockPos> spawn(ServerLevel level, CampRecord record,
+                                            CampSitePlanner.Plan plan) {
+        Map<UUID, BlockPos> spots = new LinkedHashMap<>();
         if (record.isPopulationInitialized()) {
-            return;
+            return spots;
         }
 
         int radius = plan.getRadius();
         List<BlockPos> placed = new ArrayList<>();
 
         // 1. Лидер — обычный CIVILIAN, лидерство живёт только в CampRecord.
-        spawnResident(level, record, plan, local(CampPopulationLayout.leaderCell(radius)),
-                SurvivorRole.CIVILIAN, SurvivorProfession.NONE, null, null, placed, true);
+        spawnResident(level, record, plan, local(CampPopulationLayout.leaderCell(radius)), null,
+                SurvivorRole.CIVILIAN, SurvivorProfession.NONE, null, null, placed, spots, true);
 
         // 2. Фермер — CIVILIAN с профессией FARMER и POI пашни (если есть).
         BlockPos farmPoi = findFarmPoi(record);
-        spawnResident(level, record, plan, local(CampPopulationLayout.farmerCell(radius)),
-                SurvivorRole.CIVILIAN, SurvivorProfession.FARMER, null, farmPoi, placed, false);
+        spawnResident(level, record, plan, local(CampPopulationLayout.farmerCell(radius)), null,
+                SurvivorRole.CIVILIAN, SurvivorProfession.FARMER, null, farmPoi, placed, spots, false);
 
         // 3. Страж — GUARDIAN на свободном посту. Пост ищется до создания,
-        //    чтобы не создавать стража без назначения.
+        //    чтобы не создавать стража без назначения. Ставится у самого поста:
+        //    клетка раскладки у ворот теперь попадает в габарит модуля, и поиск
+        //    «безопасной» клетки рядом с ней отказывал — страж не появлялся.
         CampPost post = record.getFreePost();
         if (post != null) {
-            spawnResident(level, record, plan, local(CampPopulationLayout.guardCell(radius)),
-                    SurvivorRole.GUARDIAN, SurvivorProfession.NONE, post, null, placed, false);
+            spawnResident(level, record, plan, null, post.getPos(),
+                    SurvivorRole.GUARDIAN, SurvivorProfession.NONE, post, null, placed, spots, false);
         }
 
         // 4. Обычные выжившие: 1–2, в зависимости от удачи.
         int survivors = 1 + level.getRandom().nextInt(2);
         CampPopulationLayout.Cell[] layoutCells = CampPopulationLayout.survivorCells(radius);
         for (int i = 0; i < survivors; i++) {
-            spawnResident(level, record, plan, local(layoutCells[i]),
-                    SurvivorRole.CIVILIAN, SurvivorProfession.NONE, null, null, placed, false);
+            spawnResident(level, record, plan, local(layoutCells[i]), null,
+                    SurvivorRole.CIVILIAN, SurvivorProfession.NONE, null, null, placed, spots, false);
         }
 
         // Флаг — только после полного цикла. Частичный успех тоже считается
         // завершённой генерацией: повторный спавн создал бы дубликатов.
         record.setPopulationInitialized(true);
+        return spots;
     }
 
     /**
      * Создать одного жителя. Возврат без действия при отсутствии позиции,
      * поста или при отказе {@code addFreshEntity}.
+     *
+     * @param base    клетка раскладки — запасной вариант, если вход в палатку
+     *                не годится ({@code null} для стража)
+     * @param postPos позиция поста стража в мире; для остальных {@code null}
      */
     private static void spawnResident(ServerLevel level, CampRecord record, CampSitePlanner.Plan plan,
-                                      LocalCell base, SurvivorRole role, SurvivorProfession profession,
+                                      @Nullable LocalCell base, @Nullable BlockPos postPos,
+                                      SurvivorRole role, SurvivorProfession profession,
                                       @Nullable CampPost post, @Nullable BlockPos workPoiPos,
-                                      List<BlockPos> placed, boolean leader) {
-        BlockPos spawn = findSafePos(level, record, plan, base, placed);
-        if (spawn == null) {
-            return;
-        }
-
+                                      List<BlockPos> placed, Map<UUID, BlockPos> spots, boolean leader) {
         BaseSurvivorEntity entity = RoleAssignmentService.create(level, role, record.getId(),
                 post == null ? null : post.getId());
         if (entity == null) {
+            return;
+        }
+        UUID identity = entity.getIdentityId();
+
+        // Своя палатка достаётся до постановки: вход в неё — родная клетка
+        // появления, чтобы днём житель не искал, где его дом. Стражу палатки
+        // не положено — он стоит на посту.
+        BlockPos tent = null;
+        if (post == null) {
+            CampTents.assign(level, record, identity);
+            tent = CampTents.tentFor(level, record, identity);
+        }
+
+        BlockPos spawn = spawnCell(level, record, plan, base, postPos, tent, placed);
+        if (spawn == null) {
+            if (tent != null) {
+                CampTents.release(level, tent);
+            }
+            entity.discard();
             return;
         }
 
@@ -120,21 +146,66 @@ public final class CampPopulation {
         }
 
         if (!level.addFreshEntity(entity)) {
+            if (tent != null) {
+                CampTents.release(level, tent);
+            }
             entity.discard();
             return;
         }
 
-        UUID identity = entity.getIdentityId();
         record.addResident(identity);
+        spots.put(identity, spawn);
         if (post != null) {
             record.assignGuardian(identity, post);
         }
-        // Своя палатка: ночью житель спит в ней, а не где попало.
-        CampTents.assign(level, record, identity);
         if (leader) {
             record.setLeaderIdentityId(identity);
         }
         placed.add(spawn);
+    }
+
+    /**
+     * Клетка появления: вход в свою палатку, у стража — пост, иначе спираль
+     * вокруг клетки раскладки.
+     */
+    @Nullable
+    private static BlockPos spawnCell(ServerLevel level, CampRecord record, CampSitePlanner.Plan plan,
+                                      @Nullable LocalCell base, @Nullable BlockPos postPos,
+                                      @Nullable BlockPos tent, List<BlockPos> placed) {
+        if (postPos != null) {
+            return findPostPos(level, postPos, placed);
+        }
+        if (tent != null) {
+            BlockPos entrance = CampTents.entrance(level, tent);
+            if (entrance != null && isSafe(level, record, entrance, placed)) {
+                return entrance;
+            }
+        }
+        return base == null ? null : findSafePos(level, record, plan, base, placed);
+    }
+
+    /**
+     * Клетка у поста стража.
+     *
+     * <p>Пост — реальная точка мира (POI шаблона вышки или столб у ворот), а не
+     * клетка раскладки: у ворот и на вышке он стоит вне двора и внутри габарита
+     * модуля, где {@link #isSafe} спавн запрещает. Поэтому здесь проверяются
+     * только блоки и дистанция до уже стоящих жителей, а поиск идёт и по
+     * вертикали — вышка многоярусная.
+     */
+    @Nullable
+    private static BlockPos findPostPos(ServerLevel level, BlockPos post, List<BlockPos> placed) {
+        for (int dx = -SEARCH_RADIUS; dx <= SEARCH_RADIUS; dx++) {
+            for (int dz = -SEARCH_RADIUS; dz <= SEARCH_RADIUS; dz++) {
+                for (int dy = 2; dy >= -2; dy--) {
+                    BlockPos pos = post.offset(dx, dy, dz);
+                    if (isStandable(level, pos) && farEnough(pos, placed)) {
+                        return pos;
+                    }
+                }
+            }
+        }
+        return null;
     }
 
     /**
@@ -171,13 +242,7 @@ public final class CampPopulation {
     /** Проверка одной позиции по правилам §4 плана. */
     private static boolean isSafe(ServerLevel level, CampRecord record, BlockPos pos,
                                   List<BlockPos> placed) {
-        BlockState feet = level.getBlockState(pos);
-        BlockState head = level.getBlockState(pos.above());
-        if (feet.blocksMotion() || head.blocksMotion()
-                || !feet.getFluidState().isEmpty() || !head.getFluidState().isEmpty()) {
-            return false;
-        }
-        if (!level.getBlockState(pos.below()).blocksMotion()) {
+        if (!isStandable(level, pos)) {
             return false;
         }
         for (CampModuleSlot slot : record.getModuleSlots().values()) {
@@ -190,6 +255,22 @@ public final class CampPopulation {
                 return false;
             }
         }
+        return farEnough(pos, placed);
+    }
+
+    /** Клетка проходима: свободны ноги и голова, под ними твёрдая опора. */
+    private static boolean isStandable(ServerLevel level, BlockPos pos) {
+        BlockState feet = level.getBlockState(pos);
+        BlockState head = level.getBlockState(pos.above());
+        if (feet.blocksMotion() || head.blocksMotion()
+                || !feet.getFluidState().isEmpty() || !head.getFluidState().isEmpty()) {
+            return false;
+        }
+        return level.getBlockState(pos.below()).blocksMotion();
+    }
+
+    /** Не ближе {@link #MIN_NPC_DISTANCE} к уже размещённым жителям. */
+    private static boolean farEnough(BlockPos pos, List<BlockPos> placed) {
         for (BlockPos other : placed) {
             if (other.distSqr(pos) < MIN_NPC_DISTANCE * MIN_NPC_DISTANCE) {
                 return false;

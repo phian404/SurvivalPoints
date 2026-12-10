@@ -49,6 +49,8 @@ public class CampRestGoal extends Goal {
 
     private CampSchedule phase;
     private BlockPos spot;
+    /** Якорь своей палатки: куда ложится тело и откуда выходим утром. */
+    private BlockPos tent;
     private boolean arrived;
     private int repathTicks;
     private int walkingTicks;
@@ -145,8 +147,15 @@ public class CampRestGoal extends Goal {
     public void stop() {
         this.npc.getNavigation().stop();
         if (this.npc.getPose() == Pose.SLEEPING) {
+            // Просыпаемся у входа: внутри палатки сплошная коллизия, и житель,
+            // оставленный в полотне, застрял бы до следующего шага наружу.
+            BlockPos exit = this.tent == null ? null : CampTents.entrance(this.npc.level(), this.tent);
+            if (exit != null) {
+                this.npc.setPos(exit.getX() + 0.5D, exit.getY(), exit.getZ() + 0.5D);
+            }
             this.npc.setPose(Pose.STANDING);
         }
+        this.npc.noPhysics = false;
         this.npc.setNoGravity(false);
         this.npc.setSleepFacing(null);
     }
@@ -165,7 +174,9 @@ public class CampRestGoal extends Goal {
     private void rest() {
         this.npc.getNavigation().stop();
         if (this.phase == CampSchedule.NIGHT && !this.eveningOnly) {
-            BlockState state = this.npc.level().getBlockState(this.spot);
+            // Тело ложится в палатке, даже если дошёл только до входа.
+            BlockPos bed = this.tent != null ? this.tent : this.spot;
+            BlockState state = this.npc.level().getBlockState(bed);
             boolean inTent = state.getBlock() instanceof TentBlock;
             Direction facing = inTent ? state.getValue(TentBlock.FACING) : Direction.NORTH;
             // Голова к задней стенке палатки, ноги к входу: тело вдоль оси палатки.
@@ -174,9 +185,13 @@ public class CampRestGoal extends Goal {
             // задней стенки, иначе голова и плечи выходят за вход.
             double shift = inTent ? -8.0D / 16.0D : 0.0D;
             this.npc.setNoGravity(true);
-            this.npc.setPos(this.spot.getX() + 0.5D + facing.getStepX() * shift,
-                    this.spot.getY() + 2.0D / 16.0D,
-                    this.spot.getZ() + 0.5D + facing.getStepZ() * shift);
+            // Полотно палатки сплошное: с включённой физикой тело выдавливало бы
+            // из палатки, а прижатое к стене — било удушьем. Спящий не двигается,
+            // поэтому физику на ночь выключаем и включаем обратно в stop().
+            this.npc.noPhysics = true;
+            this.npc.setPos(bed.getX() + 0.5D + facing.getStepX() * shift,
+                    bed.getY() + 2.0D / 16.0D,
+                    bed.getZ() + 0.5D + facing.getStepZ() * shift);
             if (sleepFacing != null) {
                 // Ванильный рендер поворачивает спящее тело по yBodyRot, а не по yRot.
                 float yaw = sleepFacing.toYRot();
@@ -189,6 +204,7 @@ public class CampRestGoal extends Goal {
             this.npc.setPose(Pose.SLEEPING);
             this.npc.setDeltaMovement(0.0D, 0.0D, 0.0D);
         } else {
+            this.npc.noPhysics = false;
             this.npc.setNoGravity(false);
             this.npc.setSleepFacing(null);
             if (this.npc.getPose() == Pose.SLEEPING) {
@@ -224,8 +240,13 @@ public class CampRestGoal extends Goal {
             tent = CampTents.tentFor(level, camp, this.npc.getIdentityId());
         }
         if (tent != null) {
-            return tent;
+            // Ложимся в палатке, но идём ко входу: под полотном сплошная
+            // коллизия, шагнуть туда нельзя, а вход — соседняя клетка следа.
+            this.tent = tent;
+            BlockPos entrance = CampTents.entrance(level, tent);
+            return entrance != null ? entrance : tent;
         }
+        this.tent = null;
         BlockPos center = camp.getCenter();
         long seed = this.npc.getIdentityId().getLeastSignificantBits();
         for (int attempt = 0; attempt < 9; attempt++) {

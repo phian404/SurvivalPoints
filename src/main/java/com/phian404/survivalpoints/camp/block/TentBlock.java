@@ -23,10 +23,46 @@ import net.minecraft.world.level.block.state.properties.DirectionProperty;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
-/** Большая палатка, размещаемая одним блоком-якорем в центре footprint 3×3. */
+/**
+ * Большая палатка: модель 2×2,6 клетки ставится одним блоком-якорем, вход —
+ * со стороны {@code FACING}, якорь у входного конца, а не в середине.
+ */
 public final class TentBlock extends Block implements EntityBlock {
     public static final DirectionProperty FACING = BlockStateProperties.HORIZONTAL_FACING;
-    private static final VoxelShape TENT_SHAPE = Block.box(-15.0D, 0.0D, -16.0D, 31.0D, 30.0D, 32.0D);
+
+    /**
+     * Габарит модели палатки в пикселях: это и выделение, и основа коллизии.
+     *
+     * <p>Числа сняты с {@code models/block/tent_base.json}: полотно -8..24 по X,
+     * -10..32 по Z, верх 21,6. Прежний след 3×3 вокруг якоря не совпадал ни с
+     * моделью, ни с тем, где стоит вход.
+     */
+    private static final VoxelShape[] SHAPE = new VoxelShape[4];
+
+    /**
+     * Коллизия: след модели без клетки входа.
+     *
+     * <p>Клетка входа — соседняя с якорем по {@code FACING}: туда житель встаёт
+     * при спавне и возвращается после сна. Коллизия режется по её границе, иначе
+     * полотно выдавливает сущность из собственного входа. Спящий житель лежит в
+     * средней клетке, поэтому {@code CampRestGoal} на ночь выключает ему физику:
+     * сущность с {@code noPhysics} стену не проверяет и удушье не получает.
+     */
+    private static final VoxelShape[] COLLISION = new VoxelShape[4];
+
+    static {
+        // Постановка поворачивает модель вокруг центра клетки (8, 8): y=90 даёт
+        // (x, z) -> (16-z, x), y=180 -> (16-x, 16-z), y=270 -> (z, 16-x).
+        SHAPE[Direction.NORTH.get2DDataValue()] = Block.box(-8.0D, 0.0D, -11.0D, 24.0D, 22.0D, 32.0D);
+        SHAPE[Direction.EAST.get2DDataValue()] = Block.box(-16.0D, 0.0D, -8.0D, 27.0D, 22.0D, 24.0D);
+        SHAPE[Direction.SOUTH.get2DDataValue()] = Block.box(-8.0D, 0.0D, -16.0D, 24.0D, 22.0D, 27.0D);
+        SHAPE[Direction.WEST.get2DDataValue()] = Block.box(-11.0D, 0.0D, -8.0D, 32.0D, 22.0D, 24.0D);
+
+        COLLISION[Direction.NORTH.get2DDataValue()] = Block.box(-8.0D, 0.0D, 0.0D, 24.0D, 22.0D, 32.0D);
+        COLLISION[Direction.EAST.get2DDataValue()] = Block.box(-16.0D, 0.0D, -8.0D, 16.0D, 22.0D, 24.0D);
+        COLLISION[Direction.SOUTH.get2DDataValue()] = Block.box(-8.0D, 0.0D, -16.0D, 24.0D, 22.0D, 16.0D);
+        COLLISION[Direction.WEST.get2DDataValue()] = Block.box(0.0D, 0.0D, -8.0D, 32.0D, 22.0D, 24.0D);
+    }
 
     public TentBlock() {
         super(BlockBehaviour.Properties.of().strength(0.8F).sound(SoundType.WOOL).noOcclusion());
@@ -57,7 +93,7 @@ public final class TentBlock extends Block implements EntityBlock {
     }
 
     /**
-     * Опора проверяется только под якорем: площадку 3×3 проверяет постановка
+     * Опора проверяется только под якорем: след палатки проверяет постановка
      * ({@code CampTents}), а при каждом обновлении соседей такая проверка
      * снимала палатку, если рядом ставили блок.
      */
@@ -73,14 +109,18 @@ public final class TentBlock extends Block implements EntityBlock {
         return canSurvive(state, level, pos) ? state : Blocks.AIR.defaultBlockState();
     }
 
+    /** Выделение — весь габарит модели: рамка читается как «эта палатка целиком». */
     @Override
     public VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos,
-                               net.minecraft.world.phys.shapes.CollisionContext context) { return TENT_SHAPE; }
+                               net.minecraft.world.phys.shapes.CollisionContext context) {
+        return SHAPE[state.getValue(FACING).get2DDataValue()];
+    }
 
-    /** Внутрь палатки можно войти: коллизии нет, стоят на земле под ней. */
     @Override
     public VoxelShape getCollisionShape(BlockState state, BlockGetter level, BlockPos pos,
-                                        net.minecraft.world.phys.shapes.CollisionContext context) { return Shapes.empty(); }
+                                        net.minecraft.world.phys.shapes.CollisionContext context) {
+        return COLLISION[state.getValue(FACING).get2DDataValue()];
+    }
 
     @Override
     public VoxelShape getOcclusionShape(BlockState state, BlockGetter level, BlockPos pos) { return Shapes.empty(); }

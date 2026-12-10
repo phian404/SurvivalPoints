@@ -231,7 +231,9 @@ public class CampWanderGoal extends Goal {
                     Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
             BlockPos pos = new BlockPos(x, surfaceY, z);
 
-            if (!insideCircle(center, camp.getRadius(), pos)) {
+            // Мир двора, а не круг: круг шире построенного забора, и жители
+            // уходили гулять на траву за оградой.
+            if (!camp.isInsideCourtyard(pos)) {
                 this.lastRejectBounds++;
                 continue;
             }
@@ -330,12 +332,10 @@ public class CampWanderGoal extends Goal {
         return this.npc.level().getBlockState(pos.below()).blocksMotion();
     }
 
-    /** Все узлы маршрута внутри круга лагеря. */
+    /** Все узлы маршрута внутри двора лагеря. */
     private boolean pathInside(CampRecord camp, Path path) {
-        BlockPos center = camp.getCenter();
-        int radius = camp.getRadius();
         for (int i = path.getNextNodeIndex(); i < path.getNodeCount(); i++) {
-            if (!insideCircle(center, radius, path.getNodePos(i))) {
+            if (!camp.isInsideCourtyard(path.getNodePos(i))) {
                 return false;
             }
         }

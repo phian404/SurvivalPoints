@@ -12,6 +12,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.Rotation;
@@ -240,6 +241,33 @@ public final class CampTents {
             }
         }
         return null;
+    }
+
+    /**
+     * Клетка у входа в палатку — соседняя с якорем по его {@code facing}.
+     *
+     * <p>Полотно палатки сплошное (коллизия на всём следе 3×3), поэтому внутрь
+     * не пройти шагом: вход — единственная клетка следа, где может стоять
+     * житель. Там он появляется при генерации и там же просыпается утром.
+     *
+     * @param level серверный уровень
+     * @param tent  позиция блока-якоря палатки
+     * @return клетка входа или {@code null}, если по позиции не палатка
+     */
+    @Nullable
+    public static BlockPos entrance(BlockGetter level, BlockPos tent) {
+        BlockState state = level.getBlockState(tent);
+        if (!(state.getBlock() instanceof TentBlock)) {
+            return null;
+        }
+        return tent.relative(state.getValue(TentBlock.FACING));
+    }
+
+    /** Освобождает палатку, если закреплённый за ней житель так и не появился. */
+    public static void release(ServerLevel level, BlockPos tent) {
+        if (level.getBlockEntity(tent) instanceof TentBlockEntity entity) {
+            entity.setResident(null);
+        }
     }
 
     /** Близко ли место к модулю (по горизонтали): там палатку не ставим. */
