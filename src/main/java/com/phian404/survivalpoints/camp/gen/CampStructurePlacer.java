@@ -490,8 +490,8 @@ public final class CampStructurePlacer {
     private static void enforceModdedFurniture(ServerLevel level, BoundingBox box,
                                                Rotation rotation, Mirror mirror) {
         Set<BlockPos> wanted = new HashSet<>();
-        placeGunSmithPair(level, box, wanted, rotation, mirror);
         placeWorkbenchA(level, box, wanted);
+        placeGunSmithPair(level, box, wanted, rotation, mirror);
         for (BlockPos pos : BlockPos.betweenClosed(box.minX(), box.minY(), box.minZ(),
                 box.maxX(), box.maxY(), box.maxZ())) {
             BlockState state = level.getBlockState(pos);
@@ -639,18 +639,35 @@ public final class CampStructurePlacer {
      * Записать обе половины стола по раскладке шаблона от верстака.
      *
      * <p>В {@code workshop_lvl1} верстак стоит в (1,1,3), нога — на клетку
-     * восточнее (2,1,3), голова — на клетку севернее ноги (2,1,2). Оба
+     * восточнее (2,1,3), голова — ещё на клетку восточнее (3,1,3). Оба
      * смещения прогоняются через ту же трансформацию, что и клетки шаблона,
      * поэтому пара повторяет авторскую раскладку при любом повороте комнаты:
      * доска стола у дощатой стены, верстак для патронов вплотную к ноге.
+     *
+     * <p>{@code facing} пары не константа: фронтон модели стоит на четверть
+     * оборота против часовой от {@code facing}, полки — по часовой, поэтому
+     * направление выбирается так, чтобы спина смотрела в дощатую стойку, а
+     * фронтон — в открытую часть комнаты. Отражение шаблона переставляет
+     * стороны, и жёсткий север разворачивал стол спиной к проходу.
      *
      * @return {@code true}, если обе половины записаны
      */
     private static boolean placePairFromTemplate(ServerLevel level, Block block, BlockPos workbench,
                                                  Rotation rotation, Mirror mirror, Set<BlockPos> wanted) {
         Direction footStep = moddedFacing(Direction.EAST, rotation, mirror);
-        Direction facing = moddedFacing(Direction.NORTH, rotation, mirror);
+        // Фронтон модели смотрит на четверть оборота против часовой от
+        // facing, полки — по часовой. Стойка шаблона лежит на юг от пары,
+        // значит спина должна смотреть ровно на неё. Берём ту из двух клеток
+        // пары, при которой это сходится: отражение комнаты переставляет
+        // стороны, и жёсткое направление разворачивало стол спиной к проходу.
+        Direction counterSide = moddedFacing(Direction.SOUTH, rotation, mirror);
+        Direction axis = moddedFacing(Direction.EAST, rotation, mirror);
+        Direction facing = axis.getClockWise() == counterSide ? axis : axis.getOpposite();
         BlockPos foot = workbench.relative(footStep);
+        if (facing != axis) {
+            // Половины те же, но нога теперь на дальнем конце пары.
+            foot = foot.relative(axis);
+        }
         BlockPos head = foot.relative(facing);
         BlockState footState = furnishingState(block, facing, "foot");
         BlockState headState = furnishingState(block, facing, "head");

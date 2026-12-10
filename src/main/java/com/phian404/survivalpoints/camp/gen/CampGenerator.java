@@ -731,7 +731,13 @@ public class CampGenerator {
         }
     }
 
-    /** Подсыпать землю под одну вертикальную опору до первой твёрдой клетки. */
+    /**
+     * Подсыпать землю под одну вертикальную опору до первой твёрдой клетки.
+     *
+     * <p>Верхняя клетка подсыпки — дёрн: в просадочном столбце она остаётся
+     * поверхностью двора и видна вокруг опоры, и голый {@code dirt} читался
+     * как «блок земли» посреди газона. Глубже клетка не видна, там земля.
+     */
     private static void fillPostBase(ServerLevel level, BlockPos post) {
         for (int depth = 1; depth <= POST_BASE_DEPTH; depth++) {
             BlockPos ground = post.below(depth);
@@ -739,7 +745,8 @@ public class CampGenerator {
             if (!state.isAir() && !state.canBeReplaced()) {
                 return;
             }
-            level.setBlock(ground, Blocks.DIRT.defaultBlockState(), Block.UPDATE_CLIENTS);
+            Block top = depth == 1 ? Blocks.GRASS_BLOCK : Blocks.DIRT;
+            level.setBlock(ground, top.defaultBlockState(), Block.UPDATE_CLIENTS);
         }
     }
 

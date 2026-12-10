@@ -324,6 +324,22 @@ public class CampGenerationGameTests {
             return "половинки оружейного стола не сходятся: head=" + heads.get(0)
                     + ", foot=" + feet.get(0) + ", facing=" + facing;
         }
+        // Правило TaCZ связывает половинки, но не говорит, куда смотрит
+        // фронтон модели. Он перпендикулярен оси пары: с одной стороны
+        // открытая комната, с другой — дощатая стойка. Стол, повёрнутый
+        // спиной, проходит проверку половинок, но работает от стены.
+        Direction tableFront = facing.getCounterClockWise();
+        for (BlockPos cell : tableCells) {
+            BlockState inFront = level.getBlockState(cell.relative(tableFront));
+            if (!inFront.isAir()) {
+                return "оружейный стол смотрит спиной к комнате: перед клеткой " + cell
+                        + " стоит " + BuiltInRegistries.BLOCK.getKey(inFront.getBlock());
+            }
+            BlockState behind = level.getBlockState(cell.relative(facing.getClockWise()));
+            if (behind.isAir()) {
+                return "оружейный стол стоит спиной в пустоту: за клеткой " + cell + " нет стены";
+            }
+        }
         String tableId = missingBlockId(level, heads.get(0), "tacz:gun_smith_table");
         if (tableId == null) {
             tableId = missingBlockId(level, feet.get(0), "tacz:gun_smith_table");
@@ -421,16 +437,16 @@ public class CampGenerationGameTests {
         if (benches.size() != 1) {
             return "верстаков для боеприпасов в комнате: " + benches.size() + " " + benches;
         }
-        // Раскладку задаёт шаблон: верстак стоит вплотную к одной из половин
-        // стола. Диагональ через проход — след ручной перестановки пары, из-за
-        // неё верстак отрывается от стола и повисает в проходе.
+        // Верстак стоит вплотную к одному из торцов пары, на её оси. В
+        // комнате без отражения это правая рука игрока у фронтона; отражённая
+        // комната зеркалит раскладку, и верстак встаёт с другого торца — это
+        // авторская раскладка в зеркале, а не сдвиг пары. Диагональ через
+        // проход или торец поперёк оси — след ручной перестановки.
         BlockPos benchPos = benches.get(0);
         BlockPos foot = tableHead.relative(tableFacing.getOpposite());
-        boolean beside = benchPos.equals(tableHead.relative(tableFacing.getClockWise()))
-                || benchPos.equals(tableHead.relative(tableFacing.getCounterClockWise()))
-                || benchPos.equals(foot.relative(tableFacing.getClockWise()))
-                || benchPos.equals(foot.relative(tableFacing.getCounterClockWise()));
-        if (!beside) {
+        boolean atTableEnd = benchPos.equals(foot.relative(tableFacing.getOpposite()))
+                || benchPos.equals(tableHead.relative(tableFacing));
+        if (!atTableEnd) {
             return "верстак для боеприпасов стоит не вплотную к оружейному столу: " + benchPos
                     + " (head=" + tableHead + ", foot=" + foot + ", facing=" + tableFacing + ")";
         }

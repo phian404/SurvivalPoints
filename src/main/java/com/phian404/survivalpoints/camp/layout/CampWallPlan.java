@@ -587,7 +587,33 @@ public final class CampWallPlan {
             corners.add(cellKey(segment, segment.length() - 1));
         }
         corners.retainAll(this.posts);
+        for (long key : this.posts) {
+            if (isTurn(key)) {
+                corners.add(key);
+            }
+        }
         return unpack(corners);
+    }
+
+    /**
+     * Поворачивает ли линия стены на этой клетке.
+     *
+     * <p>Кроме концов отрезков поворот даёт и стык ступени: там опору ставит
+     * {@code closeCornerSteps}, и она не является концом ни одного отрезка,
+     * но стена на ней уходит в две перпендикулярные стороны. Без этого
+     * признака на стыке стояла опора без оголовка — угол читался срезанным.
+     */
+    private boolean isTurn(long key) {
+        int x = CampShape.keyX(key);
+        int z = CampShape.keyZ(key);
+        boolean alongX = wallAt(x - 1, z) || wallAt(x + 1, z);
+        boolean alongZ = wallAt(x, z - 1) || wallAt(x, z + 1);
+        return alongX && alongZ;
+    }
+
+    private boolean wallAt(int x, int z) {
+        long key = CampShape.key(x, z);
+        return this.posts.contains(key) || this.panels.contains(key);
     }
 
     public List<int[]> panels() {

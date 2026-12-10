@@ -195,9 +195,16 @@ public class SectionBlock extends Block implements SimpleWaterloggedBlock {
                 && above.getValue(PostBlock.AXIS) != Direction.Axis.Y;
     }
 
-    /** Стоит ли в указанном направлении опора. */
+    /**
+     * Стоит ли в указанном направлении опора.
+     *
+     * <p>Оголовок ({@link PostTipBlock}) держит полотно так же, как столб:
+     * в клетке угла вместо проволоки стоит именно он, и без него язык обрывался
+     * на границе клетки — снаружи это читалось щелью между полотном и оголовком.
+     */
     private static boolean isPostAt(LevelReader level, BlockPos pos, Direction dir) {
-        return level.getBlockState(pos.relative(dir)).getBlock() instanceof PostBlock;
+        Block block = level.getBlockState(pos.relative(dir)).getBlock();
+        return block instanceof PostBlock || block instanceof PostTipBlock;
     }
 
     /** Свойство стороны для горизонтального направления; для UP/DOWN — {@code null}. */
@@ -486,7 +493,8 @@ public class SectionBlock extends Block implements SimpleWaterloggedBlock {
         }
         BooleanProperty side = sideProperty(direction);
         if (side != null) {
-            boolean post = neighborState.getBlock() instanceof PostBlock;
+            Block block = neighborState.getBlock();
+            boolean post = block instanceof PostBlock || block instanceof PostTipBlock;
             if (state.getValue(side) != post) {
                 return state.setValue(side, post);
             }

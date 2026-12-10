@@ -11,8 +11,8 @@ description: "SurvivalPoints (Forge 1.20.1): сборка на этой маши
 ```bash
 F="-Dorg.gradle.java.home=C:\\Program Files\\Eclipse Adoptium\\jdk-17.0.6.10-hotspot"
 J="-Dorg.gradle.jvmargs=-Xmx3G -Dfile.encoding=Cp1251"
-./gradlew cleanTest test --offline --init-script tools/noclient.gradle "$F" "$J"   # 149 тестов
-./gradlew runGameTestServer --offline --init-script tools/noclient.gradle "$F" "$J" # 71 GameTest
+./gradlew cleanTest test --offline --init-script tools/noclient.gradle "$F" "$J"   # 189 тестов
+./gradlew runGameTestServer --offline --init-script tools/noclient.gradle "$F" "$J" # 75 GameTest, ~45 с
 ```
 
 - `tools/noclient.gradle` срезает клиентские моды; без него сервер падает до загрузки мода: миксин TaCZ (`tacz.mixins.json:common.LivingEntityMixin`) ищет SRG `m_8119_()V`.
@@ -41,6 +41,12 @@ J="-Dorg.gradle.jvmargs=-Xmx3G -Dfile.encoding=Cp1251"
 - `setPathfindingMalus(DANGER_FIRE, -1)` блокирует навигацию вокруг костра.
 - Флакуют под нагрузкой: `head_turns_are_smooth`, `look_helper_turns_plain_mob_head`, `guard_returns_to_post_after_combat`, `real_farm_harvested_from_one_station`.
 
-## Не делать
-- Не придумывать конвенции, которых в моде нет.
-- Каждый пункт перепроверять командой: пути, версии и число тестов устаревают.
+## Достоверность этого файла
+- **Критерий:** правило, имя блока или конвенция из этого файла подтверждены кодом или выводом команды; неподтверждённое помечено «не проверял».
+  *Почему:* выдуманная конвенция уводит правку в сторону.
+- **Критерий:** путь, версия и число тестов сверены с текущим прогоном; если нет — считаются устаревшими.
+  *Когда:* файл старше последней сборки. *Почему:* пути и счётчики тестов устаревают молча.
+
+## Правила работы
+Порядок работы, скорость прогонов и грабли — в `.mlai/CONVENTIONS.md`, здесь их
+не дублировать.
