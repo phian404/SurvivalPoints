@@ -1,6 +1,6 @@
 ---
 name: survivalpoints
-description: "SurvivalPoints (Forge 1.20.1): сборка на этой машине, тесты/GameTest и цепочка ассетов нового блока."
+description: "SurvivalPoints (Forge 1.20.1): сборка и тесты на этой машине, цепочка ассетов нового блока, генерация лагерей и мебель TaCZ."
 ---
 ## Skill: SurvivalPoints (survivalpoints)
 # SurvivalPoints — Forge 1.20.1, Java 17
@@ -40,6 +40,24 @@ J="-Dorg.gradle.jvmargs=-Xmx3G -Dfile.encoding=Cp1251"
 - blockstate можно писать только по `facing`: ванильный `ladder.json` не перечисляет `waterlogged`.
 - `LadderBlock.canSurvive` → `relative(FACING.getOpposite())`; `FACING` смотрит от стены, модель для `facing=north` на задней кромке (z≈15.2), повороты `y: 90/180/270`.
 - `LivingEntity.getBedOrientation()` без кровати возвращает `Direction.UP`, не null (`LivingEntity.java:3250`).
+
+## Мастерская: мебель TaCZ (2026-12-10)
+Источник — `javap` по `libs/tacz-forge-1.20.1-1.2.0-hotfix.jar` и дамп живого мира.
+
+- `tacz:gun_smith_table` — двухблочный, `part=foot/head` (`GunSmithTableBlockB`: `isRoot` = `part==foot`,
+  сосед по `getNeighbourDirection`). `tacz:workbench_a` — одиночный блок, только `facing`.
+  Состояния этих блоков не взаимозаменяемы: `part` есть не у всех.
+- Направление модели задаёт рендерер (`GunSmithTableRenderer`: поворот Y 180 плюс `parseRotation`
+  из `AbstractGunSmithTableBlock`), blockstate без вариантов, единственный вход — свойство `facing`.
+- Наблюдение (одно, поэтому проверять дампом): при `facing=west` и дощатой стойке на севере спинка
+  модели смотрела на юг, то есть спинка = против часовой от `facing`, фронт = по часовой.
+  Ожидаемое состояние: фронт в открытую часть модуля, спинка в стойку `sp:plank_section`.
+- Пару стола может разорвать: вторую клетку занимает `sp:tent_red` или `tacz:ammo_storage`,
+  тогда в мире остаётся одна половина и стол рисуется не там.
+- `workshop_lvl1.nbt` записан не в ванильном порядке: палитра лежит после `blocks`, перед `DataVersion`,
+  наивный парсер рассинхронизируется. Раскладку модуля проверять по миру после генерации.
+- Дамп: `node tools/debug/blocks.js <x1> <y1> <z1> <x2> <y2> <z2> --only tacz,plank,tent`
+  (сам находит свежий мир, регион и чанк). Пример на живом сейве: `-8 -62 -18 2 -55 -8`.
 
 ## Гипотезы из других чатов
 Непроверенные утверждения (в том числе список флакующих тестов) вынесены в
