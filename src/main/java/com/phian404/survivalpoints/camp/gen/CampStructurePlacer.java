@@ -1,11 +1,9 @@
 package com.phian404.survivalpoints.camp.gen;
 
-import com.phian404.survivalpoints.camp.CampTuning;
 import com.phian404.survivalpoints.camp.model.CampModuleSlot;
 import com.phian404.survivalpoints.camp.model.CampPoi;
 import com.phian404.survivalpoints.camp.model.CampRecord;
 import com.phian404.survivalpoints.camp.model.CampSavedData;
-import com.phian404.survivalpoints.init.ModBlocks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -228,8 +226,11 @@ public final class CampStructurePlacer {
         // чистки мебели, чтобы верстак смотрел внутрь комнаты.
         alignModdedFacings(level, box, rotation, mirror);
 
-        // Мебель TaCZ ставим сами: половины стола шаблон не доносит.
-        enforceModdedFurniture(level, box, rotation, mirror);
+        // Мебель TaCZ ставим сами и только там, где шаблон её несёт: половины
+        // стола шаблон не доносит, а модулю без пары она и не нужна — формула
+        // от центра габарита иначе ставила пару в соседнюю комнату.
+        enforceModdedFurniture(level, box, rotation, mirror,
+                templateHasPair(template, placedAt, settings));
 
         updateShapes(level, box);
 
@@ -311,68 +312,6 @@ public final class CampStructurePlacer {
     }
 
     /**
-     * Свести пару оружейного стола TaCZ по фактическому положению половин.
-     *
-     * <p>Стол — два блока с общим {@code facing}: TaCZ считает голову как
-     * {@code foot.relative(facing)} и в {@code updateShape} стирает половину,
-     * если условие не сходится. Отражение шаблона переставляет клетки пары, а
-     * {@link #alignModdedFacings} доворачивает само свойство; после некоторых
-     * сочетаний «поворот + зеркало» пара перестаёт сходиться, и на месте стола
-     * остаётся одна половина — это и читается как «пропал верстак».
-     *
-     * <p>Направление пары уже довёрнуто {@link #alignModdedFacings}; здесь оно
-     * неприкосновенно. Сходятся клетки — правим половины: зеркало переставило
-     * их местами, а прежний разворот «под клетки» давал стол спиной к двору.
-     *
-     * @param level серверный уровень
-     * @param box   габарит размещённого модуля
-     */
-    private static boolean alignGunSmithPair(ServerLevel level, BoundingBox box,
-                                             Set<BlockPos> wanted) {
-        BlockPos foot = null;
-        BlockPos head = null;
-        for (BlockPos pos : BlockPos.betweenClosed(box.minX(), box.minY(), box.minZ(),
-                box.maxX(), box.maxY(), box.maxZ())) {
-            BlockState state = level.getBlockState(pos);
-            if (!isGunSmithTable(state)) {
-                continue;
-            }
-            String part = partOf(state);
-            if ("foot".equals(part) && foot == null) {
-                foot = pos.immutable();
-            } else if ("head".equals(part) && head == null) {
-                head = pos.immutable();
-            }
-        }
-        if (foot == null || head == null) {
-            return false;
-        }
-        if (head.getY() != foot.getY()
-                || Math.abs(head.getX() - foot.getX()) + Math.abs(head.getZ() - foot.getZ()) != 1) {
-            return false;
-        }
-        // Направление пары берём из её же клеток: шаблон повернул и отразил
-        // геометрию, а направление от ноги к голове этому повороту следует
-        // всегда. Прежнее `facing` у блока после отражения может указывать в
-        // другую сторону, и TaCZ по нему стирает половину.
-        Direction facing = Direction.getNearest(head.getX() - foot.getX(), 0,
-                head.getZ() - foot.getZ());
-        Block block = BuiltInRegistries.BLOCK.get(GUN_SMITH_TABLE_ID);
-        BlockState footState = furnishingState(block, facing, "foot");
-        BlockState headState = furnishingState(block, facing, "head");
-        if (footState == null || headState == null) {
-            return false;
-        }
-        level.setBlock(foot, footState, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
-        level.setBlock(head, headState, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
-        if (wanted != null) {
-            wanted.add(foot);
-            wanted.add(head);
-        }
-        return true;
-    }
-
-    /**
      * Направление пары: шаблонное, если клетки с ним сходятся, иначе
      * направление от ноги к голове.
      *
@@ -408,27 +347,6 @@ public final class CampStructurePlacer {
         return foot.equals(head.relative(facing)) ? head : foot;
     }
 
-    /**
-     * Поменять половины пары местами, оставив {@code facing} прежним.
-     *
-     * <p>После обмена клетка, бывшая головой, становится ногой, и условие
-     * {@code head == foot.relative(facing)} сходится при том же направлении:
-     * стол стоит так, как его поставил автор шаблона, только отражённым.
-     *
-     * @param level серверный уровень
-     * @param foot  клетка половины {@code foot}
-     * @param head  клетка половины {@code head}
-     */
-    private static void swapParts(ServerLevel level, BlockPos foot, BlockPos head) {
-        BlockState newFoot = withPart(level.getBlockState(head), "foot");
-        BlockState newHead = withPart(level.getBlockState(foot), "head");
-        if (newFoot == null || newHead == null) {
-            return;
-        }
-        level.setBlock(head, newFoot, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
-        level.setBlock(foot, newHead, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
-    }
-
     private static BlockState withPart(BlockState state, String wanted) {
         for (Property<?> property : state.getProperties()) {
             if ("part".equals(property.getName())) {
@@ -449,17 +367,6 @@ public final class CampStructurePlacer {
         return null;
     }
 
-    private static void setFacing(ServerLevel level, BlockPos pos, Direction facing) {
-        BlockState state = level.getBlockState(pos);
-        if (!state.hasProperty(BlockStateProperties.HORIZONTAL_FACING)) {
-            return;
-        }
-        if (state.getValue(BlockStateProperties.HORIZONTAL_FACING) != facing) {
-            level.setBlock(pos, state.setValue(BlockStateProperties.HORIZONTAL_FACING, facing),
-                    Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
-        }
-    }
-
     private static boolean isGunSmithTable(BlockState state) {
         ResourceLocation id = BuiltInRegistries.BLOCK.getKey(state.getBlock());
         return "tacz".equals(id.getNamespace()) && "gun_smith_table".equals(id.getPath());
@@ -473,25 +380,54 @@ public final class CampStructurePlacer {
             new ResourceLocation("tacz", "workbench_a");
 
     /**
+     * Несёт ли шаблон модуля пару оружейного стола.
+     *
+     * <p>Мебель ставится по формулам от габарита, а не по клеткам шаблона, и
+     * без гейта по типу модуля формула попадала в свободный центр соседнего
+     * модуля — отсюда вторая пара в чужой комнате. Ищем блок пары в свежем
+     * шаблоне: у модулей без мастерской его нет, у {@code workshop_lvl1} есть.
+     * Если мод не загружен, блока в реестре нет и проверка отвечает «нет».
+     *
+     * @param template  свежий шаблон модуля до вставки
+     * @param placedAt  точка вставки шаблона
+     * @param settings  настройки вставки
+     * @return есть ли в шаблоне хотя бы одна клетка {@code tacz:gun_smith_table}
+     */
+    private static boolean templateHasPair(StructureTemplate template, BlockPos placedAt,
+                                           StructurePlaceSettings settings) {
+        Block block = BuiltInRegistries.BLOCK.get(GUN_SMITH_TABLE_ID);
+        if (block == Blocks.AIR) {
+            return false;
+        }
+        return !template.filterBlocks(placedAt, settings, block).isEmpty();
+    }
+
+    /**
      * Свести мебель TaCZ в габарите модуля и снять её обломки.
      *
      * <p>Стол оружия — два блока, связанные условием «голова ровно по
      * {@code facing} от ноги», и TaCZ стирает половину при первом же соседнем
      * обновлении, если условие нарушено. Шаблон ставит половины по одной и тем
-     * самым уничтожает обе, поэтому пара пишется заново по клеткам шаблона.
-     * Всё, что лежит в габарите модуля, но в пару и верстак не вошло,
-     * снимается: это обломки шаблона.
+     * самым уничтожает обе, поэтому пара и верстак пишутся заново по формулам
+     * от габарита модуля, а не по клеткам шаблона. Всё, что лежит в габарите
+     * модуля, но в пару и верстак не вошло, снимается: это обломки шаблона.
      *
      * @param level  серверный уровень
      * @param box    габарит размещённого модуля
      * @param rotation поворот, с которым ставился шаблон
      * @param mirror   отражение, с которым ставился шаблон
+     * @param hasPair  несёт ли шаблон пару оружейного стола; без неё в модуле
+     *                 ставится только уборка обломков
      */
     private static void enforceModdedFurniture(ServerLevel level, BoundingBox box,
-                                               Rotation rotation, Mirror mirror) {
+                                               Rotation rotation, Mirror mirror, boolean hasPair) {
+        // Пара пишется первой: её клетка занята в шаблоне верстаком для
+        // патронов, и обратный порядок оставлял верстак внутри стола.
         Set<BlockPos> wanted = new HashSet<>();
-        placeWorkbenchA(level, box, wanted);
-        placeGunSmithPair(level, box, wanted, rotation, mirror);
+        if (hasPair) {
+            placeGunSmithPair(level, box, wanted, rotation, mirror);
+            placeWorkbenchA(level, box, wanted, rotation, mirror);
+        }
         for (BlockPos pos : BlockPos.betweenClosed(box.minX(), box.minY(), box.minZ(),
                 box.maxX(), box.maxY(), box.maxZ())) {
             BlockState state = level.getBlockState(pos);
@@ -578,18 +514,25 @@ public final class CampStructurePlacer {
         };
     }
 
+    /** Авторский фронт шаблона мастерской: мебель стоит севернее дощатой стойки. */
+    private static final Direction WORKSHOP_FRONT = Direction.NORTH;
+
     /**
-     * Поставить пару оружейного стола в клетки шаблона.
+     * Поставить пару оружейного стола и верстак для патронов.
      *
-     * <p>TaCZ держит пару условием «голова ровно по {@code facing} от ноги» и
-     * стирает половину при любом обновлении соседа, если условие нарушено.
-     * Шаблон ставит половины по одной, и каждая уничтожает себя, пока второй
-     * нет: после вставки {@code workshop_lvl1} клетки пусты, сколько бы
-     * {@code knownShape} ни выставляли. Поэтому пара пишется сюда целиком,
-     * одной записью, по клеткам, которые шаблон занял бы после поворота и
-     * отражения ({@link StructureTemplate#filterBlocks}). Раскладка при этом
-     * остаётся авторской: доска стола у дощатой стены, верстак для патронов
-     * вплотную к ноге.
+     * <p>Раскладка выводится из трансформации вставки и не читает мир.
+     * Шаблон задаёт группу из трёх клеток поперёк авторского фронта: пара на
+     * двух левых, верстак на правой. Оси группы совпадают с центром габарита
+     * модуля, поэтому клетки считаются арифметикой.
+     *
+     * <p>Направление пары: TaCZ держит голову как {@code foot.relative(facing)}
+     * и стирает половину в {@code updateShape}, если условие нарушено.
+     * {@code head == foot.relative(facing)}. Спинка модели — против часовой от
+     * {@code facing} (видно в игре: при {@code facing = east} доска смотрела на
+     * север, в комнату), и она должна смотреть в дощатую стойку за фронтом.
+     * Отсюда {@code facing = front.getCounterClockWise()}: нога восточнее
+     * головы при фронте на север, спинка на юг, а клетки пары те же две, что в
+     * шаблоне.
      *
      * @param level    серверный уровень
      * @param box      габарит размещённого модуля
@@ -604,81 +547,18 @@ public final class CampStructurePlacer {
             // Мод не загружен (тесты без tacz): в мире таких блоков нет.
             return;
         }
-        BlockPos workbench = findWorkbench(level, box);
-        if (workbench != null && placePairFromTemplate(level, block, workbench, rotation, mirror, wanted)) {
-            return;
-        }
-        // Верстака или места нет — чиним по тому, что уцелело в мире.
-        if (alignGunSmithPair(level, box, wanted)) {
-            return;
-        }
-        repairGunSmithFromWorld(level, box, block, wanted);
-    }
-
-    /**
-     * Клетка верстака для патронов в габарите модуля.
-     *
-     * <p>Верстак шаблон доносит целым, а пару — нет: её половины ставятся по
-     * одной, и каждая уничтожает себя, пока второй нет. Поэтому раскладка
-     * отсчитывается от верстака по векторам шаблона.
-     *
-     * @return иммутабельная клетка верстака или {@code null}
-     */
-    @Nullable
-    private static BlockPos findWorkbench(ServerLevel level, BoundingBox box) {
-        for (BlockPos pos : BlockPos.betweenClosed(box.minX(), box.minY(), box.minZ(),
-                box.maxX(), box.maxY(), box.maxZ())) {
-            if (isTaczWorkbench(level.getBlockState(pos))) {
-                return pos.immutable();
-            }
-        }
-        return null;
-    }
-
-    /**
-     * Записать обе половины стола по раскладке шаблона от верстака.
-     *
-     * <p>В {@code workshop_lvl1} верстак стоит в (1,1,3), нога — на клетку
-     * восточнее (2,1,3), голова — ещё на клетку восточнее (3,1,3). Оба
-     * смещения прогоняются через ту же трансформацию, что и клетки шаблона,
-     * поэтому пара повторяет авторскую раскладку при любом повороте комнаты:
-     * доска стола у дощатой стены, верстак для патронов вплотную к ноге.
-     *
-     * <p>{@code facing} пары не константа: фронтон модели стоит на четверть
-     * оборота против часовой от {@code facing}, полки — по часовой, поэтому
-     * направление выбирается так, чтобы спина смотрела в дощатую стойку, а
-     * фронтон — в открытую часть комнаты. Отражение шаблона переставляет
-     * стороны, и жёсткий север разворачивал стол спиной к проходу.
-     *
-     * @return {@code true}, если обе половины записаны
-     */
-    private static boolean placePairFromTemplate(ServerLevel level, Block block, BlockPos workbench,
-                                                 Rotation rotation, Mirror mirror, Set<BlockPos> wanted) {
-        Direction footStep = moddedFacing(Direction.EAST, rotation, mirror);
-        // Фронтон модели смотрит на четверть оборота против часовой от
-        // facing, полки — по часовой. Стойка шаблона лежит на юг от пары,
-        // значит спина должна смотреть ровно на неё. Берём ту из двух клеток
-        // пары, при которой это сходится: отражение комнаты переставляет
-        // стороны, и жёсткое направление разворачивало стол спиной к проходу.
-        Direction counterSide = moddedFacing(Direction.SOUTH, rotation, mirror);
-        Direction axis = moddedFacing(Direction.EAST, rotation, mirror);
-        Direction facing = axis.getClockWise() == counterSide ? axis : axis.getOpposite();
-        BlockPos foot = workbench.relative(footStep);
-        if (facing != axis) {
-            // Половины те же, но нога теперь на дальнем конце пары.
-            foot = foot.relative(axis);
-        }
+        Direction front = moddedFacing(WORKSHOP_FRONT, rotation, mirror);
+        Direction facing = front.getCounterClockWise();
+        BlockPos foot = pairFoot(box, front);
         BlockPos head = foot.relative(facing);
         BlockState footState = furnishingState(block, facing, "foot");
         BlockState headState = furnishingState(block, facing, "head");
         if (footState == null || headState == null) {
-            return false;
+            return;
         }
-        for (BlockPos pos : List.of(foot, head)) {
-            BlockState existing = level.getBlockState(pos);
-            if (!existing.isAir() && !isGunSmithTable(existing)) {
-                return false;
-            }
+        if (!pairCellsFree(level, foot, head) || !box.isInside(foot) || !box.isInside(head)) {
+            // Клетки заняты не мебелью: пару вернёт следующий прогон модуля.
+            return;
         }
         // Обе половины — до первой соседней проверки: уровень сам дёргает
         // updateNeighbourShapes и стирает вставленную половину.
@@ -690,6 +570,60 @@ public final class CampStructurePlacer {
         grassUnder(level, head);
         wanted.add(foot);
         wanted.add(head);
+    }
+
+    /**
+     * Опорная клетка раскладки: центр габарита модуля на ярусе пола.
+     *
+     * <p>Шаблон центрирует группу мебели по обеим осям, поэтому центр
+     * габарита совпадает с её средней клеткой по X при любых поворотах и
+     * отражениях. По глубине средняя клетка сдвинута на один шаг от центра к
+     * стойке, то есть в сторону, противоположную фронту, — этот шаг и
+     * добавляют вызывающие через {@code front.getOpposite()}.
+     *
+     * @param box габарит размещённого модуля
+     * @return клетка в центре габарита на первом ярусе
+     */
+    private static BlockPos workshopCenter(BoundingBox box) {
+        return new BlockPos((box.minX() + box.maxX()) / 2, box.minY() + 1,
+                (box.minZ() + box.maxZ()) / 2);
+    }
+
+    /**
+     * Клетка ноги пары стола: опорная клетка раскладки на шаг вбок от центра.
+     *
+     * <p>Пара занимает две клетки из трёх поперёк фронта, и нога стоит в той,
+     * что ближе к голове, — на шаг {@code front.getClockWise()} от средней.
+     * При фронте на север это клетка восточнее центра, голова — западнее, а
+     * верстак — ещё западнее.
+     *
+     * @param box   габарит размещённого модуля
+     * @param front направление фронта модуля в мире
+     * @return клетка ноги пары на первом ярусе
+     */
+    private static BlockPos pairFoot(BoundingBox box, Direction front) {
+        return workshopCenter(box).relative(front.getOpposite()).relative(front.getClockWise());
+    }
+
+    /**
+     * Свободны ли клетки под пару.
+     *
+     * <p>Воздух и мебель TaCZ считаются свободными: мебель шаблона в этих
+     * клетках — обломки прежней раскладки, её всё равно снимает чистка
+     * {@code enforceModdedFurniture}.
+     *
+     * @param level серверный уровень
+     * @param foot  клетка ноги
+     * @param head  клетка головы
+     * @return {@code true}, если обе клетки можно занять парой
+     */
+    private static boolean pairCellsFree(ServerLevel level, BlockPos foot, BlockPos head) {
+        for (BlockPos pos : List.of(foot, head)) {
+            BlockState existing = level.getBlockState(pos);
+            if (!existing.isAir() && !isModdedFurniture(existing)) {
+                return false;
+            }
+        }
         return true;
     }
 
@@ -707,77 +641,44 @@ public final class CampStructurePlacer {
         return withPart(state, part);
     }
 
-    private static void repairGunSmithFromWorld(ServerLevel level, BoundingBox box, Block block,
-                                                Set<BlockPos> wanted) {
-        List<BlockPos> feet = new ArrayList<>();
-        List<BlockPos> heads = new ArrayList<>();
-        for (BlockPos pos : BlockPos.betweenClosed(box.minX(), box.minY(), box.minZ(),
-                box.maxX(), box.maxY(), box.maxZ())) {
-            BlockState state = level.getBlockState(pos);
-            if (!isGunSmithTable(state)) {
-                continue;
-            }
-            if ("head".equals(partOf(state))) {
-                heads.add(pos.immutable());
-            } else if ("foot".equals(partOf(state))) {
-                feet.add(pos.immutable());
-            }
-        }
-        if (feet.isEmpty() && heads.isEmpty()) {
-            return;
-        }
-        if (feet.isEmpty()) {
-            // От шаблона осталась одна голова: нога достраивается от неё.
-            BlockPos head = heads.get(0);
-            Direction facing = level.getBlockState(head)
-                    .getValue(BlockStateProperties.HORIZONTAL_FACING);
-            feet.add(head.relative(facing.getOpposite()));
-            wanted.add(head.relative(facing.getOpposite()));
-        }
-        for (BlockPos foot : feet) {
-            BlockState footState = level.getBlockState(foot);
-            if (!isGunSmithTable(footState)) {
-                footState = block.defaultBlockState();
-            }
-            Direction facing = footState.hasProperty(BlockStateProperties.HORIZONTAL_FACING)
-                    ? footState.getValue(BlockStateProperties.HORIZONTAL_FACING)
-                    : Direction.NORTH;
-            BlockPos head = foot.relative(facing);
-            BlockState newFoot = withPart(footState, "foot");
-            BlockState newHead = withPart(footState, "head");
-            if (newFoot == null || newHead == null) {
-                continue;
-            }
-            level.setBlock(foot, newFoot, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
-            level.setBlock(head, newHead, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
-            wanted.add(foot);
-            wanted.add(head);
-        }
-    }
-
     /**
-     * Поставить верстак для патронов по уже размещённым блокам.
+     * Поставить верстак для патронов справа от фронта модуля.
      *
-     * @param level  серверный уровень
-     * @param box    габарит размещённого модуля
-     * @param wanted сюда складываются занятые клетки
+     * <p>Клетка — вторая от ноги по оси пары, за головой: шаблон держит группу
+     * из трёх клеток поперёк фронта, пара занимает две, верстак — крайнюю со
+     * стороны, противоположной ноге. При фронте на север голова западнее
+     * ноги, значит верстак западнее пары, и игрок у входа видит стол слева,
+     * верстак справа. {@code facing} верстака — сам фронт, то есть передом в
+     * комнату, спиной к дощатой стойке.
+     *
+     * @param level    серверный уровень
+     * @param box      габарит размещённого модуля
+     * @param wanted   сюда складываются занятые клетки
+     * @param rotation поворот, с которым ставился шаблон
+     * @param mirror   отражение, с которым ставился шаблон
      */
-    private static void placeWorkbenchA(ServerLevel level, BoundingBox box, Set<BlockPos> wanted) {
-        if (BuiltInRegistries.BLOCK.get(WORKBENCH_A_ID) == Blocks.AIR) {
+    private static void placeWorkbenchA(ServerLevel level, BoundingBox box, Set<BlockPos> wanted,
+                                        Rotation rotation, Mirror mirror) {
+        Block block = BuiltInRegistries.BLOCK.get(WORKBENCH_A_ID);
+        if (block == Blocks.AIR) {
             return;
         }
-        for (BlockPos pos : BlockPos.betweenClosed(box.minX(), box.minY(), box.minZ(),
-                box.maxX(), box.maxY(), box.maxZ())) {
-            BlockState state = level.getBlockState(pos);
-            if (!isTaczWorkbench(state)) {
-                continue;
-            }
-            level.setBlock(pos.immutable(), state,
-                    Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
-            ensureBlockId(level, pos);
-            grassUnder(level, pos.immutable());
-            wanted.add(pos.immutable());
+        Direction front = moddedFacing(WORKSHOP_FRONT, rotation, mirror);
+        Direction facing = front.getCounterClockWise();
+        BlockPos foot = pairFoot(box, front);
+        BlockPos bench = foot.relative(facing, 2);
+        if (!box.isInside(bench) || !pairCellsFree(level, bench, bench)) {
+            // Клетка занята не мебелью: вернёт следующий прогон модуля.
+            return;
         }
+        BlockState state = block.defaultBlockState();
+        if (state.hasProperty(BlockStateProperties.HORIZONTAL_FACING)) {
+            state = state.setValue(BlockStateProperties.HORIZONTAL_FACING, front);
+        }
+        level.setBlock(bench, state, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+        ensureBlockId(level, bench);
+        grassUnder(level, bench);
+        wanted.add(bench);
     }
 
     private static boolean isModdedFurniture(BlockState state) {
@@ -838,13 +739,9 @@ public final class CampStructurePlacer {
             removeLoneHalves(level, new BoundingBox(bounds.getMinX() - 2, bounds.getMinY() - 1,
                     bounds.getMinZ() - 2, bounds.getMaxX() + 2, bounds.getMaxY() + 1,
                     bounds.getMaxZ() + 2));
-            if (!alignGunSmithPair(level, box, null)
-                    && CampTuning.WORKSHOP_MODULE.equals(slot.getModuleId())) {
-                // Проходы между шаблоном и этим местом могли снести половину
-                // (TaCZ стирает пару при чужом обновлении соседа) — собираем
-                // стол заново от верстака в шаблонной раскладке.
-                placeGunSmithPair(level, box, new HashSet<>(), Rotation.NONE, Mirror.NONE);
-            }
+            // Раскладку здесь не восстанавливаем: поворот вставки в записи
+            // слота хранится в градусах, а зеркало не хранится вовсе. Клетки
+            // вернёт следующий прогон placeModule.
             ensureBlockIds(level, box);
         }
     }
@@ -1078,10 +975,12 @@ public final class CampStructurePlacer {
                     // превращает соседнюю половину в свою (part=foot), и один
                     // проход по области оставляет в мире три foot подряд без
                     // head: пара разваливается, стол рисуется куском и
-                    // «спиной» к двору. Сшивку таких блоков делает
-                    // alignGunSmithPair. Свои блоки (survivalpoints) и
-                    // ванильные проходят: секциям забора нужен пересчёт
-                    // сторон, иначе полотно не цепляется при генерации.
+                    // «спиной» к двору. Пара ставится заново в
+                    // {@code enforceModdedFurniture}, после всех проходов
+                    // обновления форм, поэтому пересчёт её не ломает. Свои
+                    // блоки (survivalpoints) и ванильные проходят: секциям
+                    // забора нужен пересчёт сторон, иначе полотно не цепляется
+                    // при генерации.
                     String ns = BuiltInRegistries.BLOCK.getKey(state.getBlock()).getNamespace();
                     if (!"minecraft".equals(ns) && !"survivalpoints".equals(ns)) {
                         continue;

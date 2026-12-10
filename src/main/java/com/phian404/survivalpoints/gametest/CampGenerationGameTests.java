@@ -232,6 +232,10 @@ public class CampGenerationGameTests {
         int floorY = plan.getFloorY();
         for (CampModuleGrid.ModuleCell room : plan.getModules()) {
             if (room.module().kind() != CampModuleGrid.Kind.WORKSHOP) {
+                String stray = strayFurnitureProblem(level, plan, room, floorY);
+                if (stray != null) {
+                    return stray;
+                }
                 continue;
             }
             BlockPos center = plan.localToWorld(room.centerX(), room.centerZ(), floorY);
@@ -258,6 +262,38 @@ public class CampGenerationGameTests {
                     + ", над ней " + level.getBlockState(warehouse.offset(0, 4, 0));
         }
         return brokenTowerPath(level, plan);
+    }
+
+    /**
+     * Мебель мастерской в чужом модуле.
+     *
+     * <p>Пара стола и верстак ставятся по формулам от центра габарита, а не по
+     * клеткам шаблона, поэтому без гейта по типу модуля формула попадала в
+     * свободный центр соседней комнаты и ставила вторую пару. Габарит модуля
+     * смотрим на первых пяти ярусах целиком: формулы пишут в них же.
+     */
+    private static String strayFurnitureProblem(ServerLevel level, CampSitePlanner.Plan plan,
+                                                CampModuleGrid.ModuleCell room, int floorY) {
+        ResourceLocation pairId = ResourceLocation.parse("tacz:gun_smith_table");
+        ResourceLocation benchId = ResourceLocation.parse("tacz:workbench_a");
+        if (!BuiltInRegistries.BLOCK.containsKey(pairId)
+                && !BuiltInRegistries.BLOCK.containsKey(benchId)) {
+            return null;
+        }
+        for (int dy = 0; dy <= 4; dy++) {
+            for (int lx = room.x(); lx < room.x() + CampModuleGrid.MODULE_WIDTH; lx++) {
+                for (int lz = room.z(); lz < room.z() + CampModuleGrid.MODULE_WIDTH; lz++) {
+                    BlockPos pos = plan.localToWorld(lx, lz, floorY + dy);
+                    ResourceLocation id = BuiltInRegistries.BLOCK
+                            .getKey(level.getBlockState(pos).getBlock());
+                    if (id.equals(pairId) || id.equals(benchId)) {
+                        return "мебель мастерской в модуле " + room.module().kind()
+                                + ": " + id + " в " + pos + " (lx=" + lx + ", lz=" + lz + ")";
+                    }
+                }
+            }
+        }
+        return null;
     }
 
     /**
@@ -328,14 +364,17 @@ public class CampGenerationGameTests {
         // фронтон модели. Он перпендикулярен оси пары: с одной стороны
         // открытая комната, с другой — дощатая стойка. Стол, повёрнутый
         // спиной, проходит проверку половинок, но работает от стены.
-        Direction tableFront = facing.getCounterClockWise();
+        // Спинка модели — ПРОТИВ часовой от facing (проверено в игре: при
+        // facing = east доска смотрела на север, в комнату), поэтому перед —
+        // по часовой, а стойка за спиной — против часовой.
+        Direction tableFront = facing.getClockWise();
         for (BlockPos cell : tableCells) {
             BlockState inFront = level.getBlockState(cell.relative(tableFront));
             if (!inFront.isAir()) {
                 return "оружейный стол смотрит спиной к комнате: перед клеткой " + cell
                         + " стоит " + BuiltInRegistries.BLOCK.getKey(inFront.getBlock());
             }
-            BlockState behind = level.getBlockState(cell.relative(facing.getClockWise()));
+            BlockState behind = level.getBlockState(cell.relative(facing.getCounterClockWise()));
             if (behind.isAir()) {
                 return "оружейный стол стоит спиной в пустоту: за клеткой " + cell + " нет стены";
             }
@@ -437,18 +476,19 @@ public class CampGenerationGameTests {
         if (benches.size() != 1) {
             return "верстаков для боеприпасов в комнате: " + benches.size() + " " + benches;
         }
-        // Верстак стоит вплотную к одному из торцов пары, на её оси. В
-        // комнате без отражения это правая рука игрока у фронтона; отражённая
-        // комната зеркалит раскладку, и верстак встаёт с другого торца — это
-        // авторская раскладка в зеркале, а не сдвиг пары. Диагональ через
-        // проход или торец поперёк оси — след ручной перестановки.
-        BlockPos benchPos = benches.get(0);
+        // Верстак стоит вплотную к паре со стороны головы: раскладка мастерской
+        // держит группу из трёх клеток поперёк фронта — верстак, голова, нога —
+        // и клетка с другой стороны ноги или через проход означает, что группу
+        // сдвинули или развернули не тем боком. Спинка модели — против часовой
+        // от facing (проверено в игре), поэтому голова западнее ноги при фронте
+        // на север, а верстак — ещё западнее: игрок у входа видит его справа.
+        BlockPos benchPos = benches.get(0).immutable();
         BlockPos foot = tableHead.relative(tableFacing.getOpposite());
-        boolean atTableEnd = benchPos.equals(foot.relative(tableFacing.getOpposite()))
-                || benchPos.equals(tableHead.relative(tableFacing));
-        if (!atTableEnd) {
+        BlockPos expected = tableHead.relative(tableFacing);
+        if (!benchPos.equals(expected)) {
             return "верстак для боеприпасов стоит не вплотную к оружейному столу: " + benchPos
-                    + " (head=" + tableHead + ", foot=" + foot + ", facing=" + tableFacing + ")";
+                    + ", ожидали " + expected + " (head=" + tableHead + ", foot=" + foot
+                    + ", facing=" + tableFacing + ")";
         }
         return null;
     }
