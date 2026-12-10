@@ -53,6 +53,7 @@ report.txt
 Report.txt
 oldAI_CONTEXT
 
-
-coroutil-forge-1.20.1-1.3.7.jar
-zombieawareness-1.20.1-1.13.1.jar
+# Черновики агентов в корне проекта (.tmp_*.js, .tmp_*.json, .tmpo.txt) и их планы
+.tmp_*
+.tmpo.txt
+.roo/plans/
