@@ -4,6 +4,7 @@ import com.phian404.survivalpoints.camp.CampManager;
 import com.phian404.survivalpoints.camp.gate.CampGateManager;
 import com.phian404.survivalpoints.camp.layout.CampBorder;
 import com.phian404.survivalpoints.camp.model.CampRecord;
+import com.phian404.survivalpoints.entity.BaseGuardianEntity;
 import com.phian404.survivalpoints.entity.BaseSurvivorEntity;
 import com.phian404.survivalpoints.entity.ai.task.NpcTask;
 import com.phian404.survivalpoints.entity.ai.task.NpcTaskController;
@@ -69,6 +70,11 @@ public final class CampGateDutyGoal extends Goal {
     public boolean canUse() {
         ServerLevel level = serverLevel();
         if (level == null || this.npc.getTarget() != null) {
+            return false;
+        }
+        if (this.npc instanceof BaseGuardianEntity guardian && guardian.isLeavingTower()) {
+            // Страж ещё на настиле вышки после смены: сначала спуск по лестнице,
+            // иначе гол тянет его к воротам напролом с настила.
             return false;
         }
         UUID campId = this.npc.getCampId();
@@ -262,6 +268,12 @@ public final class CampGateDutyGoal extends Goal {
             // Закрываем только изнутри двора: снаружи радиус ARRIVE_SQR накрывал
             // и клетку за проёмом, страж у ворот закрывал створку из-за забора
             // и запирал себя снаружи.
+            return false;
+        }
+        BlockPos gate = this.task.getTarget();
+        if (!this.opening && gate != null && pos.equals(gate)) {
+            // Створку не закрываем, стоя в ней: закрытая дверь запирает стража
+            // в собственной клетке, и до ночного поста он уже не дойдёт.
             return false;
         }
         double dx = cell.getX() - pos.getX();

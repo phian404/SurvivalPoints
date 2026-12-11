@@ -9,6 +9,7 @@ import com.phian404.survivalpoints.entity.BaseGuardianEntity;
 import com.phian404.survivalpoints.config.GuardianFeatureFlags;
 import com.phian404.survivalpoints.config.GuardianTuning;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.util.Mth;
@@ -115,6 +116,7 @@ public class GuardPostGoal extends Goal {
     private boolean descending;
     private int descendTicks;
     private double descendBestY;
+    private double descendBestDistSqr = Double.MAX_VALUE;
     private boolean abandoned;
     private int repathTicks;
     private int nudgeTicks;
@@ -253,7 +255,7 @@ public class GuardPostGoal extends Goal {
             }
             // В клетку довести не удалось (проход занят, подъём): стоим рядом
             // с постом — это лучше, чем бесконечно биться в препятствие.
-            if (distSqr <= ARRIVE_SQR) {
+            if (distSqr <= ARRIVE_SQR && !this.servedFromWrongSide()) {
                 this.arrived = true;
                 this.inCellOnArrival = false;
                 this.nudgeTicks = 0;
@@ -271,7 +273,7 @@ public class GuardPostGoal extends Goal {
         } else if (this.guardian.tickCount - this.lastProgressTick > STALL_TICKS) {
             // Пост недостижим (например, верх вышки без прохода). Если страж уже
             // у подножия — несёт службу оттуда, иначе пробует позже ещё раз.
-            if (distSqr <= STALL_FALLBACK_SQR) {
+            if (distSqr <= STALL_FALLBACK_SQR && !this.servedFromWrongSide()) {
                 this.arrived = true;
                 this.inCellOnArrival = false;
                 this.standOnPost();
@@ -299,6 +301,23 @@ public class GuardPostGoal extends Goal {
     @Nullable
     public CampPost getPost() {
         return this.post;
+    }
+
+    /**
+     * Страж ещё на настиле вышки, а смена уже требует быть внизу.
+     *
+     * <p>Пока он не спустился, голы нижних постов (калитка, отдых) его не
+     * трогают: иначе гол калитки получает управление и ведёт стража к воротам
+     * напролом с настила — он медленно ходит по краю и падает.
+     */
+    public boolean mustLeaveTower(ServerLevel level) {
+        if (this.post == null || this.post.getType() != CampPost.Type.TOWER || this.phase == null) {
+            return false;
+        }
+        if (CampSchedule.of(level) == this.phase) {
+            return false;
+        }
+        return this.guardian.getY() > this.post.getPos().getY() - 1.2D;
     }
 
     /**
@@ -363,6 +382,21 @@ public class GuardPostGoal extends Goal {
     private void walkToPost() {
         this.guardian.followPath(this.postVec.x, this.postVec.y, this.postVec.z,
                 GuardianTuning.NAV_BLOCKS_PER_TICK);
+    }
+
+    /**
+     * Запасное «стою рядом с постом» не считается, если страж с другой стороны
+     * забора: у поста калитки это внутренний пятачок перед створкой.
+     */
+    private boolean servedFromWrongSide() {
+        if (this.post.getType() != CampPost.Type.GATE) {
+            return false;
+        }
+        Direction out = Direction.fromYRot(this.outwardYaw);
+        BlockPos pos = this.guardian.blockPosition();
+        int ox = pos.getX() - this.post.getPos().getX();
+        int oz = pos.getZ() - this.post.getPos().getZ();
+        return ox * out.getStepX() + oz * out.getStepZ() < 0;
     }
 
     /**
@@ -441,6 +475,7 @@ public class GuardPostGoal extends Goal {
         this.inCellOnArrival = false;
         this.descendTicks = 0;
         this.descendBestY = this.guardian.getY();
+        this.descendBestDistSqr = Double.MAX_VALUE;
         this.guardian.getNavigation().stop();
         return true;
     }
@@ -451,29 +486,32 @@ public class GuardPostGoal extends Goal {
             return false;
         }
         BlockPos column = this.ladderBase;
-        this.descendTicks++;
-        if (this.guardian.getY() < this.descendBestY - 0.3D) {
-            this.descendBestY = this.guardian.getY();
-            this.descendTicks = 0;
-        } else if (this.descendTicks > DESCEND_STALL_TICKS) {
-            // До шахты не добраться: не держим гол, обычный маршрут решит сам.
-            return false;
-        }
-        double dx = column.getX() + 0.5D - this.guardian.getX();
-        double dz = column.getZ() + 0.5D - this.guardian.getZ();
-        // Ещё на настиле: дойти до шахты лестницы обычным шагом.
-        if (this.guardian.getY() > this.ladderTop.getY() + 0.6D) {
-            if (dx * dx + dz * dz > CLIMB_REACH_SQR) {
-                this.guardian.followPath(column.getX() + 0.5D, this.ladderTop.getY() + 1.0D,
-                        column.getZ() + 0.5D, GuardianTuning.NAV_BLOCKS_PER_TICK);
-            } else {
-                this.stepDown(dx, dz);
-            }
-            return true;
-        }
         this.guardian.getNavigation().stop();
         this.guardian.resetFallDistance();
-        if (this.guardian.onGround() && this.guardian.getY() <= column.getY() + 0.2D) {
+        double dx = column.getX() + 0.5D - this.guardian.getX();
+        double dz = column.getZ() + 0.5D - this.guardian.getZ();
+        double flatSqr = dx * dx + dz * dz;
+        double y = this.guardian.getY();
+        if (flatSqr < this.descendBestDistSqr - 1.0E-3D || y < this.descendBestY - 0.05D) {
+            this.descendBestDistSqr = Math.min(this.descendBestDistSqr, flatSqr);
+            this.descendBestY = Math.min(this.descendBestY, y);
+            this.descendTicks = 0;
+        }
+        if (++this.descendTicks > DESCEND_STALL_TICKS) {
+            // Проём не поддался: не держим гол, обычный маршрут решит сам.
+            return false;
+        }
+        // Верхняя ступень шаблона стоит ниже настила на блок, поэтому «ещё на
+        // настиле» — это ноги не ниже неё. Клетка лестницы для pathfinder не
+        // проходная, и цель на ней он не берёт: по настилу ведём доводкой,
+        // как на пост, и только над проёмом отдаём вниз.
+        if (y > this.ladderTop.getY() + 0.05D && flatSqr > 0.09D) {
+            this.guardian.getMoveControl().setWantedPosition(
+                    column.getX() + 0.5D, this.ladderTop.getY(), column.getZ() + 0.5D,
+                    GuardianTuning.NAV_SPEED);
+            return true;
+        }
+        if (this.guardian.onGround() && y <= column.getY() + 0.2D) {
             return false;
         }
         this.stepDown(dx, dz);

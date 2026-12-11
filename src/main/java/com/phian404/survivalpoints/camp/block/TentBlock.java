@@ -57,12 +57,14 @@ public final class TentBlock extends Block implements EntityBlock {
         SHAPE[Direction.SOUTH.get2DDataValue()] = Block.box(-8.0D, 0.0D, -16.0D, 24.0D, 22.0D, 27.0D);
         SHAPE[Direction.WEST.get2DDataValue()] = Block.box(-11.0D, 0.0D, -8.0D, 32.0D, 22.0D, 24.0D);
 
+        // Проём в 12 px (0.75): моб шириной 0.6 проходит, а 8 px его зажимали,
+        // и житель, оказавшийся у створки, застревал в полотне.
         VoxelShape walls = Shapes.or(
                 Block.box(-8.0D, 0.0D, 30.0D, 24.0D, 22.0D, 32.0D),
                 Block.box(-8.0D, 0.0D, -10.0D, -6.0D, 22.0D, 32.0D),
                 Block.box(22.0D, 0.0D, -10.0D, 24.0D, 22.0D, 32.0D),
-                Block.box(-6.0D, 0.0D, -10.0D, 4.0D, 22.0D, -8.0D),
-                Block.box(12.0D, 0.0D, -10.0D, 22.0D, 22.0D, -8.0D));
+                Block.box(-6.0D, 0.0D, -10.0D, 3.0D, 22.0D, -8.0D),
+                Block.box(15.0D, 0.0D, -10.0D, 22.0D, 22.0D, -8.0D));
         COLLISION[Direction.NORTH.get2DDataValue()] = walls;
         COLLISION[Direction.EAST.get2DDataValue()] = turn(walls, 1);
         COLLISION[Direction.SOUTH.get2DDataValue()] = turn(walls, 2);
