@@ -43,21 +43,6 @@ public final class GateDutyRules {
     }
 
     /**
-     * Может ли житель взять обязанность сейчас.
-     *
-     * <p>Пока в лагере есть живой страж, первое окно принадлежит ему: он и так
-     * возвращается через калитку. Если страж не взялся за отведённое время,
-     * дело открывается свободному пулу.
-     */
-    public static boolean mayTake(boolean guardian, boolean guardAvailable,
-                                  long dutyStart, long now, long guardWindow) {
-        if (!guardAvailable || now - dutyStart >= guardWindow) {
-            return true;
-        }
-        return guardian;
-    }
-
-    /**
      * Пора ли переключить створку без NPC.
      *
      * <p>Прямое переключение — предохранитель: если в лагере некого послать

@@ -136,7 +136,7 @@ public final class CampManager {
         record.setCenter(plan.getCenter());
         data(level).addCamp(record);
         CampGenerator.generate(level, plan, record);
-        CampGenerator.createPostsFromPois(record, plan);
+        CampGenerator.createPostsFromPois(level, record, plan);
         CampPopulation.spawn(level, record, plan);
         data(level).setDirty();
         return record;
@@ -215,7 +215,7 @@ public final class CampManager {
         record.setCenter(plan.getCenter());
         data(level).addCamp(record);
         CampGenerator.generate(level, plan, record);
-        CampGenerator.createPostsFromPois(record, plan);
+        CampGenerator.createPostsFromPois(level, record, plan);
         CampPopulation.spawn(level, record, plan);
         data(level).setDirty();
         return record;

@@ -15,6 +15,8 @@ import net.minecraft.tags.BlockTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
@@ -89,6 +91,9 @@ public class GuardPostGoal extends Goal {
     /** С какого расстояния страж у колонки начинает подъём, а не идёт к ней (0.6 блока). */
     private static final double CLIMB_REACH_SQR = 0.36D;
 
+    /** С какого расстояния страж сам переключает створку калитки (2.5 блока). */
+    private static final double GATE_REACH_SQR = 6.25D;
+
     /** Радиус поиска лестницы вокруг клетки поста (блоки). */
     private static final int LADDER_SCAN_RADIUS = 3;
 
@@ -130,6 +135,9 @@ public class GuardPostGoal extends Goal {
     private double descendBestY;
     private double descendBestDistSqr = Double.MAX_VALUE;
     private boolean abandoned;
+    /** Клетка, к которой построен текущий маршрут (сброс при смене цели). */
+    @Nullable
+    private BlockPos navTargetCell;
     private int repathTicks;
     private int nudgeTicks;
     private double bestDistSqr = Double.MAX_VALUE;
@@ -181,6 +189,7 @@ public class GuardPostGoal extends Goal {
         this.abandoned = false;
         this.repathTicks = 0;
         this.nudgeTicks = 0;
+        this.navTargetCell = null;
         this.forgetLadder();
         this.bestDistSqr = Double.MAX_VALUE;
         this.lastProgressTick = this.guardian.tickCount;
@@ -219,6 +228,11 @@ public class GuardPostGoal extends Goal {
 
     @Override
     public void tick() {
+        if (this.guardian.level() instanceof ServerLevel gateLevel) {
+            // Створку страж переключает сам, проходя через неё: отдельная
+            // задача уводила его с поста и добавляла паузу перед сменой.
+            this.handleGate(gateLevel);
+        }
         if (this.descending) {
             if (!(this.guardian.level() instanceof ServerLevel level) || !this.descendStep(level)) {
                 this.descending = false;
@@ -324,23 +338,6 @@ public class GuardPostGoal extends Goal {
     @Nullable
     public CampPost getPost() {
         return this.post;
-    }
-
-    /**
-     * Страж ещё на настиле вышки, а смена уже требует быть внизу.
-     *
-     * <p>Пока он не спустился, голы нижних постов (калитка, отдых) его не
-     * трогают: иначе гол калитки получает управление и ведёт стража к воротам
-     * напролом с настила — он медленно ходит по краю и падает.
-     */
-    public boolean mustLeaveTower(ServerLevel level) {
-        if (this.post == null || this.post.getType() != CampPost.Type.TOWER || this.phase == null) {
-            return false;
-        }
-        if (CampSchedule.of(level) == this.phase) {
-            return false;
-        }
-        return this.guardian.getY() > this.post.getPos().getY() - 1.2D;
     }
 
     /**
@@ -453,8 +450,120 @@ public class GuardPostGoal extends Goal {
     }
 
     private void walkToPost() {
-        this.guardian.followPath(this.postVec.x, this.postVec.y, this.postVec.z,
+        BlockPos target = this.post.getPos();
+        if (this.guardian.level() instanceof ServerLevel level) {
+            BlockPos gate = this.gateToCross(level);
+            if (gate != null) {
+                // Створка закрыта, а пост за ней: сначала к калитке, иначе
+                // pathfinder не строит маршрут сквозь дверь и страж стоит на
+                // месте. Целимся в клетку со своей стороны створа: сама дверь
+                // для пути непроходима, пока закрыта.
+                Direction outward = level.getBlockState(gate).getValue(DoorBlock.FACING);
+                target = beyondGate(gate, outward, this.guardian.blockPosition())
+                        ? gate.relative(outward) : gate.relative(outward.getOpposite());
+            }
+        }
+        // Смена цели (створка открылась — идём уже к посту) должна сбрасывать
+        // маршрут сразу. Иначе navigateTo ждёт своего таймера: цель сместилась
+        // на пару блоков, а страж так и стоит у калитки.
+        if (!target.equals(this.navTargetCell)) {
+            this.navTargetCell = target;
+            this.guardian.resetNavigationTarget();
+        }
+        this.guardian.followPath(target.getX() + 0.5D, target.getY(), target.getZ() + 0.5D,
                 GuardianTuning.NAV_BLOCKS_PER_TICK);
+    }
+
+    /**
+     * Створка калитки, которую стражу нужно открыть, чтобы дойти до поста.
+     *
+     * <p>Пост и страж по разные стороны забора, а створка закрыта: путь к посту
+     * не строится. Возвращается клетка калитки — промежуточная цель.
+     *
+     * @return клетка калитки или {@code null}, если переходить не надо
+     */
+    @Nullable
+    private BlockPos gateToCross(ServerLevel level) {
+        CampRecord camp = camp(level);
+        if (camp == null) {
+            return null;
+        }
+        BlockPos gate = camp.getGatePos();
+        if (gate == null) {
+            return null;
+        }
+        BlockState state = level.getBlockState(gate);
+        if (!(state.getBlock() instanceof DoorBlock) || state.getValue(DoorBlock.OPEN)) {
+            return null;
+        }
+        Direction outward = state.getValue(DoorBlock.FACING);
+        boolean here = beyondGate(gate, outward, this.guardian.blockPosition());
+        boolean there = beyondGate(gate, outward, this.post.getPos());
+        return here == there ? null : gate;
+    }
+
+    /**
+     * Лежит ли клетка снаружи створа.
+     *
+     * <p>Сторона считается по плоскости калитки, а не по двору: пост у ворот
+     * стоит в двух шагах вдоль стены, и по форме двора он нередко попадает
+     * «внутрь». Тогда страж считал, что переходить нечего, и не открывал
+     * створку — стоял перед закрытой дверью.
+     *
+     * @param gate    клетка створки
+     * @param outward направление наружу (оно же {@code FACING} двери)
+     * @param pos     проверяемая клетка
+     * @return {@code true}, если клетка по внешнюю сторону створа
+     */
+    private static boolean beyondGate(BlockPos gate, Direction outward, BlockPos pos) {
+        int dx = pos.getX() - gate.getX();
+        int dz = pos.getZ() - gate.getZ();
+        return dx * outward.getStepX() + dz * outward.getStepZ() > 0;
+    }
+
+    /**
+     * Переключить створку калитки по расписанию.
+     *
+     * <p>Днём она открыта, ночью закрыта. Страж открывает её, когда ему надо
+     * пройти (в том числе чтобы закрыть за собой), и закрывает только изнутри
+     * двора — иначе запер бы сам себя снаружи. Паузы нет: створка
+     * переключается в том же тике, в котором страж подошёл.
+     */
+    private void handleGate(ServerLevel level) {
+        CampRecord camp = camp(level);
+        if (camp == null) {
+            return;
+        }
+        BlockPos gate = camp.getGatePos();
+        if (gate == null) {
+            return;
+        }
+        BlockState state = level.getBlockState(gate);
+        if (!(state.getBlock() instanceof DoorBlock door)) {
+            return;
+        }
+        boolean open = state.getValue(DoorBlock.OPEN);
+        boolean crossing = this.gateToCross(level) != null;
+        if (!open && crossing) {
+            // Идём через калитку: открываем, даже если по расписанию она
+            // закрыта. Только вплотную — иначе створка распахивалась бы
+            // за несколько блоков до подхода.
+            if (this.guardian.blockPosition().distSqr(gate) > GATE_REACH_SQR) {
+                return;
+            }
+            door.setOpen(null, level, state, gate, true);
+            return;
+        }
+        if (this.guardian.blockPosition().distSqr(gate) > GATE_REACH_SQR) {
+            return;
+        }
+        boolean wantOpen = CampSchedule.of(level).isWorkTime() && !camp.isClosed();
+        if (open == wantOpen) {
+            return;
+        }
+        if (wantOpen || insideYard(camp, this.guardian.blockPosition())) {
+            door.setOpen(null, level, state, gate, wantOpen);
+        }
     }
 
     /**
@@ -489,11 +598,12 @@ public class GuardPostGoal extends Goal {
         }
         BlockPos postPos = this.post.getPos();
         // Уже на уровне поста и стоим на настиле — дальше обычный маршрут.
+        // Колонку лестницы при этом НЕ забываем: по ней же страж будет
+        // спускаться на смене, а повторный поиск с настила может не найти её.
         if (this.guardian.blockPosition().getY() >= postPos.getY() && this.guardian.onGround()) {
-            this.forgetLadder();
             return false;
         }
-        if (this.ladderBase == null && !this.findLadder(level)) {
+        if (this.ladderBase == null && !this.findLadder(level, postPos)) {
             return false;
         }
         BlockPos column = this.ladderBase;
@@ -536,11 +646,23 @@ public class GuardPostGoal extends Goal {
         if (this.post == null || this.post.getType() != CampPost.Type.TOWER) {
             return false;
         }
-        if (this.ladderBase == null && !this.findLadder(level)) {
-            return false;
+        if (this.ladderBase == null && !this.findLadder(level, this.post.getPos())
+                && !this.findLadder(level, this.guardian.blockPosition())) {
+            // Колонку не нашли. Если страж ещё на настиле, гол НЕ уступает:
+            // иначе дневной пост сразу уводит его к калитке, pathfinder не
+            // строит путь вниз, и страж стоит на вышке до вечера. Спуск
+            // продолжится, как только лестница найдётся (descendStep ищет её
+            // повторно), а пока страж держится настила.
+            if (this.guardian.getY() <= this.post.getPos().getY() - 1.2D) {
+                return false;
+            }
+            this.descending = true;
+            this.descendTicks = 0;
+            this.arrived = false;
+            return true;
         }
         // Уже на земле — спуска нет, гол просто уступает маршруту.
-        if (this.guardian.getY() <= this.ladderBase.getY() + 0.8D) {
+        if (this.ladderBase != null && this.guardian.getY() <= this.ladderBase.getY() + 0.8D) {
             return false;
         }
         this.descending = true;
@@ -558,7 +680,12 @@ public class GuardPostGoal extends Goal {
     /** Один тик спуска; {@code false} — страж на земле или спуск сорвался. */
     private boolean descendStep(ServerLevel level) {
         if (this.ladderBase == null) {
-            return false;
+            // Колонку потеряли — ищем заново, но гол не бросаем: иначе страж
+            // остаётся на настиле, а дневной пост уводит его к калитке.
+            if (!this.findLadder(level, this.guardian.blockPosition())) {
+                this.descendTicks++;
+                return this.descendTicks <= DESCEND_STALL_TICKS + DESCEND_SNAP_GRACE;
+            }
         }
         BlockPos column = this.ladderBase;
         this.guardian.resetFallDistance();
@@ -636,13 +763,17 @@ public class GuardPostGoal extends Goal {
                 Mth.clamp(dz * 0.3D, -CLIMB_DRIFT, CLIMB_DRIFT));
     }
 
-    /** Ищет колонку лестницы в тени поста: ниже него и не дальше трёх блоков. */
-    private boolean findLadder(ServerLevel level) {
-        BlockPos postPos = this.post.getPos();
+    /**
+     * Ищет колонку лестницы ниже опорной клетки и не дальше трёх блоков.
+     *
+     * @param level  серверный уровень
+     * @param origin клетка, от которой идёт поиск вниз (пост или сам страж)
+     */
+    private boolean findLadder(ServerLevel level, BlockPos origin) {
         for (int down = 1; down <= LADDER_SCAN_DEPTH; down++) {
             for (int dx = -LADDER_SCAN_RADIUS; dx <= LADDER_SCAN_RADIUS; dx++) {
                 for (int dz = -LADDER_SCAN_RADIUS; dz <= LADDER_SCAN_RADIUS; dz++) {
-                    BlockPos probe = postPos.offset(dx, -down, dz);
+                    BlockPos probe = origin.offset(dx, -down, dz);
                     if (!level.getBlockState(probe).is(BlockTags.CLIMBABLE)) {
                         continue;
                     }
@@ -652,7 +783,7 @@ public class GuardPostGoal extends Goal {
                         bottom = bottom.below();
                     }
                     BlockPos top = probe;
-                    while (top.getY() < postPos.getY()
+                    while (top.getY() < this.post.getPos().getY()
                             && level.getBlockState(top.above()).is(BlockTags.CLIMBABLE)) {
                         top = top.above();
                     }

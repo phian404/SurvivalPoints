@@ -147,10 +147,10 @@ public class CampRestGoal extends Goal {
     public void stop() {
         this.npc.getNavigation().stop();
         if (this.npc.getPose() == Pose.SLEEPING) {
-            // Просыпаемся на клетке входа, то есть перед палаткой. Тело спало
-            // внутри якоря, а якорь — целая клетка коллизии: оставленный там
-            // житель стоит в полотне и не выходит наружу.
-            wakeUpOutside();
+            // Тело спало в палатке, а просыпается перед ней: якорь палатки —
+            // сплошная коллизия, оставленный в нём житель стоял бы в полотне и
+            // не выходил наружу.
+            standAtEntrance();
             this.npc.setPose(Pose.STANDING);
         }
         this.npc.noPhysics = false;
@@ -158,33 +158,17 @@ public class CampRestGoal extends Goal {
         this.npc.setSleepFacing(null);
     }
 
-    /**
-     * Ставит проснувшегося на клетку входа своей палатки.
-     *
-     * <p>Клетка входа берётся по {@code FACING} якоря — это первая клетка снаружи
-     * полотна. Если её занял сосед или предмет, берём следующую по тому же
-     * направлению: важнее оказаться снаружи, чем точно у створки.
-     */
-    private void wakeUpOutside() {
+    /** Ставит тело на клетку входа своей палатки (снаружи полотна). */
+    private void standAtEntrance() {
         BlockPos bed = this.tent;
         if (bed == null || !(this.npc.level() instanceof ServerLevel level)) {
             return;
         }
         BlockPos entrance = CampTents.entrance(level, bed);
-        if (entrance == null) {
-            return;
+        if (entrance != null) {
+            this.npc.setPos(entrance.getX() + 0.5D, entrance.getY(),
+                    entrance.getZ() + 0.5D);
         }
-        BlockPos target = entrance;
-        if (!free(level, target)) {
-            target = entrance.relative(level.getBlockState(bed).getValue(TentBlock.FACING));
-        }
-        this.npc.setPos(target.getX() + 0.5D, target.getY(), target.getZ() + 0.5D);
-    }
-
-    /** Клетка свободна под тело: пусто в ней и над ней. */
-    private static boolean free(ServerLevel level, BlockPos pos) {
-        return level.getBlockState(pos).getCollisionShape(level, pos).isEmpty()
-                && level.getBlockState(pos.above()).getCollisionShape(level, pos.above()).isEmpty();
     }
 
     /** Место отдыха этого жителя (для отладки и тестов). */
@@ -208,8 +192,8 @@ public class CampRestGoal extends Goal {
             Direction facing = inTent ? state.getValue(TentBlock.FACING) : Direction.NORTH;
             // Голова к задней стенке палатки, ноги к входу: тело вдоль оси палатки.
             Direction sleepFacing = inTent ? facing.getOpposite() : null;
-            // Тело ложится на матрас и стоит по центру палатки: 2 px в сторону
-            // задней стенки, иначе голова и плечи выходят за вход.
+            // Тело ложится по центру палатки: 8 px в сторону задней стенки,
+            // иначе голова и плечи выходят за вход.
             double shift = inTent ? -8.0D / 16.0D : 0.0D;
             this.npc.setNoGravity(true);
             // Полотно палатки сплошное: с включённой физикой тело выдавливало бы
@@ -267,8 +251,8 @@ public class CampRestGoal extends Goal {
             tent = CampTents.tentFor(level, camp, this.npc.getIdentityId());
         }
         if (tent != null) {
-            // Ложимся в палатке, но идём ко входу: под полотном сплошная
-            // коллизия, шагнуть туда нельзя, а вход — соседняя клетка следа.
+            // Идём ко входу: под полотном сплошная коллизия, шагнуть туда
+            // нельзя. Лёг житель уже на месте — rest() кладёт тело в палатку.
             this.tent = tent;
             BlockPos entrance = CampTents.entrance(level, tent);
             return entrance != null ? entrance : tent;

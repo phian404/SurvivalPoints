@@ -4,7 +4,6 @@ import com.phian404.survivalpoints.camp.CampManager;
 import com.phian404.survivalpoints.camp.gate.CampGateManager;
 import com.phian404.survivalpoints.camp.layout.CampBorder;
 import com.phian404.survivalpoints.camp.model.CampRecord;
-import com.phian404.survivalpoints.entity.BaseGuardianEntity;
 import com.phian404.survivalpoints.entity.BaseSurvivorEntity;
 import com.phian404.survivalpoints.entity.ai.task.NpcTask;
 import com.phian404.survivalpoints.entity.ai.task.NpcTaskController;
@@ -70,11 +69,6 @@ public final class CampGateDutyGoal extends Goal {
     public boolean canUse() {
         ServerLevel level = serverLevel();
         if (level == null || this.npc.getTarget() != null) {
-            return false;
-        }
-        if (this.npc instanceof BaseGuardianEntity guardian && guardian.isLeavingTower()) {
-            // Страж ещё на настиле вышки после смены: сначала спуск по лестнице,
-            // иначе гол тянет его к воротам напролом с настила.
             return false;
         }
         UUID campId = this.npc.getCampId();

@@ -11,7 +11,6 @@ import com.phian404.survivalpoints.entity.role.SurvivorRole;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.damagesource.DamageSource;
 
-import com.phian404.survivalpoints.entity.ai.CampGateDutyGoal;
 import com.phian404.survivalpoints.entity.ai.GuardianEatBreadGoal;
 import com.phian404.survivalpoints.entity.ai.GuardianLookAtPlayerGoal;
 import com.phian404.survivalpoints.entity.ai.GuardianMeleeAttackGoal;
@@ -533,9 +532,8 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         this.goalSelector.addGoal(1, new GuardianMeleeAttackGoal(this));   // меч
         this.goalSelector.addGoal(2, new GuardianRangedAttackGoal(this));  // арбалет
         this.goalSelector.addGoal(3, new GuardianEatBreadGoal(this));      // еда
-        // Калитка: сразу после еды и выше отдыха. Днём страж открывает её,
-        // чтобы выйти на пост, вечером закрывает за собой, возвращаясь в лагерь.
-        this.goalSelector.addGoal(3, new CampGateDutyGoal(this));
+        // Калитку страж переключает сам, проходя через неё (GuardPostGoal):
+        // отдельная задача уводила его с поста и добавляла паузу перед сменой.
         this.goalSelector.addGoal(4, new CampRestGoal(this, true));        // вечерний отдых
         this.goalSelector.addGoal(4, new GuardPostGoal(this));             // пост
         this.goalSelector.addGoal(4, new CampRestrictedRandomStrollGoal(this, 1.0D));     // покой
@@ -641,24 +639,6 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         }
         for (WrappedGoal wrapped : this.goalSelector.getAvailableGoals()) {
             if (wrapped.getGoal() instanceof GuardPostGoal goal && goal.isOnTowerDuty(level)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /**
-     * Страж ещё спускается с вышки после смены.
-     *
-     * <p>Пока спуск не закончен, голы нижних постов его не забирают: иначе он
-     * бросает лестницу и идёт к воротам напролом с настила.
-     */
-    public boolean isLeavingTower() {
-        if (!(this.level() instanceof ServerLevel level)) {
-            return false;
-        }
-        for (WrappedGoal wrapped : this.goalSelector.getAvailableGoals()) {
-            if (wrapped.getGoal() instanceof GuardPostGoal goal && goal.mustLeaveTower(level)) {
                 return true;
             }
         }

@@ -2014,18 +2014,18 @@ public class CampGenerator {
      * генератор: ворота — единственный вход, и пост у входа нужен даже без
      * соответствующего маркера в шаблоне.
      *
+     * @param level  серверный уровень (нужен, чтобы выбрать ровную клетку)
      * @param record лагерь
      * @param plan   план (для позиции ворот и пола двора)
      */
-    public static void createPostsFromPois(CampRecord record, CampSitePlanner.Plan plan) {
-        // Пост у ворот: снаружи, сбоку от проёма. Днём створка открыта
-        // (CampManager.updateGate), поэтому страж сам выходит из лагеря и
-        // встаёт рядом с калиткой, а не остаётся во дворе. Клетка лежит в
-        // коридоре подхода шириной CampSitePlanner.APPROACH_WIDTH, который
-        // редактор местности выравнивает по порогу двора.
+    public static void createPostsFromPois(ServerLevel level, CampRecord record,
+                                           CampSitePlanner.Plan plan) {
+        // Пост у ворот: снаружи и строго сбоку от проёма. Прежняя клетка
+        // (шаг наружу и один вбок) приходилась на край коридора подхода —
+        // со стороны двора страж читался стоящим прямо перед входом.
+        // Теперь это вторая клетка вдоль стены: проход свободен.
         Direction gateFacing = plan.getGateFacing();
-        BlockPos gatePost = plan.getGatePos().relative(gateFacing)
-                .relative(gateFacing.getClockWise());
+        BlockPos gatePost = gatePostCell(level, plan);
         record.addPost(new CampPost(CampPost.Type.GATE, gatePost,
                 BaseGuardianEntity.yawToTarget(gateFacing.getStepX(), gateFacing.getStepZ())));
 
@@ -2041,5 +2041,36 @@ public class CampGenerator {
                     ? CampPost.Type.TOWER : CampPost.Type.WALL;
             record.addPost(new CampPost(type, poi.getPos(), 0.0F));
         }
+    }
+
+    /**
+     * Клетка поста у ворот: снаружи, в двух шагах вдоль стены от проёма.
+     *
+     * <p>Страж должен стоять сбоку от калитки, а не в створе: клетка в створе
+     * перекрывает проход и читается как «стоит перед входом». Берётся первая
+     * ровная клетка из двух сторон стены; если рельеф неровный с обеих —
+     * остаётся ближняя, и страж поднимется на неё шагом.
+     *
+     * @param level серверный уровень
+     * @param plan  план лагеря
+     * @return клетка поста в мире
+     */
+    public static BlockPos gatePostCell(ServerLevel level, CampSitePlanner.Plan plan) {
+        Direction side = plan.getGateFacing().getClockWise();
+        BlockPos outside = plan.getGatePos().relative(plan.getGateFacing());
+        for (int lateral : new int[]{2, -2, 3, -3, 1, -1}) {
+            BlockPos cell = outside.relative(side, lateral);
+            if (standableCell(level, cell)) {
+                return cell;
+            }
+        }
+        return outside.relative(side, 2);
+    }
+
+    /** Клетка ровная: пусто в ней и над ней, под ней — твёрдая опора. */
+    private static boolean standableCell(ServerLevel level, BlockPos cell) {
+        return level.getBlockState(cell).getCollisionShape(level, cell).isEmpty()
+                && level.getBlockState(cell.above()).getCollisionShape(level, cell.above()).isEmpty()
+                && level.getBlockState(cell.below()).isFaceSturdy(level, cell.below(), Direction.UP);
     }
 }

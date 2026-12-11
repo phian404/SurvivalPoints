@@ -38,18 +38,6 @@ class GateDutyRulesTest {
     }
 
     @Test
-    void guard_gets_the_first_window() {
-        assertTrue(GateDutyRules.mayTake(true, true, 100L, 100L, 100L), "страж сразу");
-        assertFalse(GateDutyRules.mayTake(false, true, 100L, 150L, 100L), "окно ещё идёт");
-    }
-
-    @Test
-    void free_pool_takes_over_after_the_guard_window() {
-        assertTrue(GateDutyRules.mayTake(false, true, 100L, 200L, 100L), "окно истекло");
-        assertTrue(GateDutyRules.mayTake(false, false, 100L, 100L, 100L), "стража нет");
-    }
-
-    @Test
     void nobody_to_send_switches_the_gate_directly() {
         assertTrue(GateDutyRules.applyDirectly(false, 0L, 0L, 200L), "пустой лагерь");
     }

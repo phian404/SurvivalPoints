@@ -177,7 +177,7 @@ public final class CampPopulation {
         }
         if (tent != null) {
             BlockPos entrance = CampTents.entrance(level, tent);
-            if (entrance != null && isSafe(level, record, entrance, placed)) {
+            if (entrance != null && isEntranceSafe(level, record, entrance, placed)) {
                 return entrance;
             }
         }
@@ -256,6 +256,33 @@ public final class CampPopulation {
             }
         }
         return farEnough(pos, placed);
+    }
+
+    /**
+     * Клетка входа в палатку пригодна для появления.
+     *
+     * <p>Отличие от {@link #isSafe}: не проверяется расстояние до уже стоящих
+     * жителей. Входы двух палаток в проулке разделяет одна клетка — по общему
+     * правилу второй житель не появлялся у своей палатки, а уходил на клетку
+     * раскладки в стороне. Своя клетка входа занята быть не может: палатки
+     * разные, а вход у каждой один.
+     */
+    private static boolean isEntranceSafe(ServerLevel level, CampRecord record, BlockPos pos,
+                                          List<BlockPos> placed) {
+        if (!isStandable(level, pos)) {
+            return false;
+        }
+        for (CampModuleSlot slot : record.getModuleSlots().values()) {
+            if (slot.getBounds().contains(pos)) {
+                return false;
+            }
+        }
+        for (CampPoi poi : record.getPois()) {
+            if (poi.getPos().equals(pos)) {
+                return false;
+            }
+        }
+        return !placed.contains(pos);
     }
 
     /** Клетка проходима: свободны ноги и голова, под ними твёрдая опора. */

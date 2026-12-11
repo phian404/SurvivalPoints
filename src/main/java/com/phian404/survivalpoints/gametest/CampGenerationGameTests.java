@@ -142,7 +142,7 @@ public class CampGenerationGameTests {
         CampManager.data(level).addCamp(record);
         try {
             CampGenerator.generate(level, plan, record);
-            CampGenerator.createPostsFromPois(record, plan);
+            CampGenerator.createPostsFromPois(level, record, plan);
 
             expectTowerFenceAndLadderSide(helper, level, plan);
             expectTowerBaseSidesOpen(helper, level, plan);
@@ -945,7 +945,7 @@ public class CampGenerationGameTests {
         CampManager.data(level).addCamp(record);
         try {
             CampGenerator.generate(level, plan, record);
-            CampGenerator.createPostsFromPois(record, plan);
+            CampGenerator.createPostsFromPois(level, record, plan);
 
             if (!record.getAnchor().equals(plan.getCenter())) {
                 helper.fail("якорь автолагеря " + record.getAnchor()
@@ -1827,12 +1827,19 @@ public class CampGenerationGameTests {
 
     private static void expectGatePostExists(GameTestHelper helper, CampRecord record,
                                              CampSitePlanner.Plan plan) {
-        BlockPos expected = plan.getGatePos().relative(plan.getGateFacing())
-                .relative(plan.getGateFacing().getClockWise());
+        BlockPos expected = CampGenerator.gatePostCell(helper.getLevel(), plan);
         for (CampPost post : record.getPosts()) {
             if (post.getType() == CampPost.Type.GATE) {
                 if (!post.getPos().equals(expected)) {
-                    helper.fail("пост у ворот стоит не там: " + post.getPos());
+                    helper.fail("пост у ворот стоит не там: " + post.getPos()
+                            + " вместо " + expected);
+                }
+                // Стоять сбоку, а не в створе: смещение вдоль стены не меньше двух.
+                Direction side = plan.getGateFacing().getClockWise();
+                BlockPos delta = post.getPos().subtract(plan.getGatePos());
+                int lateral = Math.abs(delta.getX() * side.getStepX() + delta.getZ() * side.getStepZ());
+                if (lateral < 2) {
+                    helper.fail("пост у ворот стоит в створе: смещение вдоль стены " + lateral);
                 }
                 return;
             }

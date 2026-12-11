@@ -9,7 +9,6 @@ import com.phian404.survivalpoints.entity.BaseSurvivorEntity;
 import com.phian404.survivalpoints.entity.ai.task.NpcTask;
 import com.phian404.survivalpoints.entity.ai.task.NpcTaskController;
 import com.phian404.survivalpoints.entity.ai.task.NpcTaskPriority;
-import com.phian404.survivalpoints.entity.role.SurvivorRole;
 import com.phian404.survivalpoints.entity.rules.GateDutyRules;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -45,7 +44,6 @@ public final class CampGateManager {
 
     @Nullable
     private Duty duty;
-    private boolean guardAvailable;
 
     /**
      * Сверить створку с расписанием и выдать задачу, если она нужна.
@@ -68,7 +66,6 @@ public final class CampGateManager {
         }
 
         Scan scan = scanResidents(level, record);
-        this.guardAvailable = scan.guardAvailable;
 
         boolean desiredOpen = schedule.isWorkTime() && !record.isClosed();
         boolean gateOpen = state.getValue(DoorBlock.OPEN);
@@ -125,11 +122,6 @@ public final class CampGateManager {
         if (!GateDutyRules.freeForDuty(npc.getTarget() != null, controller.current() != null)) {
             return null;
         }
-        boolean guardian = npc.getRole() == SurvivorRole.GUARDIAN;
-        if (!GateDutyRules.mayTake(guardian, this.guardAvailable, current.startedAt, now,
-                CampTuning.CAMP_GATE_GUARD_WINDOW)) {
-            return null;
-        }
         current.reservedBy = npc.getIdentityId();
         current.reservedAt = now;
         return current.task;
@@ -172,7 +164,6 @@ public final class CampGateManager {
     /** Забыть состояние (удаление лагеря, остановка сервера). */
     public void clear() {
         this.duty = null;
-        this.guardAvailable = false;
     }
 
     /**
@@ -188,7 +179,6 @@ public final class CampGateManager {
                 center.getX() + reach + 1, level.getMaxBuildHeight(), center.getZ() + reach + 1);
         boolean outside = false;
         boolean eligible = false;
-        boolean guard = false;
         for (BaseSurvivorEntity npc : level.getEntitiesOfClass(BaseSurvivorEntity.class, bounds)) {
             if (!record.getId().equals(npc.getCampId()) || !npc.isAlive()) {
                 continue;
@@ -196,27 +186,27 @@ public final class CampGateManager {
             BlockPos pos = npc.blockPosition();
             // «Снаружи» — вне двора за забором, а не вне круга радиуса: житель
             // за стеной по кругу считался внутри, и калитка закрывалась у него
-            // перед носом. Часовой на посту не считается идущим домой: пост
-            // у ворот стоит за забором, вышка — у стены, и без этой поправки
-            // калитка не закрылась бы всю ночь.
-            if (!record.isInsideCourtyard(pos) && !atPost(record, pos)) {
+            // перед носом. Пост во дворе (вышка, стена) не считается дорогой
+            // домой, а пост у калитки снаружи — считается: страж ещё не вошёл,
+            // и закрывать створку перед ним нельзя.
+            if (!record.isInsideCourtyard(pos) && !atPostInside(record, pos)) {
                 outside = true;
             }
             if (npc.getTarget() != null) {
                 continue;
             }
             eligible = true;
-            if (npc.getRole() == SurvivorRole.GUARDIAN) {
-                guard = true;
-            }
         }
-        return new Scan(outside, eligible, guard);
+        return new Scan(outside, eligible);
     }
 
-    /** Стоит ли житель на клетке поста (у калитки, на вышке, у стены). */
-    private static boolean atPost(CampRecord record, BlockPos pos) {
+    /** Стоит ли житель на клетке поста, который находится во дворе. */
+    private static boolean atPostInside(CampRecord record, BlockPos pos) {
         for (CampPost post : record.getPosts()) {
             BlockPos cell = post.getPos();
+            if (!record.isInsideCourtyard(cell)) {
+                continue;
+            }
             int dx = cell.getX() - pos.getX();
             int dz = cell.getZ() - pos.getZ();
             if (dx * dx + dz * dz <= 1 && Math.abs(cell.getY() - pos.getY()) <= 2) {
@@ -227,7 +217,7 @@ public final class CampGateManager {
     }
 
     /** Результат одного прохода по жителям лагеря. */
-    private record Scan(boolean residentOutside, boolean eligibleResident, boolean guardAvailable) {
+    private record Scan(boolean residentOutside, boolean eligibleResident) {
     }
 
     /** Выданная задача и её состояние. */

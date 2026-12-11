@@ -175,9 +175,6 @@ public final class CampTuning {
      */
     public static final int CAMP_GATE_DUTY_TIMEOUT = 200;
 
-    /** Сколько тиков первое окно задачи принадлежит стражу лагеря. */
-    public static final int CAMP_GATE_GUARD_WINDOW = 100;
-
     /** Сколько тиков створка не предлагается жителю, отказавшемуся от задачи. */
     public static final int CAMP_GATE_DUTY_COOLDOWN = 200;
 

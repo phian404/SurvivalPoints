@@ -377,13 +377,14 @@ public class CampScheduleGameTests {
     }
 
     /**
-     * Ночью створку закрывает страж, а не ждёт до предохранителя.
+     * Ночью створка закрывается сама, а страж уходит на вышку.
      *
-     * <p>Страж стоит снаружи у ворот; задача должна доводить его до створки
-     * через двор, а не оставлять топтаться у поста.
+     * <p>Отдельной задачи «закрой калитку» у стража больше нет: пока он ходил
+     * к створу и обратно, смена начиналась с паузы. Створку закрывает лагерь,
+     * когда во дворе не осталось своих, а страж в это время уже на посту.
      */
     @GameTest(template = "empty3x3x3", timeoutTicks = 900, batch = "campGateDutyGuard")
-    public static void guard_closes_gate_at_night(GameTestHelper helper) {
+    public static void gate_closes_at_night_while_guard_climbs(GameTestHelper helper) {
         platform(helper, 7);
         ServerLevel level = helper.getLevel();
         BlockPos center = helper.absolutePos(new BlockPos(3, 1, 3));
@@ -403,14 +404,14 @@ public class CampScheduleGameTests {
         guard.setCampPostId(gate.getId());
 
         level.setDayTime(NIGHT_TIME);
-        pollUntil(helper, 600, "ночью страж закрыл калитку", helper::succeed, () -> {
+        pollUntil(helper, 600, "ночью створка закрылась, страж ушёл на вышку", helper::succeed, () -> {
             level.setDayTime(NIGHT_TIME);
             CampManager.tickCamps(level);
             if (gateOpen(level, gatePos)) {
                 throw new IllegalStateException("калитка ещё открыта: " + describeGuard(guard));
             }
-            if (guard.blockPosition().distSqr(gatePos) > 9) {
-                throw new IllegalStateException("створку закрыл предохранитель, страж далеко: "
+            if (horizontalSqr(guard.blockPosition(), towerPos) > 4.0D) {
+                throw new IllegalStateException("страж не ушёл на вышку: "
                         + describeGuard(guard));
             }
         });
