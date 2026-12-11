@@ -110,10 +110,12 @@ public class GuardPostGoal extends Goal {
     /** Верх колонки лестницы: выше него страж выходит на настил. */
     @Nullable
     private BlockPos ladderTop;
-    /** Вышка, до которой дойти не удалось: второй раз за ту же ночь не пробуем. */
+    /** Вышка, до которой дойти не удалось: второй раз за те же сутки не пробуем. */
     @Nullable
     private UUID failedTowerId;
     private CampSchedule failedTowerPhase;
+    /** Номер суток, в которые вышка не покорилась: на следующую ночь пробуем снова. */
+    private long failedTowerDay = Long.MIN_VALUE;
     /** {@code arrived} получен стоя в клетке поста, а не запасным «рядом». */
     private boolean inCellOnArrival;
     /** Корпус уже довёрнут к внешней стороне поста: автоповорота больше нет. */
@@ -268,8 +270,12 @@ public class GuardPostGoal extends Goal {
                         this.post.getPos().getZ() + 0.5D, GuardianTuning.NAV_SPEED);
                 return;
             }
-            // В клетку довести не удалось (проход занят, подъём): стоим рядом
-            // с постом — это лучше, чем бесконечно биться в препятствие.
+            // В клетку довести не удалось (проход занят, подъём): сначала
+            // пробуем один шаг в клетку поста, иначе стоим рядом с ним — это
+            // лучше, чем бесконечно биться в препятствие.
+            if (this.stepIntoPost()) {
+                return;
+            }
             if (distSqr <= ARRIVE_SQR && !this.servedFromWrongSide()) {
                 this.arrived = true;
                 this.inCellOnArrival = false;
@@ -300,6 +306,7 @@ public class GuardPostGoal extends Goal {
                     // попытка сразу берёт пост во дворе, а не бьётся в стену.
                     this.failedTowerId = this.post.getId();
                     this.failedTowerPhase = this.phase;
+                    this.failedTowerDay = dayNumber();
                     this.retryAtTick = this.guardian.tickCount + TOWER_RETRY_TICKS;
                 } else {
                     this.retryAtTick = this.guardian.tickCount + RETRY_TICKS;
@@ -365,6 +372,56 @@ public class GuardPostGoal extends Goal {
      * подниматься. Если пост на другом уровне или между стражем и постом
      * стена, она только толкает его в преграду — тогда путь ведёт навигация.
      */
+    /**
+     * Один шаг в клетку поста, когда доводка не доходит.
+     *
+     * <p>Пост у калитки стоит наискосок от створа: MoveControl ведёт туда по
+     * диагонали, упирается в раму, а радиус прибытия ({@link #ARRIVE_SQR},
+     * 1.5²) считает диагональ ({@code √2}) прибытием — страж навсегда остаётся
+     * прямо перед калиткой. Шаг снимает это. Если клетка поста занята, встаём
+     * сбоку от неё, но не в створе.
+     *
+     * @return {@code true}, если тело уже переставлено
+     */
+    private boolean stepIntoPost() {
+        if (this.canEnter(this.post.getPos())) {
+            this.enter(this.post.getPos());
+            return true;
+        }
+        for (Direction side : Direction.Plane.HORIZONTAL) {
+            BlockPos cell = this.post.getPos().relative(side);
+            if (this.canEnter(cell)) {
+                this.arrived = true;
+                this.inCellOnArrival = false;
+                this.enter(cell);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** В клетку можно встать с текущей высоты: опора под ней, пусто в ней и над ней. */
+    private boolean canEnter(BlockPos cell) {
+        if (Math.abs(cell.getY() - this.guardian.getY()) > 0.75D) {
+            return false;
+        }
+        if (!(this.guardian.level() instanceof ServerLevel level)) {
+            return false;
+        }
+        if (!level.getBlockState(cell.below()).isFaceSturdy(level, cell.below(), Direction.UP)) {
+            return false;
+        }
+        return level.getBlockState(cell).getCollisionShape(level, cell).isEmpty()
+                && level.getBlockState(cell.above()).getCollisionShape(level, cell.above()).isEmpty();
+    }
+
+    /** Ставит тело в центр клетки без пути: один шаг, без ускорения и падения. */
+    private void enter(BlockPos cell) {
+        this.guardian.getNavigation().stop();
+        this.guardian.setPos(cell.getX() + 0.5D, cell.getY(), cell.getZ() + 0.5D);
+        this.guardian.setDeltaMovement(Vec3.ZERO);
+    }
+
     private boolean nudgeUsable() {
         if (this.guardian.blockPosition().getY() != this.post.getPos().getY()) {
             return false;
@@ -652,23 +709,21 @@ public class GuardPostGoal extends Goal {
     /**
      * Пост на текущую фазу суток.
      *
-     * <p>Днём — свой назначенный пост у ворот или стены; ночью — вышка, но
-     * заходить на неё страж идёт изнутри двора (пока он за забором, его пост —
-     * клетка у калитки изнутри); вечером постов нет — стража отдыхает.
+     * <p>Днём — свой назначенный пост у ворот или стены; вечером и ночью —
+     * вышка, но заходить на неё страж идёт изнутри двора (пока он за забором,
+     * его пост — клетка у калитки изнутри). Вечером калитку закрывает гол
+     * дежурства с более высоким приоритетом, после него страж и поднимается.
      *
-     * <p>Недостижимая вышка запоминается до конца фазы, и тогда страж остаётся
-     * на ночной клетке у калитки, а не обходит забор снаружи.
+     * <p>Недостижимая вышка запоминается до конца этих суток, и тогда страж
+     * остаётся на ночной клетке у калитки, а не обходит забор снаружи.
      */
     @Nullable
     private Choice preferredPost(ServerLevel level, CampRecord camp, CampSchedule current) {
-        if (current == CampSchedule.EVENING) {
-            return null;
-        }
         CampPost own = camp.getPostOf(this.guardian.getIdentityId());
         if (own != null && own.getType() == CampPost.Type.PATROL) {
             own = null;
         }
-        if (current == CampSchedule.NIGHT) {
+        if (current != CampSchedule.DAY) {
             // Ночной пост — вышка, но брать её страж идёт только изнутри двора:
             // пока он за забором, дорога к настилу уводит его мимо створки, и
             // калитка остаётся открытой. Войдя, он сменит клетку у калитки на
@@ -725,9 +780,16 @@ public class GuardPostGoal extends Goal {
         return null;
     }
 
-    /** Вышка уже признана недостижимой на этой фазе суток. */
+    /** Вышка уже признана недостижимой в эти сутки: на следующую ночь пробуем снова. */
     private boolean towerAlreadyFailed(CampPost tower) {
-        return tower.getId().equals(this.failedTowerId) && this.failedTowerPhase == CampSchedule.NIGHT;
+        return tower.getId().equals(this.failedTowerId)
+                && this.failedTowerPhase == CampSchedule.NIGHT
+                && this.failedTowerDay == dayNumber();
+    }
+
+    /** Номер текущих суток мира. */
+    private long dayNumber() {
+        return this.guardian.level().getDayTime() / CampSchedule.DAY_LENGTH;
     }
 
     /** Один шаг от клетки к клетке: сначала по большей оси, потом по меньшей. */

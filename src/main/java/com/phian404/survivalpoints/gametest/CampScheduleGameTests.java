@@ -127,20 +127,14 @@ public class CampScheduleGameTests {
             // Ночь: вышка.
             pollUntil(helper, 400, "ночью страж на вышке", () -> {
                 level.setDayTime(EVENING_TIME);
-                // Вечер: поста нет, страж отдыхает.
-                pollUntil(helper, 150, "вечером страж с поста ушёл", helper::succeed, () -> {
-                    if (postGoal(guard) != null) {
-                        throw new IllegalStateException("вечером страж остался на посту: "
+                // Вечер: страж уже держит вышку — на пост он поднимается с
+                // сумерек, чтобы не искать дорогу в темноте.
+                pollUntil(helper, 400, "вечером страж на вышке", helper::succeed, () -> {
+                    if (postGoal(guard) == null) {
+                        throw new IllegalStateException("вечером страж ушёл с поста: "
                                 + describeGuard(guard));
                     }
-                    if (!isRunning(guard, CampRestGoal.class)) {
-                        throw new IllegalStateException("вечером страж не отдыхает: "
-                                + describeGuard(guard));
-                    }
-                    if (isRunning(guard, CampRestrictedRandomStrollGoal.class)) {
-                        throw new IllegalStateException("вечером страж пошёл гулять: "
-                                + describeGuard(guard));
-                    }
+                    requireInCell(guard, towerPos, "вечером");
                 });
             }, () -> requireInCell(guard, towerPos, "ночью"));
         }, () -> requireInCell(guard, gatePos, "днём"));

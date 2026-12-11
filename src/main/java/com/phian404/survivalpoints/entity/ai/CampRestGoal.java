@@ -147,18 +147,44 @@ public class CampRestGoal extends Goal {
     public void stop() {
         this.npc.getNavigation().stop();
         if (this.npc.getPose() == Pose.SLEEPING) {
-            // Просыпаемся внутри палатки, у самого входа, и выходим сами.
-            // Раньше жителя выставляло в клетку перед палаткой — со стороны это
-            // выглядело как «встал перед палаткой», хотя спал он внутри.
-            BlockPos inside = this.tent;
-            if (inside != null) {
-                this.npc.setPos(inside.getX() + 0.5D, inside.getY(), inside.getZ() + 0.5D);
-            }
+            // Просыпаемся на клетке входа, то есть перед палаткой. Тело спало
+            // внутри якоря, а якорь — целая клетка коллизии: оставленный там
+            // житель стоит в полотне и не выходит наружу.
+            wakeUpOutside();
             this.npc.setPose(Pose.STANDING);
         }
         this.npc.noPhysics = false;
         this.npc.setNoGravity(false);
         this.npc.setSleepFacing(null);
+    }
+
+    /**
+     * Ставит проснувшегося на клетку входа своей палатки.
+     *
+     * <p>Клетка входа берётся по {@code FACING} якоря — это первая клетка снаружи
+     * полотна. Если её занял сосед или предмет, берём следующую по тому же
+     * направлению: важнее оказаться снаружи, чем точно у створки.
+     */
+    private void wakeUpOutside() {
+        BlockPos bed = this.tent;
+        if (bed == null || !(this.npc.level() instanceof ServerLevel level)) {
+            return;
+        }
+        BlockPos entrance = CampTents.entrance(level, bed);
+        if (entrance == null) {
+            return;
+        }
+        BlockPos target = entrance;
+        if (!free(level, target)) {
+            target = entrance.relative(level.getBlockState(bed).getValue(TentBlock.FACING));
+        }
+        this.npc.setPos(target.getX() + 0.5D, target.getY(), target.getZ() + 0.5D);
+    }
+
+    /** Клетка свободна под тело: пусто в ней и над ней. */
+    private static boolean free(ServerLevel level, BlockPos pos) {
+        return level.getBlockState(pos).getCollisionShape(level, pos).isEmpty()
+                && level.getBlockState(pos.above()).getCollisionShape(level, pos.above()).isEmpty();
     }
 
     /** Место отдыха этого жителя (для отладки и тестов). */
