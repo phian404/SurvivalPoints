@@ -147,11 +147,12 @@ public class CampRestGoal extends Goal {
     public void stop() {
         this.npc.getNavigation().stop();
         if (this.npc.getPose() == Pose.SLEEPING) {
-            // Просыпаемся у входа: внутри палатки сплошная коллизия, и житель,
-            // оставленный в полотне, застрял бы до следующего шага наружу.
-            BlockPos exit = this.tent == null ? null : CampTents.entrance(this.npc.level(), this.tent);
-            if (exit != null) {
-                this.npc.setPos(exit.getX() + 0.5D, exit.getY(), exit.getZ() + 0.5D);
+            // Просыпаемся внутри палатки, у самого входа, и выходим сами.
+            // Раньше жителя выставляло в клетку перед палаткой — со стороны это
+            // выглядело как «встал перед палаткой», хотя спал он внутри.
+            BlockPos inside = this.tent;
+            if (inside != null) {
+                this.npc.setPos(inside.getX() + 0.5D, inside.getY(), inside.getZ() + 0.5D);
             }
             this.npc.setPose(Pose.STANDING);
         }

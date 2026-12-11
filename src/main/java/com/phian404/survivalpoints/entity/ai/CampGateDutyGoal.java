@@ -271,10 +271,15 @@ public final class CampGateDutyGoal extends Goal {
             return false;
         }
         BlockPos gate = this.task.getTarget();
-        if (!this.opening && gate != null && pos.equals(gate)) {
-            // Створку не закрываем, стоя в ней: закрытая дверь запирает стража
-            // в собственной клетке, и до ночного поста он уже не дойдёт.
-            return false;
+        if (!this.opening && gate != null) {
+            AABB leaf = new AABB(gate.getX(), gate.getY(), gate.getZ(),
+                    gate.getX() + 1.0D, gate.getY() + 2.0D, gate.getZ() + 1.0D).inflate(0.05D);
+            if (leaf.intersects(this.npc.getBoundingBox())) {
+                // Створку не закрываем, пока корпус хоть краем в её клетке:
+                // проверка по клетке под ногами такое не ловила, закрытая
+                // дверь запирала стража, и до ночного поста он не доходил.
+                return false;
+            }
         }
         double dx = cell.getX() - pos.getX();
         double dz = cell.getZ() - pos.getZ();

@@ -69,6 +69,12 @@ public class GuardPostGoal extends Goal {
     /** Сколько тиков спуска может не давать прогресса, прежде чем страж сдастся. */
     private static final int DESCEND_STALL_TICKS = 60;
 
+    /** Сколько тиков после переноса на лестницу даём спуску, прежде чем сдаться. */
+    private static final int DESCEND_SNAP_GRACE = 40;
+
+    /** Как часто перестраивать маршрут к клетке у лестницы при спуске (тики). */
+    private static final int DESCEND_REPATH_TICKS = 20;
+
     /**
      * Скорость подъёма по лестнице, блоков за тик.
      *
@@ -115,6 +121,10 @@ public class GuardPostGoal extends Goal {
     /** Страж уходит с настила вниз по лестнице, а не прыжком. */
     private boolean descending;
     private int descendTicks;
+    private int descendRepath;
+    /** Клетка у лестницы, к которой сейчас идёт спуск (диагностика маршрута). */
+    @Nullable
+    private BlockPos descendTarget;
     private double descendBestY;
     private double descendBestDistSqr = Double.MAX_VALUE;
     private boolean abandoned;
@@ -215,10 +225,15 @@ public class GuardPostGoal extends Goal {
         }
         if (this.arrived) {
             // В клетку страж встал сам — если его оттуда сдвинули (толкнули,
-            // бой, предмет под ногами), служба «рядом с постом» не считается:
-            // возвращаемся и встаём снова. Иначе он так и стоит в соседней
-            // клетке, а гол считает его на посту.
-            if (!this.inCellOnArrival || this.guardian.blockPosition().equals(this.post.getPos())) {
+            // бой, предмет под ногами), возвращаемся и встаём снова. Иначе он
+            // так и стоит в соседней клетке, а гол считает его на посту.
+            if (!this.inCellOnArrival) {
+                // Служба «рядом»: пост недостижим, страж стоит на ближайшей
+                // клетке. Дальше не двигаем — это его место до конца фазы.
+                this.standOnPost();
+                return;
+            }
+            if (this.guardian.blockPosition().equals(this.post.getPos())) {
                 this.standOnPost();
                 return;
             }
@@ -273,7 +288,8 @@ public class GuardPostGoal extends Goal {
         } else if (this.guardian.tickCount - this.lastProgressTick > STALL_TICKS) {
             // Пост недостижим (например, верх вышки без прохода). Если страж уже
             // у подножия — несёт службу оттуда, иначе пробует позже ещё раз.
-            if (distSqr <= STALL_FALLBACK_SQR && !this.servedFromWrongSide()) {
+            if (distSqr <= STALL_FALLBACK_SQR && !this.servedFromWrongSide()
+                    && this.post.getType() != CampPost.Type.GATE) {
                 this.arrived = true;
                 this.inCellOnArrival = false;
                 this.standOnPost();
@@ -474,6 +490,8 @@ public class GuardPostGoal extends Goal {
         this.arrived = false;
         this.inCellOnArrival = false;
         this.descendTicks = 0;
+        this.descendRepath = 0;
+        this.descendTarget = null;
         this.descendBestY = this.guardian.getY();
         this.descendBestDistSqr = Double.MAX_VALUE;
         this.guardian.getNavigation().stop();
@@ -486,7 +504,6 @@ public class GuardPostGoal extends Goal {
             return false;
         }
         BlockPos column = this.ladderBase;
-        this.guardian.getNavigation().stop();
         this.guardian.resetFallDistance();
         double dx = column.getX() + 0.5D - this.guardian.getX();
         double dz = column.getZ() + 0.5D - this.guardian.getZ();
@@ -497,25 +514,61 @@ public class GuardPostGoal extends Goal {
             this.descendBestY = Math.min(this.descendBestY, y);
             this.descendTicks = 0;
         }
-        if (++this.descendTicks > DESCEND_STALL_TICKS) {
-            // Проём не поддался: не держим гол, обычный маршрут решит сам.
+        if (this.descendTicks > DESCEND_STALL_TICKS + DESCEND_SNAP_GRACE) {
+            // Проём не поддался даже после переноса: не держим гол.
             return false;
         }
+        this.descendTicks++;
         // Верхняя ступень шаблона стоит ниже настила на блок, поэтому «ещё на
         // настиле» — это ноги не ниже неё. Клетка лестницы для pathfinder не
-        // проходная, и цель на ней он не берёт: по настилу ведём доводкой,
-        // как на пост, и только над проёмом отдаём вниз.
+        // проходная, и цель на ней он не берёт: до клетки у лестницы ведём
+        // маршрутом (по прямой доводка упиралась в бочку и фонарь, которые
+        // шаблон ставит на настил) и только над проёмом отдаём вниз.
         if (y > this.ladderTop.getY() + 0.05D && flatSqr > 0.09D) {
-            this.guardian.getMoveControl().setWantedPosition(
-                    column.getX() + 0.5D, this.ladderTop.getY(), column.getZ() + 0.5D,
-                    GuardianTuning.NAV_SPEED);
+            BlockPos feet = this.guardian.blockPosition();
+            BlockPos landing = this.descendLanding(feet.getY());
+            boolean nearShaft = flatSqr <= 1.0D;
+            if (!nearShaft && landing != null) {
+                if (--this.descendRepath <= 0 || !feet.equals(this.descendTarget)) {
+                    this.descendRepath = DESCEND_REPATH_TICKS;
+                    this.descendTarget = landing;
+                    this.guardian.followPath(landing.getX() + 0.5D, landing.getY(),
+                            landing.getZ() + 0.5D, GuardianTuning.NAV_BLOCKS_PER_TICK);
+                }
+                return true;
+            }
+            // У шахты: тянем корпус к центру колонки, иначе настил не пускает.
+            this.guardian.getNavigation().stop();
+            this.stepDown(dx, dz);
+            if (this.descendTicks == DESCEND_STALL_TICKS) {
+                // Застрял на настиле (под ногами предмет, проход перекрыт):
+                // ставим на колонку лестницы — это меньшее зло, чем застыть
+                // наверху и потом сорваться с края.
+                this.guardian.moveTo(column.getX() + 0.5D, this.ladderTop.getY() + 1.0D,
+                        column.getZ() + 0.5D, this.guardian.getYRot(), this.guardian.getXRot());
+            }
             return true;
         }
+        this.guardian.getNavigation().stop();
         if (this.guardian.onGround() && y <= column.getY() + 0.2D) {
             return false;
         }
         this.stepDown(dx, dz);
         return true;
+    }
+
+    /**
+     * Клетка настила рядом с колонкой лестницы: цель маршрута при спуске.
+     *
+     * <p>Берём сторону, ближайшую к посту, — оттуда страж и подходил к лестнице.
+     */
+    @Nullable
+    private BlockPos descendLanding(int feetY) {
+        Direction toPost = Direction.getNearest(
+                this.postVec.x - (this.ladderTop.getX() + 0.5D), 0.0D,
+                this.postVec.z - (this.ladderTop.getZ() + 0.5D));
+        BlockPos landing = this.ladderTop.relative(toPost);
+        return new BlockPos(landing.getX(), feetY, landing.getZ());
     }
 
     /** Тянет корпус к центру колонки и вниз: на лестнице gravity не разгоняет. */

@@ -57,14 +57,20 @@ public final class TentBlock extends Block implements EntityBlock {
         SHAPE[Direction.SOUTH.get2DDataValue()] = Block.box(-8.0D, 0.0D, -16.0D, 24.0D, 22.0D, 27.0D);
         SHAPE[Direction.WEST.get2DDataValue()] = Block.box(-11.0D, 0.0D, -8.0D, 32.0D, 22.0D, 24.0D);
 
-        // Проём в 12 px (0.75): моб шириной 0.6 проходит, а 8 px его зажимали,
-        // и житель, оказавшийся у створки, застревал в полотне.
+        // Стены — по полотну модели, проём — её вход плюс по 1 px зазора.
+        //
+        // Прежние числа были подогнаны на глаз: стены стояли на x -8..-6 и 22..24,
+        // пологи — до 3 и с 15, то есть проём коллизии (3..15) был на 2 px шире
+        // полотна (3..13). В этот лишний кусок холста и заходили «с угла», а моб
+        // 0.6 шириной в 10 px входа не влезал и застревал в полотне.
+        // Полотно входа — 3..13; коллизия даёт 2..14: 12 px по центру клетки.
+        // Режется по 1 px полога с каждой стороны — это и есть зазор под тело.
         VoxelShape walls = Shapes.or(
                 Block.box(-8.0D, 0.0D, 30.0D, 24.0D, 22.0D, 32.0D),
-                Block.box(-8.0D, 0.0D, -10.0D, -6.0D, 22.0D, 32.0D),
-                Block.box(22.0D, 0.0D, -10.0D, 24.0D, 22.0D, 32.0D),
-                Block.box(-6.0D, 0.0D, -10.0D, 3.0D, 22.0D, -8.0D),
-                Block.box(15.0D, 0.0D, -10.0D, 22.0D, 22.0D, -8.0D));
+                Block.box(-8.0D, 0.0D, -10.0D, -5.0D, 22.0D, 32.0D),
+                Block.box(21.0D, 0.0D, -10.0D, 24.0D, 22.0D, 32.0D),
+                Block.box(-8.0D, 0.0D, -10.0D, 2.0D, 22.0D, -8.0D),
+                Block.box(14.0D, 0.0D, -10.0D, 24.0D, 22.0D, -8.0D));
         COLLISION[Direction.NORTH.get2DDataValue()] = walls;
         COLLISION[Direction.EAST.get2DDataValue()] = turn(walls, 1);
         COLLISION[Direction.SOUTH.get2DDataValue()] = turn(walls, 2);
@@ -154,6 +160,20 @@ public final class TentBlock extends Block implements EntityBlock {
 
     @Override
     public VoxelShape getOcclusionShape(BlockState state, BlockGetter level, BlockPos pos) { return Shapes.empty(); }
+
+    /**
+     * Клетка палатки проходима для поиска пути: тело идёт по центру, где проём.
+     *
+     * <p>Без этого pathfinder видел в якоре сплошное полотно и не вёл жителя ни
+     * внутрь, ни наружу: попадали в палатку только телепортом, а при пробуждении
+     * так же телепортом оказывались перед ней. Коллизия стен при этом остаётся —
+     * тело выталкивает к центру клетки, к проёму.
+     */
+    @Override
+    public boolean isPathfindable(BlockState state, BlockGetter level, BlockPos pos,
+                                  net.minecraft.world.level.pathfinder.PathComputationType type) {
+        return type == net.minecraft.world.level.pathfinder.PathComputationType.LAND;
+    }
 
     @Override
     public RenderShape getRenderShape(BlockState state) { return RenderShape.MODEL; }
