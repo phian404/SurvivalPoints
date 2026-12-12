@@ -993,7 +993,22 @@ public class CampScheduleGameTests {
         goal.forceMode(CampRestGoal.Mode.WANDER);
         level.setDayTime(REST_EVENING_TIME);
 
-        pollUntil(helper, 400, "страж гуляет вместо поста", () -> { CampManager.removeCamp(level, camp.getId()); helper.succeed(); }, () -> {
+        pollUntil(helper, 400, "страж гуляет вместо поста", () -> {
+            level.setDayTime(NIGHT_TIME);
+            pollUntil(helper, 100, "вечерняя прогулка завершилась к ночи", () -> {
+                CampManager.removeCamp(level, camp.getId());
+                helper.succeed();
+            }, () -> {
+                if (guard.isWeaponHolstered()) {
+                    throw new IllegalStateException("оружие не вернулось после вечерней прогулки");
+                }
+                for (WrappedGoal wrapped : guard.goalSelector.getRunningGoals().toList()) {
+                    if (wrapped.getGoal() instanceof CampRestrictedRandomStrollGoal) {
+                        throw new IllegalStateException("вечерняя прогулка продолжается ночью");
+                    }
+                }
+            });
+        }, () -> {
             if (goal.getMode() != CampRestGoal.Mode.WANDER) {
                 throw new IllegalStateException("выбор прогулки сбился");
             }
