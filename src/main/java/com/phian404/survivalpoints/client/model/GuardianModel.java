@@ -254,19 +254,20 @@ public class GuardianModel extends SurvivorBodyModel<BaseGuardianEntity> {
             this.leftArm.yRot = leftArmYawOffset + limitedHeadYaw;
         }
 
-        // Волосы/шляпа — отдельная ModelPart, копируем уже после нативной
-        // позы головы, чтобы они повторяли наклон из aim_upper.
-        this.hat.copyFrom(this.head);
-
-        // Ванильная HumanoidModel не рисует Pose.SITTING для гуманоидов:
-        // без этой позы страж «сидит» стоя. Опускаем корпус, сгибаем ноги
-        // и кладём руки на колени. Поза накладывается последней, чтобы
-        // боевые анимации не перетянули одеяло на себя в момент отдыха.
+        // Ванильная HumanoidModel не рисует Pose.SITTING для гуманоидов.
+        // Для посадки на землю опускаем всю модель, а не только торс:
+        // иначе согнутые ноги остаются на высоте стоячей позы и NPC выглядит
+        // подвешенным. Смещение одинаковое для всех основных частей, поэтому
+        // стыки корпуса, головы и конечностей сохраняются.
         if (entity.getPose() == Pose.SITTING) {
-            // The previous -4 px lift separated the torso from the leg pivots.
-            // Lower the torso slightly instead, overlapping the upper legs so
-            // the seated silhouette reads as one connected body.
-            this.body.y += 3.0F;
+            final float seatedDrop = 11.0F;
+            this.head.y += seatedDrop;
+            this.body.y += seatedDrop;
+            this.rightArm.y += seatedDrop;
+            this.leftArm.y += seatedDrop;
+            this.rightLeg.y += seatedDrop;
+            this.leftLeg.y += seatedDrop;
+
             this.body.xRot = 0.0F;
             this.rightLeg.xRot = -1.5F;
             this.leftLeg.xRot = -1.5F;
@@ -279,6 +280,9 @@ public class GuardianModel extends SurvivorBodyModel<BaseGuardianEntity> {
             this.rightArm.zRot = 0.12F;
             this.leftArm.zRot = -0.12F;
         }
+
+        // Волосы/шляпа — отдельная ModelPart: копируем после сидячего смещения,
+        // чтобы они повторяли и наклон головы, и её новое положение.
 
         // Анимацию удара мечом не трогаем: её рисует ванильная
         // HumanoidModel (setupAttackAnimation по LivingEntity.swingAnimation).
