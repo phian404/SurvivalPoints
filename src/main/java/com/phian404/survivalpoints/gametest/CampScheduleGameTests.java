@@ -731,7 +731,7 @@ public class CampScheduleGameTests {
     }
 
     @Nullable
-    private static CampRestGoal restGoal(BaseSurvivorNpcEntity npc) {
+    private static CampRestGoal restGoal(BaseSurvivorEntity npc) {
         for (WrappedGoal wrapped : npc.goalSelector.getRunningGoals().toList()) {
             if (wrapped.getGoal() instanceof CampRestGoal goal) {
                 return goal;
