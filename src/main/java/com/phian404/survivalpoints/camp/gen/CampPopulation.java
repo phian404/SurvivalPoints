@@ -127,7 +127,7 @@ public final class CampPopulation {
             tent = CampTents.tentFor(level, record, identity);
         }
 
-        BlockPos spawn = spawnCell(level, record, plan, base, postPos, tent, placed);
+        BlockPos spawn = spawnCell(level, record, plan, base, postPos, tent, placed, entity);
         if (spawn == null) {
             if (tent != null) {
                 CampTents.release(level, tent);
@@ -171,9 +171,9 @@ public final class CampPopulation {
     @Nullable
     private static BlockPos spawnCell(ServerLevel level, CampRecord record, CampSitePlanner.Plan plan,
                                       @Nullable LocalCell base, @Nullable BlockPos postPos,
-                                      @Nullable BlockPos tent, List<BlockPos> placed) {
+                                      @Nullable BlockPos tent, List<BlockPos> placed, BaseSurvivorEntity entity) {
         if (postPos != null) {
-            return findPostPos(level, postPos, placed);
+            return findPostPos(level, postPos, placed, entity);
         }
         if (tent != null) {
             BlockPos entrance = CampTents.entrance(level, tent);
@@ -194,12 +194,13 @@ public final class CampPopulation {
      * вертикали — вышка многоярусная.
      */
     @Nullable
-    private static BlockPos findPostPos(ServerLevel level, BlockPos post, List<BlockPos> placed) {
+    private static BlockPos findPostPos(ServerLevel level, BlockPos post, List<BlockPos> placed,
+                                                BaseSurvivorEntity entity) {
         for (int dx = -SEARCH_RADIUS; dx <= SEARCH_RADIUS; dx++) {
             for (int dz = -SEARCH_RADIUS; dz <= SEARCH_RADIUS; dz++) {
                 for (int dy = 2; dy >= -2; dy--) {
                     BlockPos pos = post.offset(dx, dy, dz);
-                    if (isStandable(level, pos) && farEnough(pos, placed)) {
+                    if (isStandable(level, pos, entity) && farEnough(pos, placed)) {
                         return pos;
                     }
                 }
@@ -286,14 +287,22 @@ public final class CampPopulation {
     }
 
     /** Клетка проходима: свободны ноги и голова, под ними твёрдая опора. */
-    private static boolean isStandable(ServerLevel level, BlockPos pos) {
+    private static boolean isStandable(ServerLevel level, BlockPos pos, BaseSurvivorEntity entity) {
         BlockState feet = level.getBlockState(pos);
         BlockState head = level.getBlockState(pos.above());
         if (feet.blocksMotion() || head.blocksMotion()
                 || !feet.getFluidState().isEmpty() || !head.getFluidState().isEmpty()) {
             return false;
         }
-        return level.getBlockState(pos.below()).blocksMotion();
+        if (!level.getBlockState(pos.below()).blocksMotion()) {
+            return false;
+        }
+        // Проверяем реальный хитбокс NPC, а не только центральные клетки ног
+        // и головы. Иначе соседняя стена/стойка может пересекать плечо или корпус.
+        double dx = pos.getX() + 0.5D - entity.getX();
+        double dy = pos.getY() - entity.getY();
+        double dz = pos.getZ() + 0.5D - entity.getZ();
+        return level.noCollision(entity, entity.getBoundingBox().move(dx, dy, dz));
     }
 
     /** Не ближе {@link #MIN_NPC_DISTANCE} к уже размещённым жителям. */
