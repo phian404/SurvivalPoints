@@ -681,11 +681,11 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         }
         long day = Math.floorDiv(level.getDayTime(), CampSchedule.DAY_LENGTH);
         CampRestGoal.Mode selected = CampRestGoal.modeFor(this.getIdentityId(), day);
-        // Сначала учитываем принудительный режим из отладки/GameTest и уже
-        // вычисленный fallback CAMPFIRE -> TENT, если место у огня занято.
+        // Учитываем принудительный режим отладки и fallback текущих суток,
+        // но не переносим случайно выбор предыдущего игрового дня.
         for (WrappedGoal wrapped : this.goalSelector.getAvailableGoals()) {
-            if (wrapped.getGoal() instanceof CampRestGoal goal && goal.getMode() != null) {
-                selected = goal.getMode();
+            if (wrapped.getGoal() instanceof CampRestGoal goal) {
+                selected = goal.modeForDay(day);
                 break;
             }
         }
