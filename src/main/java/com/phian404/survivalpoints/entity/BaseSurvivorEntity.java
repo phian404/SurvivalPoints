@@ -1,5 +1,6 @@
 package com.phian404.survivalpoints.entity;
 
+import com.phian404.survivalpoints.camp.model.CampSchedule;
 import com.phian404.survivalpoints.entity.ai.NpcGuns;
 import com.phian404.survivalpoints.debug.GuardianTrace;
 import com.phian404.survivalpoints.entity.role.SurvivorGender;
@@ -25,6 +26,7 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.common.capabilities.Capability;
@@ -163,6 +165,13 @@ public abstract class BaseSurvivorEntity extends PathfinderMob {
      */
     @Nullable
     private BlockPos workPoiPos;
+
+    /**
+     * Номер суток, когда житель последний раз реально работал. {@code Long.MIN_VALUE}
+     * означает «не работал никогда». Используется вечерним отдыхом: к палатке
+     * идут только отработавшие, остальные продолжают блуждать по лагерю.
+     */
+    private long lastWorkDay = Long.MIN_VALUE;
 
     /**
      * Внутренний инвентарь NPC. Отделен от ванильной экипировки и не доступен
@@ -579,6 +588,16 @@ public abstract class BaseSurvivorEntity extends PathfinderMob {
         this.workPoiPos = workPoiPos;
     }
 
+    /** Отметить, что житель сегодня уже выполнил работу. */
+    public void markWorkToday(ServerLevel level) {
+        this.lastWorkDay = Math.floorDiv(level.getDayTime(), CampSchedule.DAY_LENGTH);
+    }
+
+    /** Работал ли житель в текущие сутки (для вечернего отдыха). */
+    public boolean workedToday(ServerLevel level) {
+        return this.lastWorkDay == Math.floorDiv(level.getDayTime(), CampSchedule.DAY_LENGTH);
+    }
+
     // ==================== Внутренний инвентарь ====================
 
     /** Внутренний инвентарь NPC (8 слотов). */
@@ -680,6 +699,7 @@ public abstract class BaseSurvivorEntity extends PathfinderMob {
         if (this.workPoiPos != null) {
             tag.putLong("WorkPoiPos", this.workPoiPos.asLong());
         }
+        tag.putLong("WorkDay", this.lastWorkDay);
         tag.put("Inventory", this.inventory.serializeNBT());
     }
 
@@ -720,6 +740,9 @@ public abstract class BaseSurvivorEntity extends PathfinderMob {
         // Отсутствующий тег — старое сохранение: безопасное значение по умолчанию.
         this.profession = SurvivorProfession.byName(tag.getString("Profession"));
         this.workPoiPos = tag.contains("WorkPoiPos") ? BlockPos.of(tag.getLong("WorkPoiPos")) : null;
+        // Старое сохранение: житель считается не работавшим в эти сутки.
+        this.lastWorkDay = tag.contains("WorkDay")
+                ? tag.getLong("WorkDay") : Long.MIN_VALUE;
 
         // Инвентарь грузим вручную, а не inventory.deserializeNBT(): стандартная
         // реализация берёт Size из тега и сузит handler при расширении слотов

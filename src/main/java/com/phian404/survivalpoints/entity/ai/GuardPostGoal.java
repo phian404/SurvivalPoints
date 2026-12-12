@@ -173,6 +173,10 @@ public class GuardPostGoal extends Goal {
             return false;
         }
         CampSchedule current = CampSchedule.of(level);
+        if (current == CampSchedule.EVENING && this.guardian.isEveningRestWandering()) {
+            // Вечерний отдых выбран как прогулка: пост не забирает стража.
+            return false;
+        }
         Choice preferred = preferredPost(level, camp, current);
         if (preferred == null) {
             return false;

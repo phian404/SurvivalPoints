@@ -577,6 +577,9 @@ public class FarmerStandWorkGoal extends Goal {
             manager.refreshPlot(level, camp, plot, level.getGameTime());
         }
         CampManager.taskController(this.npc.getIdentityId()).complete();
+        // Реальная работа выполнена: вечером фермер идёт отдыхать, а не
+        // продолжает блуждать по лагерю вместе с теми, кто ничего не делал.
+        this.npc.markWorkToday(level);
         this.planned.remove(plot);
         this.currentTask = null;
         this.currentPlot = null;

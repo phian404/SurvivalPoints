@@ -10,6 +10,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Pose;
 import net.minecraft.world.item.Items;
 
 /**
@@ -254,6 +255,25 @@ public class GuardianModel extends SurvivorBodyModel<BaseGuardianEntity> {
         // Волосы/шляпа — отдельная ModelPart, копируем уже после нативной
         // позы головы, чтобы они повторяли наклон из aim_upper.
         this.hat.copyFrom(this.head);
+
+        // Ванильная HumanoidModel не рисует Pose.SITTING для гуманоидов:
+        // без этой позы страж «сидит» стоя. Опускаем корпус, сгибаем ноги
+        // и кладём руки на колени. Поза накладывается последней, чтобы
+        // боевые анимации не перетянули одеяло на себя в момент отдыха.
+        if (entity.getPose() == Pose.SITTING) {
+            this.body.y -= 4.0F;
+            this.body.xRot = 0.0F;
+            this.rightLeg.xRot = -1.5F;
+            this.leftLeg.xRot = -1.5F;
+            this.rightLeg.yRot = 0.0F;
+            this.leftLeg.yRot = 0.0F;
+            this.rightArm.xRot = -1.1F;
+            this.leftArm.xRot = -1.1F;
+            this.rightArm.yRot = 0.0F;
+            this.leftArm.yRot = 0.0F;
+            this.rightArm.zRot = 0.12F;
+            this.leftArm.zRot = -0.12F;
+        }
 
         // Анимацию удара мечом не трогаем: её рисует ванильная
         // HumanoidModel (setupAttackAnimation по LivingEntity.swingAnimation).

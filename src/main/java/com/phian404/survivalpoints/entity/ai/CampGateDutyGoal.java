@@ -225,6 +225,11 @@ public final class CampGateDutyGoal extends Goal {
     }
 
     private void succeed() {
+        ServerLevel level = serverLevel();
+        if (level != null) {
+            // Калитка — тоже работа: вечером исполнявший её житель отдыхает.
+            this.npc.markWorkToday(level);
+        }
         if (this.task != null) {
             CampManager.taskController(this.npc.getIdentityId()).complete();
             if (this.manager != null) {

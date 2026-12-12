@@ -9,9 +9,12 @@ import com.phian404.survivalpoints.camp.model.CampRecord;
 import com.phian404.survivalpoints.camp.model.CampSavedData;
 import com.phian404.survivalpoints.camp.model.CampSchedule;
 import com.phian404.survivalpoints.entity.BaseGuardianEntity;
+import com.phian404.survivalpoints.entity.BaseSurvivorEntity;
 import com.phian404.survivalpoints.entity.BaseSurvivorNpcEntity;
 import com.phian404.survivalpoints.entity.ai.CampRestGoal;
 import com.phian404.survivalpoints.entity.ai.CampRestrictedRandomStrollGoal;
+import com.phian404.survivalpoints.entity.ai.CampWanderGoal;
+import com.phian404.survivalpoints.entity.ai.NpcLookHelper;
 import com.phian404.survivalpoints.entity.ai.FarmerStandWorkGoal;
 import com.phian404.survivalpoints.entity.ai.GuardPostGoal;
 import com.phian404.survivalpoints.entity.role.SurvivorProfession;
@@ -63,6 +66,9 @@ public class CampScheduleGameTests {
 
     /** 18:30 — вечер: работа окончена, посты пусты. */
     private static final long EVENING_TIME = 12500L;
+
+    /** Начало вечера: за 1000 тиков до ночи тесту хватает бюджет без смены фазы. */
+    private static final long REST_EVENING_TIME = 12000L;
 
     /** 20:00 — ночь: сон и вышки. */
     private static final long NIGHT_TIME = 14000L;
@@ -823,6 +829,178 @@ public class CampScheduleGameTests {
         BlockPos pos = helper.absolutePos(localPos);
         entity.moveTo(pos.getX() + 0.5D, pos.getY(), pos.getZ() + 0.5D);
         helper.getLevel().addFreshEntity(entity);
+    }
+
+    // ==================== вечерний отдых ====================
+
+    /** Не работавший житель вечером продолжает блуждать, а не идёт к палатке. */
+    @GameTest(template = "empty3x3x3", timeoutTicks = 700, batch = "campRestIdle")
+    public static void idle_civilian_keeps_wandering_in_evening(GameTestHelper helper) {
+        platform(helper, 7);
+        ServerLevel level = helper.getLevel();
+        level.setDayTime(DAY_TIME);
+        BlockPos center = helper.absolutePos(new BlockPos(3, 1, 3));
+        CampRecord camp = freshCamp(helper, "gametest_rest_idle", center, 8,
+                helper.absolutePos(new BlockPos(0, 1, 0)));
+        BaseSurvivorNpcEntity npc = spawnNpc(helper, new BlockPos(1, 1, 1));
+        npc.setCampId(camp.getId());
+        level.setDayTime(REST_EVENING_TIME);
+
+        pollUntil(helper, 400, "не работавший житель гуляет вечером", () -> { CampManager.removeCamp(level, camp.getId()); helper.succeed(); }, () -> {
+            if (restGoal(npc) != null) {
+                throw new IllegalStateException("не работавший житель ушёл к палатке: "
+                        + describe(npc));
+            }
+            boolean wandering = false;
+            for (WrappedGoal wrapped : npc.goalSelector.getRunningGoals().toList()) {
+                if (wrapped.getGoal() instanceof CampWanderGoal) {
+                    wandering = true;
+                }
+            }
+            if (!wandering) {
+                throw new IllegalStateException("прогулка не запустилась: " + describe(npc));
+            }
+        });
+    }
+
+    /** Отработавший житель вечером всё же уходит отдыхать. */
+    @GameTest(template = "empty3x3x3", timeoutTicks = 700, batch = "campRestWorked")
+    public static void worked_civilian_rests_in_evening(GameTestHelper helper) {
+        platform(helper, 7);
+        ServerLevel level = helper.getLevel();
+        level.setDayTime(DAY_TIME);
+        BlockPos center = helper.absolutePos(new BlockPos(3, 1, 3));
+        CampRecord camp = freshCamp(helper, "gametest_rest_worked", center, 8,
+                helper.absolutePos(new BlockPos(0, 1, 0)));
+        BaseSurvivorNpcEntity npc = spawnNpc(helper, new BlockPos(1, 1, 1));
+        npc.setCampId(camp.getId());
+        npc.markWorkToday(level);
+        level.setDayTime(REST_EVENING_TIME);
+
+        pollUntil(helper, 400, "отработавший житель ушёл отдыхать", () -> { CampManager.removeCamp(level, camp.getId()); helper.succeed(); }, () -> {
+            if (restGoal(npc) == null) {
+                throw new IllegalStateException("гол отдыха не запустился: " + describe(npc));
+            }
+        });
+    }
+
+    /** Выбор «у костра»: страж сидит рядом и смотрит на огонь. */
+    @GameTest(template = "empty3x3x3", timeoutTicks = 700, batch = "campRestFire")
+    public static void guard_rest_by_fire_sits_and_looks_at_fire(GameTestHelper helper) {
+        platform(helper, 8);
+        ServerLevel level = helper.getLevel();
+        level.setDayTime(DAY_TIME);
+        BlockPos center = helper.absolutePos(new BlockPos(4, 1, 4));
+        CampRecord camp = freshCamp(helper, "gametest_rest_fire", center, 8,
+                helper.absolutePos(new BlockPos(0, 1, 0)));
+        BlockPos fire = helper.absolutePos(new BlockPos(4, 1, 4));
+        level.setBlock(fire, Blocks.CAMPFIRE.defaultBlockState(), 3);
+
+        BaseGuardianEntity guard = spawnGuardian(helper, new BlockPos(2, 1, 2));
+        guard.setCampId(camp.getId());
+        CampRestGoal goal = restGoalAny(guard);
+        if (goal == null) {
+            throw new IllegalStateException("CampRestGoal не зарегистрирован у стража");
+        }
+        goal.forceMode(CampRestGoal.Mode.CAMPFIRE);
+        level.setDayTime(REST_EVENING_TIME);
+
+        pollUntil(helper, 400, "страж сел у костра", () -> { CampManager.removeCamp(level, camp.getId()); helper.succeed(); }, () -> {
+            if (!goal.isRestSitting() || guard.getPose() != Pose.SITTING) {
+                throw new IllegalStateException("страж не сидит: " + describeGuard(guard));
+            }
+            if (!fire.equals(goal.getFirePos())) {
+                throw new IllegalStateException("страж сел не у костра лагеря: " + goal.getFirePos());
+            }
+            if (!NpcLookHelper.isFacingBlock(guard, fire, 45.0F)) {
+                throw new IllegalStateException("страж не смотрит на костёр: " + describeGuard(guard));
+            }
+        });
+    }
+
+    /** Выбор «поспать»: страж ложится в палатке вечером и встаёт утром. */
+    @GameTest(template = "empty3x3x3", timeoutTicks = 700, batch = "campRestSleep")
+    public static void guard_rest_sleeps_when_chosen(GameTestHelper helper) {
+        platform(helper, 7);
+        ServerLevel level = helper.getLevel();
+        level.setDayTime(DAY_TIME);
+        BlockPos center = helper.absolutePos(new BlockPos(3, 1, 3));
+        CampRecord camp = freshCamp(helper, "gametest_rest_sleep", center, 8,
+                helper.absolutePos(new BlockPos(0, 1, 0)));
+        BaseGuardianEntity guard = spawnGuardian(helper, new BlockPos(1, 1, 1));
+        guard.setCampId(camp.getId());
+        CampRestGoal goal = restGoalAny(guard);
+        if (goal == null) {
+            throw new IllegalStateException("CampRestGoal не зарегистрирован у стража");
+        }
+        goal.forceMode(CampRestGoal.Mode.TENT);
+        level.setDayTime(REST_EVENING_TIME);
+
+        pollUntil(helper, 250, "страж лёг спать вечером", () -> {
+            level.setDayTime(DAY_TIME);
+            pollUntil(helper, 180, "страж встал утром", () -> { CampManager.removeCamp(level, camp.getId()); helper.succeed(); }, () -> {
+                if (guard.getPose() == Pose.SLEEPING || guard.noPhysics) {
+                    throw new IllegalStateException("страж не проснулся: " + describeGuard(guard));
+                }
+            });
+        }, () -> {
+            if (guard.getPose() != Pose.SLEEPING || goal.getMode() != CampRestGoal.Mode.TENT) {
+                throw new IllegalStateException("страж не спит: " + describeGuard(guard));
+            }
+        });
+    }
+
+    /** Выбор «блуждать»: пост не забирает стража, работает обычная прогулка. */
+    @GameTest(template = "empty3x3x3", timeoutTicks = 700, batch = "campRestWander")
+    public static void guard_rest_wander_skips_post(GameTestHelper helper) {
+        platform(helper, 7);
+        ServerLevel level = helper.getLevel();
+        level.setDayTime(DAY_TIME);
+        BlockPos center = helper.absolutePos(new BlockPos(3, 1, 3));
+        CampRecord camp = freshCamp(helper, "gametest_rest_wander", center, 8,
+                helper.absolutePos(new BlockPos(0, 1, 0)));
+        BaseGuardianEntity guard = spawnGuardian(helper, new BlockPos(1, 1, 1));
+        guard.setCampId(camp.getId());
+        CampRestGoal goal = restGoalAny(guard);
+        if (goal == null) {
+            throw new IllegalStateException("CampRestGoal не зарегистрирован у стража");
+        }
+        goal.forceMode(CampRestGoal.Mode.WANDER);
+        level.setDayTime(REST_EVENING_TIME);
+
+        pollUntil(helper, 400, "страж гуляет вместо поста", () -> { CampManager.removeCamp(level, camp.getId()); helper.succeed(); }, () -> {
+            if (goal.getMode() != CampRestGoal.Mode.WANDER) {
+                throw new IllegalStateException("выбор прогулки сбился");
+            }
+            if (postGoal(guard) != null) {
+                throw new IllegalStateException("страж всё равно пошёл на пост: "
+                        + describeGuard(guard));
+            }
+            if (guard.getPose() == Pose.SLEEPING || guard.getPose() == Pose.SITTING) {
+                throw new IllegalStateException("страж не гуляет: " + describeGuard(guard));
+            }
+            boolean wandering = false;
+            for (WrappedGoal wrapped : guard.goalSelector.getRunningGoals().toList()) {
+                if (wrapped.getGoal() instanceof CampRestrictedRandomStrollGoal) {
+                    wandering = true;
+                }
+            }
+            if (!wandering) {
+                throw new IllegalStateException("прогулка стража не запустилась: "
+                        + describeGuard(guard));
+            }
+        });
+    }
+
+    /** Найти гол отдыха среди всех goals, включая неактивный. */
+    @Nullable
+    private static CampRestGoal restGoalAny(BaseSurvivorEntity npc) {
+        for (WrappedGoal wrapped : npc.goalSelector.getAvailableGoals()) {
+            if (wrapped.getGoal() instanceof CampRestGoal goal) {
+                return goal;
+            }
+        }
+        return null;
     }
 
     private static double horizontalSqr(BlockPos a, BlockPos b) {

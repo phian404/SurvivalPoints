@@ -2,6 +2,7 @@ package com.phian404.survivalpoints.entity;
 
 import com.phian404.survivalpoints.camp.CampManager;
 import com.phian404.survivalpoints.camp.model.CampRecord;
+import com.phian404.survivalpoints.camp.model.CampSchedule;
 import com.phian404.survivalpoints.entity.rules.GuardianAimRules;
 import com.phian404.survivalpoints.entity.rules.GuardianFacingRules;
 import com.phian404.survivalpoints.entity.rules.GuardianLaneRules;
@@ -662,6 +663,27 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         }
         for (WrappedGoal wrapped : this.goalSelector.getAvailableGoals()) {
             if (wrapped.getGoal() instanceof GuardPostGoal goal && goal.mustLeaveTower(level)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Страж вечером выбрал «просто блуждать» вместо сна или костра.
+     *
+     * <p>Гол отдыха в этом режиме намеренно не стартует, поэтому пост с таким
+     * же приоритетом мог бы снова забрать стража на вышку. Проверка доступна
+     * всем голам: пока вечерний выбор — прогулка, пост не назначается.
+     */
+    public boolean isEveningRestWandering() {
+        if (!(this.level() instanceof ServerLevel level)
+                || CampSchedule.of(level) != CampSchedule.EVENING) {
+            return false;
+        }
+        for (WrappedGoal wrapped : this.goalSelector.getAvailableGoals()) {
+            if (wrapped.getGoal() instanceof CampRestGoal goal
+                    && goal.getMode() == CampRestGoal.Mode.WANDER) {
                 return true;
             }
         }

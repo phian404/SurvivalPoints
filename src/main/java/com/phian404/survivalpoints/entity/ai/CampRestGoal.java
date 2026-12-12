@@ -11,10 +11,15 @@ import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.ai.goal.Goal;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
 
 import javax.annotation.Nullable;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.EnumSet;
+import java.util.List;
 
 /**
  * Вечерний отдых и ночной сон жителя лагеря.
@@ -24,11 +29,29 @@ import java.util.EnumSet;
  * Просыпается сам: на рассвете фаза меняется и гол уступает прогулке, а от
  * удара житель встаёт сразу.
  *
+ * <p>Вечером к палатке идут только отработавшие жители. Те, кто за день ничего
+ * не делал, продолжают блуждать по лагерю — раньше сюда сходились все поголовно,
+ * и двор вечером превращался в свалку у палаточного проулка.
+ *
+ * <p>Страж вечером отдыхает по-своему: на каждую смену он выбирает одно из трёх
+ * занятий — поспать в своей палатке, посидеть у костра, глядя на огонь, или
+ * просто поблуждать по лагерю. Ночью он по-прежнему несёт службу на вышке.
+ *
  * <p>Место отдыха не хранится в лагере, а выводится из личности жителя:
  * детерминированный сдвиг вокруг центра лагеря, у каждого свой. Так соседи не
  * спят в одной клетке, а сохранение и загрузка ничего не теряют.
  */
 public class CampRestGoal extends Goal {
+
+    /** Чем страж занимается в свой вечерний отдых. */
+    public enum Mode {
+        /** Лечь в своей палатке. */
+        TENT,
+        /** Сесть рядом с костром и смотреть на огонь. */
+        CAMPFIRE,
+        /** Ничего не выбирать: прогулка по лагерю берёт управление сама. */
+        WANDER
+    }
 
     /** Насколько близко к месту отдыха считается, что житель дошёл (1.5 блока). */
     private static final double ARRIVE_SQR = 2.25D;
@@ -42,15 +65,33 @@ public class CampRestGoal extends Goal {
     /** Радиус разброса мест отдыха вокруг центра лагеря (блоки). */
     private static final int SPREAD = 2;
 
+    /** Как далеко от центра искать костёр. */
+    private static final int FIRE_SEARCH = 4;
+
     private final BaseSurvivorEntity npc;
 
     /** Только вечер: страж вечером отдыхает, но ночью стоит на посту. */
     private final boolean eveningOnly;
 
+    /** Принудительный выбор занятия — отладка и GameTest. */
+    @Nullable
+    private Mode forcedMode;
+
+    @Nullable
+    private Mode mode;
+    /** Сутки, на которые выбран {@link #mode}, чтобы выбор не дёргался каждый тик. */
+    private long modeDay = Long.MIN_VALUE;
+
     private CampSchedule phase;
     private BlockPos spot;
     /** Якорь своей палатки: куда ложится тело и откуда выходим утром. */
     private BlockPos tent;
+    @Nullable
+    private BlockPos firePos;
+    /** Клетка рядом с костром, куда садится страж. */
+    @Nullable
+    private BlockPos seat;
+    private boolean seated;
     private boolean arrived;
     private int repathTicks;
     private int walkingTicks;
@@ -67,6 +108,28 @@ public class CampRestGoal extends Goal {
         this.npc = npc;
         this.eveningOnly = eveningOnly;
         this.setFlags(EnumSet.of(Goal.Flag.MOVE, Goal.Flag.LOOK));
+    }
+
+    /** Выбор занятия стража на вечер (для отладки и тестов). */
+    @Nullable
+    public Mode getMode() {
+        return this.mode;
+    }
+
+    /** Задать занятие стража вместо случайного; {@code null} — вернуть случайный выбор. */
+    public void forceMode(@Nullable Mode mode) {
+        this.forcedMode = mode;
+    }
+
+    /** Костёр, у которого сидит страж (для отладки и тестов). */
+    @Nullable
+    public BlockPos getFirePos() {
+        return this.firePos;
+    }
+
+    /** Сидит ли страж сейчас у костра. */
+    public boolean isRestSitting() {
+        return this.seated && this.mode == Mode.CAMPFIRE;
     }
 
     @Override
@@ -88,12 +151,33 @@ public class CampRestGoal extends Goal {
         if (camp == null) {
             return false;
         }
+        if (this.eveningOnly) {
+            long day = Math.floorDiv(level.getDayTime(), CampSchedule.DAY_LENGTH);
+            if (this.modeDay != day) {
+                this.modeDay = day;
+                this.mode = chooseMode();
+                this.firePos = null;
+                this.seat = null;
+                if (this.mode == Mode.CAMPFIRE && fireSeat(level, camp) == null) {
+                    // Костёр не найден, все места заняты или двор тесен: спим.
+                    this.mode = Mode.TENT;
+                }
+            }
+            if (this.mode == Mode.WANDER) {
+                // Гол намеренно не стартует: прогулка стража возьмёт управление.
+                this.phase = current;
+                return false;
+            }
+        } else if (current == CampSchedule.EVENING && !this.npc.workedToday(level)) {
+            // Вечером отдыхают только те, кто работал. Остальные блуждают.
+            return false;
+        }
         BlockPos restSpot = restSpot(level, camp);
         if (restSpot == null) {
             return false;
         }
         this.phase = current;
-        this.spot = restSpot;
+        this.spot = this.mode == Mode.CAMPFIRE && this.seat != null ? this.seat : restSpot;
         return true;
     }
 
@@ -131,14 +215,14 @@ public class CampRestGoal extends Goal {
         if (this.arrived || this.npc.position().distanceToSqr(
                 this.spot.getX() + 0.5D, this.spot.getY(), this.spot.getZ() + 0.5D) <= ARRIVE_SQR) {
             this.arrived = true;
-            rest();
+            restAction();
             return;
         }
         if (this.stallTicks > GATHER_TIMEOUT) {
             // Путь упёрся (бочка, забор, занятая клетка): отдыхаем там, где
             // стоим, но не кружим по лагерю всю ночь.
             this.arrived = true;
-            rest();
+            restAction();
             return;
         }
         if (this.npc.getNavigation().isDone() && this.walkingTicks > REPATH_TICKS
@@ -147,7 +231,7 @@ public class CampRestGoal extends Goal {
             // Место занято или путь упёрся: уже стоим в кругу отдыхающих —
             // ложимся рядом, а не ждём у моря погоды.
             this.arrived = true;
-            rest();
+            restAction();
             return;
         }
         if (--this.repathTicks <= 0) {
@@ -159,6 +243,11 @@ public class CampRestGoal extends Goal {
     @Override
     public void stop() {
         this.npc.getNavigation().stop();
+        if (this.seated) {
+            this.seated = false;
+            this.npc.setPose(Pose.STANDING);
+            NpcLookHelper.releaseGaze(this.npc);
+        }
         if (this.npc.getPose() == Pose.SLEEPING) {
             // Тело спало в палатке, а просыпается перед ней: якорь палатки —
             // сплошная коллизия, оставленный в нём житель стоял бы в полотне и
@@ -192,13 +281,51 @@ public class CampRestGoal extends Goal {
 
     /** Спит ли житель уже сейчас (для отладки и тестов). */
     public boolean isSleeping() {
-        return this.arrived && this.phase == CampSchedule.NIGHT;
+        return this.arrived && this.npc.getPose() == Pose.SLEEPING;
+    }
+
+    /** Выбранное занятие у костра или обычный отдых. */
+    private void restAction() {
+        if (this.mode == Mode.CAMPFIRE) {
+            sitByFire();
+        } else {
+            rest();
+        }
+    }
+
+    /** Сесть рядом с костром и удерживать взгляд на огне. */
+    private void sitByFire() {
+        this.npc.getNavigation().stop();
+        this.npc.noPhysics = false;
+        this.npc.setNoGravity(false);
+        if (this.npc.getPose() == Pose.SLEEPING) {
+            this.npc.setPose(Pose.STANDING);
+        }
+        this.npc.setSleepFacing(null);
+        this.npc.setPose(Pose.SITTING);
+        this.seated = true;
+        this.npc.setDeltaMovement(0.0D, 0.0D, 0.0D);
+        if (this.firePos != null) {
+            double dx = this.firePos.getX() + 0.5D - this.npc.getX();
+            double dz = this.firePos.getZ() + 0.5D - this.npc.getZ();
+            if (dx * dx + dz * dz > 1.0E-4D) {
+                float yaw = (float) (Math.atan2(dz, dx) * (180.0D / Math.PI)) - 90.0F;
+                this.npc.setYRot(yaw);
+                this.npc.yBodyRot = yaw;
+                this.npc.yBodyRotO = yaw;
+            }
+            NpcLookHelper.lookAt(this.npc,
+                    this.firePos.getX() + 0.5D, this.firePos.getY() + 1.0D,
+                    this.firePos.getZ() + 0.5D);
+        }
     }
 
     private void rest() {
         this.npc.getNavigation().stop();
-        if (this.phase == CampSchedule.NIGHT && !this.eveningOnly) {
-            // Тело ложится в палатке, даже если дошёл только до входа.
+        if (this.arrived && (this.phase == CampSchedule.NIGHT && !this.eveningOnly
+                || this.eveningOnly && this.mode == Mode.TENT)) {
+            // Тело ложится в палатке, даже если дошёл только до входа. Страж
+            // вечером тоже может поспать — до ночной смены он успевает встать.
             BlockPos bed = this.tent != null ? this.tent : this.spot;
             BlockState state = this.npc.level().getBlockState(bed);
             boolean inTent = state.getBlock() instanceof TentBlock;
@@ -235,6 +362,74 @@ public class CampRestGoal extends Goal {
                 this.npc.setPose(Pose.STANDING);
             }
         }
+    }
+
+    /** Случайное занятие на вечер; только для стража. */
+    private Mode chooseMode() {
+        if (this.forcedMode != null) {
+            return this.forcedMode;
+        }
+        return switch (this.npc.getRandom().nextInt(3)) {
+            case 0 -> Mode.CAMPFIRE;
+            case 1 -> Mode.WANDER;
+            default -> Mode.TENT;
+        };
+    }
+
+    /**
+     * Ближайшее свободное место рядом с костром лагеря.
+     *
+     * <p>Костёр не заносится в запись лагеря, поэтому ищем его блок рядом с
+     * центром. Садимся только на клетку, где помещается тело и есть опора,
+     * и только если там уже не сидит другой житель.
+     */
+    @Nullable
+    private BlockPos fireSeat(ServerLevel level, CampRecord camp) {
+        BlockPos center = camp.getCenter();
+        BlockPos fire = null;
+        int best = Integer.MAX_VALUE;
+        for (int dx = -FIRE_SEARCH; dx <= FIRE_SEARCH; dx++) {
+            for (int dz = -FIRE_SEARCH; dz <= FIRE_SEARCH; dz++) {
+                for (int dy = -1; dy <= 1; dy++) {
+                    BlockPos pos = center.offset(dx, dy, dz);
+                    if (!level.getBlockState(pos).is(Blocks.CAMPFIRE)) {
+                        continue;
+                    }
+                    int distance = (int) Math.min(Integer.MAX_VALUE,
+                            pos.distSqr(this.npc.blockPosition()));
+                    if (distance < best) {
+                        best = distance;
+                        fire = pos;
+                    }
+                }
+            }
+        }
+        if (fire == null) {
+            return null;
+        }
+        this.firePos = fire;
+        List<BlockPos> seats = new ArrayList<>();
+        for (Direction dir : Direction.Plane.HORIZONTAL) {
+            BlockPos around = fire.relative(dir);
+            BlockPos standable = standableCell(level, around, camp);
+            if (standable == null || occupied(level, standable)) {
+                continue;
+            }
+            seats.add(standable);
+        }
+        seats.sort(Comparator.comparingDouble(pos -> pos.distSqr(this.npc.blockPosition())));
+        return seats.isEmpty() ? null : seats.get(0);
+    }
+
+    /** На клетке уже сидит другой житель. */
+    private boolean occupied(ServerLevel level, BlockPos pos) {
+        AABB box = new AABB(pos).inflate(0.6D);
+        for (BaseSurvivorEntity other : level.getEntitiesOfClass(BaseSurvivorEntity.class, box)) {
+            if (other != this.npc && other.getPose() == Pose.SITTING) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void walkToSpot() {
