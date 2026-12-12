@@ -11,6 +11,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -367,7 +368,7 @@ public class CampRestGoal extends Goal {
                 }
             }
             if (lookTarget != null) {
-                net.minecraft.world.phys.Vec3 eyes = lookTarget.getEyePosition();
+                Vec3 eyes = lookTarget.getEyePosition();
                 NpcLookHelper.lookAt(this.npc, eyes.x, eyes.y, eyes.z);
             } else {
                 NpcLookHelper.lookAt(this.npc,
