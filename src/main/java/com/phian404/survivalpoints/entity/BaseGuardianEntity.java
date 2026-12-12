@@ -526,20 +526,18 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         // вытеснении). Флаг MOVE у боевых голов один (К2), поэтому одновременно
         // перемещением управляет ровно один гол — первый подходящий.
         //
-        // Паника → ближний бой → дальний бой → еда → отдых → пост → прогулка → взгляд.
-        // Отдых стоит перед постом и прогулкой: вечером (18:00–19:00) страж
-        // занят своим местом отдыха и не уходит в бесцельную прогулку. Ночью
-        // гол молчит — страж несёт службу на вышке.
+        // Паника → ближний бой → дальний бой → еда → отдых → калитка → пост → прогулка → взгляд.
+        // Отдых имеет приоритет над обслуживанием калитки и постом: иначе
+        // активная задача калитки удерживает MOVE и не позволяет CampRestGoal
+        // даже выбрать вечерний режим. Боевые цели остаются выше отдыха.
         this.goalSelector.addGoal(0, new GuardianRetreatGoal(this));       // паника
         this.goalSelector.addGoal(1, new GuardianMeleeAttackGoal(this));   // меч
         this.goalSelector.addGoal(2, new GuardianRangedAttackGoal(this));  // арбалет
         this.goalSelector.addGoal(3, new GuardianEatBreadGoal(this));      // еда
-        // Калитка: страж в приоритете перед жителями. Задачу выдаёт
-        // CampGateManager, поэтому гол только доводит до створки, разворачивает
-        // к ней и переключает с замахом руки. Выше отдыха и поста: иначе страж
-        // уходил на вышку, а калитка оставалась открытой.
-        this.goalSelector.addGoal(3, new CampGateDutyGoal(this));
-        this.goalSelector.addGoal(4, new CampRestGoal(this, true));        // вечерний отдых
+        this.goalSelector.addGoal(3, new CampRestGoal(this, true));        // вечерний отдых
+        // Калитка обслуживается после вечернего отдыха. Сам гол также
+        // проверяет выбранный режим, чтобы не перехватывать прогулку стража.
+        this.goalSelector.addGoal(4, new CampGateDutyGoal(this));
         this.goalSelector.addGoal(4, new GuardPostGoal(this));             // пост
         this.goalSelector.addGoal(4, new CampRestrictedRandomStrollGoal(this, 1.0D));     // покой
 
