@@ -263,7 +263,10 @@ public class GuardianModel extends SurvivorBodyModel<BaseGuardianEntity> {
         // и кладём руки на колени. Поза накладывается последней, чтобы
         // боевые анимации не перетянули одеяло на себя в момент отдыха.
         if (entity.getPose() == Pose.SITTING) {
-            this.body.y -= 4.0F;
+            // The previous -4 px lift separated the torso from the leg pivots.
+            // Lower the torso slightly instead, overlapping the upper legs so
+            // the seated silhouette reads as one connected body.
+            this.body.y += 3.0F;
             this.body.xRot = 0.0F;
             this.rightLeg.xRot = -1.5F;
             this.leftLeg.xRot = -1.5F;
