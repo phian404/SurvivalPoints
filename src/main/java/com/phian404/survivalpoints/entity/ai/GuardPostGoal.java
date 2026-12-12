@@ -220,13 +220,8 @@ public class GuardPostGoal extends Goal {
         // Смена фазы суток меняет и пост: гол уступает, canUse выберет новый.
         CampSchedule current = CampSchedule.of(level);
         if (current != this.phase) {
-            // Вечером выбранный отдых прерывает пост. Если страж на вышке,
-            // сначала даём ему штатно спуститься по лестнице; на земле уступаем
-            // управление CampRestGoal.
-            if (current == CampSchedule.EVENING && this.guardian.isEveningRestSelected()) {
-                return this.descending || this.startDescent(level);
-            }
-            // Остальные смены фазы: с настила вышки уходим по лестнице.
+            // При любой смене распорядка пост заканчивается. Если страж на
+            // вышке, сначала выполняется конечная попытка спуска по лестнице.
             return this.descending || this.startDescent(level);
         }
         // Ночью, войдя во двор, страж меняет клетку у калитки на вышку.
