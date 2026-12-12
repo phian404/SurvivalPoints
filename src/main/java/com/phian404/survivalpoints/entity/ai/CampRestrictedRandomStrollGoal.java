@@ -81,8 +81,10 @@ public class CampRestrictedRandomStrollGoal extends RandomStrollGoal {
     @Override
     public void stop() {
         super.stop();
+        boolean wasEveningRestWalk = this.eveningRestWalk;
         this.eveningRestWalk = false;
-        if (this.npc instanceof BaseGuardianEntity guardian && guardian.isWeaponHolstered()) {
+        // Возвращаем оружие только если именно эта вечерняя прогулка его убрала.
+        if (wasEveningRestWalk && this.npc instanceof BaseGuardianEntity guardian) {
             guardian.setWeaponHolstered(false);
         }
     }
@@ -119,9 +121,13 @@ public class CampRestrictedRandomStrollGoal extends RandomStrollGoal {
 
     /** Свободная прогулка не выводит жителя за забор: цель остаётся во дворе. */
     private static boolean wanderTargetInside(CampRecord camp, Path path) {
-        BlockPos target = path.getTarget();
-        // Вечерняя прогулка стража ограничена именно внутренним двором,
-        // а не внешним радиусом лагеря: иначе он гуляет снаружи ограждения.
-        return camp.isInsideCourtyard(target);
+        // Проверяем весь маршрут: внутренняя конечная точка не гарантирует,
+        // что путь к ней не пересечёт ограждение.
+        for (int i = 0; i < path.getNodeCount(); i++) {
+            if (!camp.isInsideCourtyard(path.getNode(i).asBlockPos())) {
+                return false;
+            }
+        }
+        return camp.isInsideCourtyard(path.getTarget());
     }
 }
