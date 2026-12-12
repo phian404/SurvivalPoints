@@ -173,8 +173,9 @@ public class GuardPostGoal extends Goal {
             return false;
         }
         CampSchedule current = CampSchedule.of(level);
-        if (current == CampSchedule.EVENING && this.guardian.isEveningRestWandering()) {
-            // Вечерний отдых выбран как прогулка: пост не забирает стража.
+        if (current == CampSchedule.EVENING && this.guardian.isEveningRestSelected()) {
+            // Любое выбранное вечернее занятие важнее поста: палатка, костёр
+            // и прогулка должны действительно освобождать стража от службы.
             return false;
         }
         Choice preferred = preferredPost(level, camp, current);
@@ -219,7 +220,13 @@ public class GuardPostGoal extends Goal {
         // Смена фазы суток меняет и пост: гол уступает, canUse выберет новый.
         CampSchedule current = CampSchedule.of(level);
         if (current != this.phase) {
-            // Смена фазы: с настила вышки уходим по лестнице, а не прыжком.
+            // Вечером выбранный отдых прерывает пост. Если страж на вышке,
+            // сначала даём ему штатно спуститься по лестнице; на земле уступаем
+            // управление CampRestGoal.
+            if (current == CampSchedule.EVENING && this.guardian.isEveningRestSelected()) {
+                return this.descending || this.startDescent(level);
+            }
+            // Остальные смены фазы: с настила вышки уходим по лестнице.
             return this.descending || this.startDescent(level);
         }
         // Ночью, войдя во двор, страж меняет клетку у калитки на вышку.
