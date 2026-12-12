@@ -670,9 +670,11 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
     }
 
     /**
-     * Страж выбрал вечернюю прогулку. Сам {@link CampRestGoal} удерживает
-     * движение и водит его по точкам внутри двора; проверка не даёт
-     * {@link GuardPostGoal} перехватить его до конца вечера.
+     * Страж выбрал вечернюю прогулку вместо сна или костра.
+     *
+     * <p>В этом режиме CampRestGoal не занимает движение, поэтому проверка
+     * не даёт GuardPostGoal перехватить стража; прогулку выполняет
+     * CampRestrictedRandomStrollGoal.
      */
     public boolean isEveningRestWandering() {
         if (!(this.level() instanceof ServerLevel level)
