@@ -12,10 +12,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.level.block.Blocks;
-import net.minecraft.util.Mth;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.levelgen.Heightmap;
-import net.minecraft.world.level.pathfinder.Path;
 import net.minecraft.world.phys.AABB;
 
 import javax.annotation.Nullable;
@@ -53,7 +50,7 @@ public class CampRestGoal extends Goal {
         TENT,
         /** Сесть рядом с костром и смотреть на огонь. */
         CAMPFIRE,
-        /** Несколько коротких прогулок по безопасным точкам внутри двора. */
+        /** Обычная прогулка по лагерю вместо отдельного места отдыха. */
         WANDER
     }
 
@@ -71,14 +68,6 @@ public class CampRestGoal extends Goal {
 
     /** Как далеко от центра искать костёр. */
     private static final int FIRE_SEARCH = 4;
-
-    /** Число попыток выбрать достижимую точку вечерней прогулки. */
-    private static final int WANDER_TARGET_ATTEMPTS = 16;
-    /** Минимальный путь до следующей точки, чтобы не топтаться на месте. */
-    private static final double WANDER_MIN_DISTANCE_SQR = 9.0D;
-    /** Короткая пауза между точками прогулки. */
-    private static final int WANDER_PAUSE_MIN = 40;
-    private static final int WANDER_PAUSE_MAX = 100;
 
     /** Максимальный разброс пробуждения после рассвета: 15 игровых минут. */
     private static final int WAKE_DELAY_MAX_TICKS = 15 * 20;
@@ -110,8 +99,6 @@ public class CampRestGoal extends Goal {
     private boolean arrived;
     private int repathTicks;
     private int walkingTicks;
-    /** Пауза между короткими переходами в режиме вечерней прогулки. */
-    private int wanderPauseTicks;
     /** Тики без сдвига: путь упёрся, дальше ждать бессмысленно. */
     private int stallTicks;
     /** Индивидуальная задержка пробуждения после рассвета, в игровых тиках. */
@@ -186,17 +173,10 @@ public class CampRestGoal extends Goal {
                 }
             }
             if (this.mode == Mode.WANDER) {
-                // Прогулка — полноценный режим этого goal: он держит управление
-                // движением до конца вечера и выбирает только достижимые точки двора.
+                // Место отдыха не занимает движение: прогулку выполняет
+                // CampRestrictedRandomStrollGoal, но только в выбранный вечер.
                 this.phase = current;
-                this.tent = null;
-                this.spot = wanderSpot(level, camp);
-                if (this.spot != null) {
-                    return true;
-                }
-                // Если двор перекрыт и достижимых маршрутов нет, не отдаём
-                // стража обычному RandomStrollGoal: он отдыхает в палатке.
-                this.mode = Mode.TENT;
+                return false;
             }
         }
         BlockPos restSpot = restSpot(level, camp);
@@ -213,7 +193,6 @@ public class CampRestGoal extends Goal {
         this.repathTicks = 0;
         this.walkingTicks = 0;
         this.stallTicks = 0;
-        this.wanderPauseTicks = 0;
         if (this.eveningOnly) {
             // Предмет остаётся в экипировке: убираем только его визуальный слой,
             // чтобы не потерять оружие при сохранении мира или прерывании goal.
@@ -255,10 +234,6 @@ public class CampRestGoal extends Goal {
 
     @Override
     public void tick() {
-        if (this.eveningOnly && this.mode == Mode.WANDER) {
-            tickWander();
-            return;
-        }
         this.walkingTicks++;
         double moved = Math.hypot(this.npc.getX() - this.lastX, this.npc.getZ() - this.lastZ);
         this.lastX = this.npc.getX();
@@ -505,114 +480,6 @@ public class CampRestGoal extends Goal {
             }
         }
         return false;
-    }
-
-    /**
-     * Двигает стража короткими отрезками внутри двора. В отличие от обычного
-     * RandomStrollGoal, этот режим существует только в выбранный вечер и не
-     * отдаёт движение случайным целям за пределами лагеря.
-     */
-    private void tickWander() {
-        if (!(this.npc.level() instanceof ServerLevel level)) {
-            return;
-        }
-        CampRecord camp = camp(level);
-        if (camp == null) {
-            return;
-        }
-
-        if (this.arrived) {
-            if (this.wanderPauseTicks > 0) {
-                this.wanderPauseTicks--;
-                return;
-            }
-            BlockPos next = wanderSpot(level, camp);
-            if (next == null) {
-                this.wanderPauseTicks = 20;
-                return;
-            }
-            this.spot = next;
-            this.arrived = false;
-            this.walkingTicks = 0;
-            this.stallTicks = 0;
-            this.repathTicks = 0;
-            this.lastX = this.npc.getX();
-            this.lastZ = this.npc.getZ();
-            walkToSpot();
-            return;
-        }
-
-        this.walkingTicks++;
-        double moved = Math.hypot(this.npc.getX() - this.lastX, this.npc.getZ() - this.lastZ);
-        this.lastX = this.npc.getX();
-        this.lastZ = this.npc.getZ();
-        this.stallTicks = moved > 0.01D ? 0 : this.stallTicks + 1;
-
-        double distanceSqr = this.npc.position().distanceToSqr(
-                this.spot.getX() + 0.5D, this.spot.getY(), this.spot.getZ() + 0.5D);
-        if (distanceSqr <= ARRIVE_SQR
-                || this.npc.getNavigation().isDone() && this.walkingTicks > REPATH_TICKS
-                && distanceSqr <= 16.0D) {
-            this.arrived = true;
-            this.npc.getNavigation().stop();
-            this.wanderPauseTicks = WANDER_PAUSE_MIN
-                    + this.npc.getRandom().nextInt(WANDER_PAUSE_MAX - WANDER_PAUSE_MIN + 1);
-            return;
-        }
-
-        if (this.stallTicks > GATHER_TIMEOUT) {
-            this.arrived = true;
-            this.npc.getNavigation().stop();
-            this.wanderPauseTicks = 20;
-            return;
-        }
-        if (--this.repathTicks <= 0) {
-            this.repathTicks = REPATH_TICKS;
-            walkToSpot();
-        }
-    }
-
-    /** Выбирает достижимую точку с опорой и свободным пространством во дворе. */
-    @Nullable
-    private BlockPos wanderSpot(ServerLevel level, CampRecord camp) {
-        BlockPos center = camp.getCenter();
-        int radius = Math.max(1, camp.getRadius() - 2);
-        for (int attempt = 0; attempt < WANDER_TARGET_ATTEMPTS; attempt++) {
-            float angle = this.npc.getRandom().nextFloat() * Mth.TWO_PI;
-            float distance = Mth.sqrt(this.npc.getRandom().nextFloat()) * radius;
-            int x = center.getX() + Mth.floor(Mth.cos(angle) * distance);
-            int z = center.getZ() + Mth.floor(Mth.sin(angle) * distance);
-            int surfaceY = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
-            BlockPos candidate = new BlockPos(x, surfaceY, z);
-
-            if (!camp.isInsideCourtyard(candidate)
-                    || !CampWorkZoneAccess.isPositionAllowed(this.npc, camp, candidate)
-                    || candidate.distSqr(this.npc.blockPosition()) < WANDER_MIN_DISTANCE_SQR) {
-                continue;
-            }
-            BlockState feet = level.getBlockState(candidate);
-            BlockState head = level.getBlockState(candidate.above());
-            if (!feet.isAir() || !head.isAir()
-                    || !level.getBlockState(candidate.below()).blocksMotion()) {
-                continue;
-            }
-            Path path = this.npc.getNavigation().createPath(candidate, 0);
-            if (path == null || !path.canReach() || !pathInside(camp, path)) {
-                continue;
-            }
-            return candidate;
-        }
-        return null;
-    }
-
-    /** Ни одна часть маршрута не должна выходить за ограду или в закрытую зону. */
-    private boolean pathInside(CampRecord camp, Path path) {
-        for (int i = path.getNextNodeIndex(); i < path.getNodeCount(); i++) {
-            if (!camp.isInsideCourtyard(path.getNodePos(i))) {
-                return false;
-            }
-        }
-        return CampWorkZoneAccess.isWanderPathAllowed(this.npc, camp, path);
     }
 
     private void walkToSpot() {
