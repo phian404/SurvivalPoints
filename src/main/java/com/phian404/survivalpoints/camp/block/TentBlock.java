@@ -40,6 +40,17 @@ public final class TentBlock extends Block implements EntityBlock {
      */
     private static final VoxelShape[] SHAPE = new VoxelShape[4];
 
+    /**
+     * Единый коллизионный объём палатки: footprint 3×3 блока,
+     * высота 1,5 блока от уровня земли. Не зависит от направления палатки.
+     *
+     * <p>Спящие NPC временно отключают физику и размещаются внутри палатки;
+     * при пробуждении CampRestGoal переносит их на внешнюю клетку входа
+     * до возврата физики. Поэтому объём не должен вызывать удушье у жителей.
+     */
+    private static final VoxelShape COLLISION_SHAPE =
+            Block.box(-16.0D, 0.0D, -16.0D, 32.0D, 24.0D, 32.0D);
+
     static {
         // Постановка поворачивает модель вокруг центра клетки (8, 8): y=90 даёт
         // (x, z) -> (16-z, x), y=180 -> (16-x, 16-z), y=270 -> (z, 16-x).
@@ -113,7 +124,7 @@ public final class TentBlock extends Block implements EntityBlock {
     @Override
     public VoxelShape getCollisionShape(BlockState state, BlockGetter level, BlockPos pos,
                                         net.minecraft.world.phys.shapes.CollisionContext context) {
-        return SHAPE[state.getValue(FACING).get2DDataValue()];
+        return COLLISION_SHAPE;
     }
 
     /**
