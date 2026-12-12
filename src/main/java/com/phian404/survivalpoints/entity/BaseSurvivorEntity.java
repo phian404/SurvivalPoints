@@ -100,6 +100,10 @@ public abstract class BaseSurvivorEntity extends PathfinderMob {
     private static final EntityDataAccessor<Boolean> DATA_WEAPON_RAISED =
             SynchedEntityData.defineId(BaseSurvivorEntity.class, EntityDataSerializers.BOOLEAN);
 
+    /** Синхронизированное состояние убранного оружия во время отдыха. */
+    private static final EntityDataAccessor<Boolean> DATA_WEAPON_HOLSTERED =
+            SynchedEntityData.defineId(BaseSurvivorEntity.class, EntityDataSerializers.BOOLEAN);
+
     /** Шаг подъёма оружия за тик: полный подъём занимает около 8 тиков. */
     private static final float WEAPON_RAISE_STEP = 0.13F;
 
@@ -281,6 +285,7 @@ public abstract class BaseSurvivorEntity extends PathfinderMob {
         this.entityData.define(DATA_SLEEP_FACING, -1);
         this.entityData.define(DATA_GENDER, (byte) SurvivorGender.MALE.ordinal());
         this.entityData.define(DATA_WEAPON_RAISED, false);
+        this.entityData.define(DATA_WEAPON_HOLSTERED, false);
         this.entityData.define(DATA_SCALE, 1.0F);
     }
 
@@ -354,6 +359,19 @@ public abstract class BaseSurvivorEntity extends PathfinderMob {
     /** Ставит позу «оружие поднято»; вызывается боевой логикой на сервере. */
     public void setWeaponRaised(boolean raised) {
         this.entityData.set(DATA_WEAPON_RAISED, raised);
+    }
+
+    /** Убрано ли оружие из визуальной стойки NPC. */
+    public boolean isWeaponHolstered() {
+        return this.entityData.get(DATA_WEAPON_HOLSTERED);
+    }
+
+    /** Переключает визуальное убирание оружия; предмет остаётся в экипировке. */
+    public void setWeaponHolstered(boolean holstered) {
+        this.entityData.set(DATA_WEAPON_HOLSTERED, holstered);
+        if (holstered) {
+            setWeaponRaised(false);
+        }
     }
 
     /**
