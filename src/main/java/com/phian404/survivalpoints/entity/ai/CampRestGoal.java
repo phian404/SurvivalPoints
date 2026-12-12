@@ -166,15 +166,12 @@ public class CampRestGoal extends Goal {
                 this.mode = chooseMode();
                 this.firePos = null;
                 this.seat = null;
-                if (this.mode == Mode.CAMPFIRE) {
+                        if (this.mode == Mode.CAMPFIRE) {
                     this.seat = fireSeat(level, camp);
                     if (this.seat == null) {
-                        // Не подменяем выбранное занятие сном: повторно ищем
-                        // свободную клетку вокруг костра с расширенным радиусом.
-                        this.seat = fireSeat(level, camp);
-                        if (this.seat == null) {
-                            this.mode = Mode.TENT;
-                        }
+                        // Если вокруг костра нет свободной клетки, безопасный
+                        // резерв — палатка. Сам режим не зацикливает поиск.
+                        this.mode = Mode.TENT;
                     }
                 }
             }
@@ -490,13 +487,21 @@ public class CampRestGoal extends Goal {
         }
         this.firePos = fire;
         List<BlockPos> seats = new ArrayList<>();
-        for (Direction dir : Direction.Plane.HORIZONTAL) {
-            BlockPos around = fire.relative(dir);
-            BlockPos standable = standableCell(level, around, camp);
-            if (standable == null || occupied(level, standable)) {
-                continue;
+        // Площадка костра — 3×3: проверяем все восемь клеток по периметру,
+        // а не только четыре стороны света. На четырёх сторонах могут стоять
+        // декорации или проходить дорожка, хотя диагональные клетки свободны.
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                if (dx == 0 && dz == 0) {
+                    continue;
+                }
+                BlockPos around = fire.offset(dx, 0, dz);
+                BlockPos standable = standableCell(level, around, camp);
+                if (standable == null || occupied(level, standable)) {
+                    continue;
+                }
+                seats.add(standable);
             }
-            seats.add(standable);
         }
         seats.sort(Comparator.comparingDouble(pos -> pos.distSqr(this.npc.blockPosition())));
         return seats.isEmpty() ? null : seats.get(0);
