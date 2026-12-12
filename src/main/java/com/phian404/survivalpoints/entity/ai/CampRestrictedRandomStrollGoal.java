@@ -3,6 +3,8 @@ package com.phian404.survivalpoints.entity.ai;
 import com.phian404.survivalpoints.camp.CampManager;
 import com.phian404.survivalpoints.camp.layout.CampBorder;
 import com.phian404.survivalpoints.camp.model.CampRecord;
+import com.phian404.survivalpoints.camp.model.CampSchedule;
+import com.phian404.survivalpoints.entity.BaseGuardianEntity;
 import com.phian404.survivalpoints.entity.BaseSurvivorEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -27,8 +29,22 @@ public class CampRestrictedRandomStrollGoal extends RandomStrollGoal {
     }
 
     @Override
+    public boolean canUse() {
+        if (this.npc instanceof BaseGuardianEntity guardian
+                && this.npc.level() instanceof ServerLevel level
+                && CampSchedule.of(level) == CampSchedule.EVENING
+                && !guardian.isEveningRestWandering()) {
+            return false;
+        }
+        return super.canUse();
+    }
+
+    @Override
     public void start() {
         super.start();
+        if (eveningGuardWander()) {
+            this.npc.setWeaponHolstered(true);
+        }
         // RandomStrollGoal строит путь только в start(), поэтому проверять его
         // нужно после вызова super.start(), а не в canUse().
         if (!pathAllowed()) {
@@ -38,6 +54,12 @@ public class CampRestrictedRandomStrollGoal extends RandomStrollGoal {
 
     @Override
     public boolean canContinueToUse() {
+        if (this.npc instanceof BaseGuardianEntity guardian
+                && this.npc.level() instanceof ServerLevel level
+                && CampSchedule.of(level) == CampSchedule.EVENING
+                && !guardian.isEveningRestWandering()) {
+            return false;
+        }
         if (!super.canContinueToUse()) {
             return false;
         }
@@ -46,6 +68,22 @@ public class CampRestrictedRandomStrollGoal extends RandomStrollGoal {
             return false;
         }
         return true;
+    }
+
+    @Override
+    public void stop() {
+        super.stop();
+        if (this.npc instanceof BaseGuardianEntity guardian && guardian.isWeaponHolstered()) {
+            guardian.setWeaponHolstered(false);
+        }
+    }
+
+    /** Только выбранная вечерняя прогулка стража убирает оружие. */
+    private boolean eveningGuardWander() {
+        return this.npc instanceof BaseGuardianEntity guardian
+                && this.npc.level() instanceof ServerLevel level
+                && CampSchedule.of(level) == CampSchedule.EVENING
+                && guardian.isEveningRestWandering();
     }
 
     private boolean pathAllowed() {
