@@ -34,8 +34,9 @@ public class CampRestrictedRandomStrollGoal extends RandomStrollGoal {
     public boolean canUse() {
         if (this.npc instanceof BaseGuardianEntity guardian
                 && this.npc.level() instanceof ServerLevel level
-                && CampSchedule.of(level) == CampSchedule.EVENING
-                && !guardian.isEveningRestWandering()) {
+                && (CampSchedule.of(level) == CampSchedule.NIGHT
+                || CampSchedule.of(level) == CampSchedule.EVENING
+                && !guardian.isEveningRestWandering())) {
             return false;
         }
         return super.canUse();
@@ -64,8 +65,9 @@ public class CampRestrictedRandomStrollGoal extends RandomStrollGoal {
         }
         if (this.npc instanceof BaseGuardianEntity guardian
                 && this.npc.level() instanceof ServerLevel level
-                && CampSchedule.of(level) == CampSchedule.EVENING
-                && !guardian.isEveningRestWandering()) {
+                && (CampSchedule.of(level) == CampSchedule.NIGHT
+                || CampSchedule.of(level) == CampSchedule.EVENING
+                && !guardian.isEveningRestWandering())) {
             return false;
         }
         if (!super.canContinueToUse()) {
