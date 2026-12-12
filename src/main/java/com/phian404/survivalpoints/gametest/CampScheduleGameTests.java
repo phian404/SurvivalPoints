@@ -419,6 +419,59 @@ public class CampScheduleGameTests {
     }
 
     /**
+     * На рассвете страж не получает задачу калитки, пока не спустился с вышки.
+     *
+     * <p>Задача калитки приоритетнее поста. Если выдать её стражу, стоящему на
+     * настиле, он бросит лестницу и пойдёт к воротам напролом — скользит по
+     * краю и падает. Пока смена фазы не завершилась спуском, диспетчер обязан
+     * выбрать другого исполнителя.
+     */
+    @GameTest(template = "empty3x3x3", timeoutTicks = 700, batch = "campGateDutyDescent")
+    public static void guard_on_tower_keeps_descending_before_gate_duty(GameTestHelper helper) {
+        platform(helper, 7);
+        ServerLevel level = helper.getLevel();
+        BlockPos center = helper.absolutePos(new BlockPos(3, 1, 3));
+        BlockPos gatePos = helper.absolutePos(new BlockPos(3, 1, 0));
+        BlockPos towerPos = helper.absolutePos(new BlockPos(6, 4, 3));
+        level.setBlock(towerPos.below(), Blocks.STONE.defaultBlockState(), 3);
+        placeGate(level, gatePos, false);
+
+        CampRecord camp = freshCamp(helper, "gametest_gate_descent", center, 10, gatePos);
+        CampPost tower = new CampPost(CampPost.Type.TOWER, towerPos, 0.0F);
+        camp.addPost(tower);
+
+        level.setDayTime(NIGHT_TIME);
+        BaseGuardianEntity guard = spawnGuardian(helper, new BlockPos(6, 4, 3));
+        camp.assignGuardian(guard.getIdentityId(), tower);
+        guard.setCampId(camp.getId());
+        guard.setCampPostId(tower.getId());
+
+        pollUntil(helper, 150, "страж занял вышку", () -> {
+            level.setDayTime(DAY_TIME);
+            pollUntil(helper, 120, "на рассвете задача калитки не забирает стража с вышки", () -> {
+                level.setDayTime(DAY_TIME);
+                CampManager.tickCamps(level);
+                if (guard.getIdentityId().equals(CampManager.gateManager(camp).assignedTo())) {
+                    throw new IllegalStateException("страж на настиле получил задачу калитки: "
+                            + describeGuard(guard));
+                }
+                helper.succeed();
+            }, () -> {
+                level.setDayTime(DAY_TIME);
+                CampManager.tickCamps(level);
+                if (guard.getY() < towerPos.getY() - 1.2D) {
+                    throw new IllegalStateException("страж сошёл с настила до проверки: "
+                            + describeGuard(guard));
+                }
+            });
+        }, () -> {
+            if (postGoal(guard) == null || !postGoal(guard).isAtPost()) {
+                throw new IllegalStateException("страж не встал на вышку: " + describeGuard(guard));
+            }
+        });
+    }
+
+    /**
      * Открыв калитку утром, страж сразу уходит на пост снаружи.
      *
      * <p>Пост у ворот стоит за забором, поэтому после открытия страж должен

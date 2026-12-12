@@ -209,9 +209,14 @@ public final class CampGateManager {
         return free.get(level.random.nextInt(free.size()));
     }
 
-    /** Страж дежурит на вышке: снимать его с поста ради калитки нельзя. */
+    /** Страж дежурит или ещё спускается с вышки: снимать его ради калитки нельзя. */
     private static boolean onTowerDuty(CampRecord record, BaseSurvivorEntity npc,
                                        CampSchedule schedule) {
+        if (npc instanceof BaseGuardianEntity guard && guard.isLeavingTower()) {
+            // Смена фазы уже потребовала уйти вниз, но страж ещё на настиле.
+            // Задача калитки перебила бы спуск и повела его к воротам напролом.
+            return true;
+        }
         if (schedule != CampSchedule.NIGHT) {
             return false;
         }

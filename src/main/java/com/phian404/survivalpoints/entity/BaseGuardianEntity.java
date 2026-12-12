@@ -649,6 +649,25 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         return false;
     }
 
+    /**
+     * Страж ещё спускается с вышки после смены фазы.
+     *
+     * <p>Пока спуск не закончен, задачи нижних постов его не забирают: иначе
+     * гол калитки ведёт его к воротам напролом с настила, и он падает с края
+     * вместо лестницы.
+     */
+    public boolean isLeavingTower() {
+        if (!(this.level() instanceof ServerLevel level)) {
+            return false;
+        }
+        for (WrappedGoal wrapped : this.goalSelector.getAvailableGoals()) {
+            if (wrapped.getGoal() instanceof GuardPostGoal goal && goal.mustLeaveTower(level)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** Активен ли любой из боевых голов (меч, арбалет, отступление). */
     public boolean isCombatGoalActive() {
         return this.goalSelector.getRunningGoals()

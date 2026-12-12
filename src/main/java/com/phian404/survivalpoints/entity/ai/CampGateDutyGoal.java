@@ -81,6 +81,11 @@ public final class CampGateDutyGoal extends Goal {
         if (level == null || this.npc.getTarget() != null) {
             return false;
         }
+        if (this.npc instanceof BaseGuardianEntity guardian && guardian.isLeavingTower()) {
+            // Страж ещё на настиле после смены фазы: сначала спуск по лестнице,
+            // иначе гол тянет его к воротам напролом и он падает с края.
+            return false;
+        }
         UUID campId = this.npc.getCampId();
         if (campId == null) {
             return false;

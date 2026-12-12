@@ -341,6 +341,25 @@ public class GuardPostGoal extends Goal {
     }
 
     /**
+     * Страж ещё на настиле вышки, а смена уже требует быть внизу.
+     *
+     * <p>Пока он не спустился, задачи нижних постов его не забирают: гол
+     * калитки получает управление и ведёт стража к воротам напролом с настила —
+     * он медленно ходит по краю и падает вместо спуска по лестнице.
+     *
+     * @return {@code true}, пока смена фазы не завершилась спуском
+     */
+    public boolean mustLeaveTower(ServerLevel level) {
+        if (this.post == null || this.post.getType() != CampPost.Type.TOWER || this.phase == null) {
+            return false;
+        }
+        if (CampSchedule.of(level) == this.phase) {
+            return false;
+        }
+        return this.guardian.getY() > this.post.getPos().getY() - 1.2D;
+    }
+
+    /**
      * Дежурит ли страж сейчас на вышке: на текущую фазу выбран пост вышки и
      * страж стоит рядом с ним.
      *
