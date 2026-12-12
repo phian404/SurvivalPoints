@@ -28,6 +28,9 @@ public class CustomWeaponLayer<T extends LivingEntity, M extends HumanoidModel<T
 
     @Override
     public void render(PoseStack poseStack, MultiBufferSource buffer, int packedLight, T entity, float limbSwing, float limbSwingAmount, float partialTick, float ageInTicks, float netHeadYaw, float headPitch) {
+        if (entity instanceof BaseGuardianEntity guardian && guardian.isWeaponHolstered()) {
+            return;
+        }
         ItemStack itemstack = entity.getMainHandItem();
 
         if (!itemstack.isEmpty()) {
