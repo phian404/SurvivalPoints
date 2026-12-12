@@ -39,7 +39,7 @@ import java.util.UUID;
  *
  * <p>Страж вечером отдыхает по-своему: на каждую смену он выбирает одно из трёх
  * занятий — поспать в своей палатке, посидеть у костра, глядя на огонь, или
- * просто поблуждать по лагерю. Ночью он по-прежнему несёт службу на вышке.
+ * пройтись по нескольким точкам внутри двора. Ночью он по-прежнему несёт службу на вышке.
  *
  * <p>Место отдыха не хранится в лагере, а выводится из личности жителя:
  * детерминированный сдвиг вокруг центра лагеря, у каждого свой. Так соседи не
@@ -53,7 +53,7 @@ public class CampRestGoal extends Goal {
         TENT,
         /** Сесть рядом с костром и смотреть на огонь. */
         CAMPFIRE,
-        /** Ничего не выбирать: прогулка по лагерю берёт управление сама. */
+        /** Несколько коротких прогулок по безопасным точкам внутри двора. */
         WANDER
     }
 
@@ -191,7 +191,12 @@ public class CampRestGoal extends Goal {
                 this.phase = current;
                 this.tent = null;
                 this.spot = wanderSpot(level, camp);
-                return this.spot != null;
+                if (this.spot != null) {
+                    return true;
+                }
+                // Если двор перекрыт и достижимых маршрутов нет, не отдаём
+                // стража обычному RandomStrollGoal: он отдыхает в палатке.
+                this.mode = Mode.TENT;
             }
         }
         BlockPos restSpot = restSpot(level, camp);
@@ -298,7 +303,6 @@ public class CampRestGoal extends Goal {
         if (this.seated) {
             this.seated = false;
             this.npc.setPose(Pose.STANDING);
-            NpcLookHelper.releaseGaze(this.npc);
         }
         if (this.npc.getPose() == Pose.SLEEPING) {
             // Тело спало в палатке, а просыпается перед ней: якорь палатки —
