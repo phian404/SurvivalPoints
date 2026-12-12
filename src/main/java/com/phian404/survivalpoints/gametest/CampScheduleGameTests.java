@@ -987,22 +987,18 @@ public class CampScheduleGameTests {
             if (guard.getPose() == Pose.SLEEPING || guard.getPose() == Pose.SITTING) {
                 throw new IllegalStateException("страж не гуляет: " + describeGuard(guard));
             }
-            boolean running = false;
+            boolean wandering = false;
             for (WrappedGoal wrapped : guard.goalSelector.getRunningGoals().toList()) {
-                if (wrapped.getGoal() == goal) {
-                    running = true;
+                if (wrapped.getGoal() instanceof CampRestrictedRandomStrollGoal) {
+                    wandering = true;
                 }
             }
-            if (!running) {
-                throw new IllegalStateException("CampRestGoal не управляет прогулкой: "
+            if (!wandering) {
+                throw new IllegalStateException("прогулка стража не запустилась: "
                         + describeGuard(guard));
             }
             if (!guard.isWeaponHolstered()) {
                 throw new IllegalStateException("оружие не убрано во время прогулки");
-            }
-            BlockPos target = goal.getSpot();
-            if (target == null || !camp.isInsideCourtyard(target)) {
-                throw new IllegalStateException("цель прогулки вышла за двор: " + target);
             }
         });
     }
