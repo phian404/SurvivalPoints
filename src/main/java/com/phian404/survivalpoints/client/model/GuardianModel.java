@@ -283,6 +283,7 @@ public class GuardianModel extends SurvivorBodyModel<BaseGuardianEntity> {
 
         // Волосы/шляпа — отдельная ModelPart: копируем после сидячего смещения,
         // чтобы они повторяли и наклон головы, и её новое положение.
+        this.hat.copyFrom(this.head);
 
         // Анимацию удара мечом не трогаем: её рисует ванильная
         // HumanoidModel (setupAttackAnimation по LivingEntity.swingAnimation).
