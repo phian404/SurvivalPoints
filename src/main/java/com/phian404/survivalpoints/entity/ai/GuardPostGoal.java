@@ -245,8 +245,28 @@ public class GuardPostGoal extends Goal {
     @Override
     public void tick() {
         if (this.descending) {
-            if (!(this.guardian.level() instanceof ServerLevel level) || !this.descendStep(level)) {
+            if (!(this.guardian.level() instanceof ServerLevel level)) {
                 this.descending = false;
+                this.abandoned = true;
+                return;
+            }
+            if (!this.descendStep(level)) {
+                this.descending = false;
+                // false означает либо успешное достижение земли, либо
+                // исчерпание попытки. В обоих случаях этот экземпляр поста
+                // должен завершиться: повторный startDescent() каждый тик
+                // сбрасывал таймер и навсегда удерживал MOVE.
+                this.abandoned = true;
+                boolean landed = this.guardian.onGround()
+                        && (this.ladderBase == null
+                        || this.guardian.getY() <= this.ladderBase.getY() + 0.2D);
+                if (!landed && this.post != null
+                        && this.post.getType() == CampPost.Type.TOWER) {
+                    this.failedTowerId = this.post.getId();
+                    this.failedTowerPhase = this.phase;
+                    this.failedTowerDay = dayNumber();
+                    this.retryAtTick = this.guardian.tickCount + TOWER_RETRY_TICKS;
+                }
             }
             return;
         }
