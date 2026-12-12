@@ -81,6 +81,12 @@ public final class CampGateDutyGoal extends Goal {
         if (level == null || this.npc.getTarget() != null) {
             return false;
         }
+        if (this.npc instanceof BaseGuardianEntity guardian
+                && guardian.isEveningRestSelected()) {
+            // Отдых стража имеет приоритет над задачами калитки, включая
+            // вечернюю прогулку, для которой CampRestGoal не занимает MOVE.
+            return false;
+        }
         if (this.npc instanceof BaseGuardianEntity guardian && guardian.isLeavingTower()) {
             // Страж ещё на настиле после смены фазы: сначала спуск по лестнице,
             // иначе гол тянет его к воротам напролом и он падает с края.
@@ -124,6 +130,10 @@ public final class CampGateDutyGoal extends Goal {
     @Override
     public boolean canContinueToUse() {
         if (this.task == null || this.manager == null) {
+            return false;
+        }
+        if (this.npc instanceof BaseGuardianEntity guardian
+                && guardian.isEveningRestSelected()) {
             return false;
         }
         NpcTaskController controller = CampManager.taskController(this.npc.getIdentityId());
