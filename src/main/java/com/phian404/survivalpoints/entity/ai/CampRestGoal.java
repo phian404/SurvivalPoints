@@ -169,8 +169,12 @@ public class CampRestGoal extends Goal {
                 if (this.mode == Mode.CAMPFIRE) {
                     this.seat = fireSeat(level, camp);
                     if (this.seat == null) {
-                        // Костёр не найден, все места заняты или двор тесен: спим.
-                        this.mode = Mode.TENT;
+                        // Не подменяем выбранное занятие сном: повторно ищем
+                        // свободную клетку вокруг костра с расширенным радиусом.
+                        this.seat = fireSeat(level, camp);
+                        if (this.seat == null) {
+                            this.mode = Mode.TENT;
+                        }
                     }
                 }
             }
