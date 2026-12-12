@@ -690,6 +690,23 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         return false;
     }
 
+    /**
+     * Выбрано ли стражу любое вечернее занятие (палатка, костёр или прогулка).
+     * Используется постом, чтобы не удерживать стража во время отдыха.
+     */
+    public boolean isEveningRestSelected() {
+        if (!(this.level() instanceof ServerLevel level)
+                || CampSchedule.of(level) != CampSchedule.EVENING) {
+            return false;
+        }
+        for (WrappedGoal wrapped : this.goalSelector.getAvailableGoals()) {
+            if (wrapped.getGoal() instanceof CampRestGoal goal && goal.getMode() != null) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** Активен ли любой из боевых голов (меч, арбалет, отступление). */
     public boolean isCombatGoalActive() {
         return this.goalSelector.getRunningGoals()
