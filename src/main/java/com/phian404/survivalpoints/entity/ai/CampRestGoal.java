@@ -98,6 +98,8 @@ public class CampRestGoal extends Goal {
     @Nullable
     private BlockPos seat;
     private boolean seated;
+    /** Убирал ли этот конкретный экземпляр Goal оружие стража. */
+    private boolean weaponHolsteredByThisGoal;
     private boolean arrived;
     private int repathTicks;
     private int walkingTicks;
@@ -196,9 +198,9 @@ public class CampRestGoal extends Goal {
         this.repathTicks = 0;
         this.walkingTicks = 0;
         this.stallTicks = 0;
-        if (this.eveningOnly) {
-            // Предмет остаётся в экипировке: убираем только его визуальный слой,
-            // чтобы не потерять оружие при сохранении мира или прерывании goal.
+        this.weaponHolsteredByThisGoal = this.eveningOnly;
+        if (this.weaponHolsteredByThisGoal) {
+            // Предмет остаётся в экипировке: убираем только его визуальный слой.
             this.npc.setWeaponHolstered(true);
         }
         if (!this.eveningOnly && this.phase == CampSchedule.NIGHT
@@ -275,7 +277,12 @@ public class CampRestGoal extends Goal {
     @Override
     public void stop() {
         this.npc.getNavigation().stop();
-        this.npc.setWeaponHolstered(false);
+        // Goal не должен снимать визуальное состояние, установленное другой
+        // целью отдыха (например, вечерней прогулкой стража).
+        if (this.weaponHolsteredByThisGoal) {
+            this.npc.setWeaponHolstered(false);
+            this.weaponHolsteredByThisGoal = false;
+        }
         this.npc.setWeaponRaised(false);
         NpcLookHelper.releaseGaze(this.npc);
         if (this.seated) {
