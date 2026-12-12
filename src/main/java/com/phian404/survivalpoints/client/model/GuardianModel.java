@@ -260,7 +260,7 @@ public class GuardianModel extends SurvivorBodyModel<BaseGuardianEntity> {
         // подвешенным. Смещение одинаковое для всех основных частей, поэтому
         // стыки корпуса, головы и конечностей сохраняются.
         if (entity.getPose() == Pose.SITTING) {
-            final float seatedDrop = 11.0F;
+            final float seatedDrop = 10.0F; // Raise the seated model by 1 px.
             this.head.y += seatedDrop;
             this.body.y += seatedDrop;
             this.rightArm.y += seatedDrop;
@@ -273,8 +273,8 @@ public class GuardianModel extends SurvivorBodyModel<BaseGuardianEntity> {
             this.leftLeg.xRot = -1.5F;
             this.rightLeg.yRot = 0.0F;
             this.leftLeg.yRot = 0.0F;
-            this.rightArm.xRot = -1.1F;
-            this.leftArm.xRot = -1.1F;
+            this.rightArm.xRot = -0.2618F; // 15 degrees forward from the relaxed vertical pose.
+            this.leftArm.xRot = -0.2618F;
             this.rightArm.yRot = 0.0F;
             this.leftArm.yRot = 0.0F;
             this.rightArm.zRot = 0.12F;
