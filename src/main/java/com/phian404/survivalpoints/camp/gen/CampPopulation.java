@@ -286,19 +286,25 @@ public final class CampPopulation {
         return !placed.contains(pos);
     }
 
-    /** Клетка проходима: свободны ноги и голова, под ними твёрдая опора. */
-    private static boolean isStandable(ServerLevel level, BlockPos pos, BaseSurvivorEntity entity) {
+    /** Базовая проверка клетки: свободны ноги и голова, под ними твёрдая опора. */
+    private static boolean isStandable(ServerLevel level, BlockPos pos) {
         BlockState feet = level.getBlockState(pos);
         BlockState head = level.getBlockState(pos.above());
         if (feet.blocksMotion() || head.blocksMotion()
                 || !feet.getFluidState().isEmpty() || !head.getFluidState().isEmpty()) {
             return false;
         }
-        if (!level.getBlockState(pos.below()).blocksMotion()) {
+        return level.getBlockState(pos.below()).blocksMotion();
+    }
+
+    /**
+     * Проверка позиции для конкретной сущности: базовые условия плюс полный
+     * габарит её хитбокса. Используется при поиске места для стража у поста.
+     */
+    private static boolean isStandable(ServerLevel level, BlockPos pos, BaseSurvivorEntity entity) {
+        if (!isStandable(level, pos)) {
             return false;
         }
-        // Проверяем реальный хитбокс NPC, а не только центральные клетки ног
-        // и головы. Иначе соседняя стена/стойка может пересекать плечо или корпус.
         double dx = pos.getX() + 0.5D - entity.getX();
         double dy = pos.getY() - entity.getY();
         double dz = pos.getZ() + 0.5D - entity.getZ();
