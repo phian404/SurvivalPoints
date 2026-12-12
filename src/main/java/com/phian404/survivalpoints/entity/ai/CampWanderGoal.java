@@ -5,6 +5,7 @@ import com.phian404.survivalpoints.camp.CampTuning;
 import com.phian404.survivalpoints.camp.farm.CampFarmManager;
 import com.phian404.survivalpoints.camp.model.CampModuleSlot;
 import com.phian404.survivalpoints.camp.model.CampRecord;
+import com.phian404.survivalpoints.camp.model.CampSchedule;
 import com.phian404.survivalpoints.entity.BaseSurvivorEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -100,6 +101,13 @@ public class CampWanderGoal extends Goal {
         if (this.npc.level().isClientSide || !(this.npc.level() instanceof ServerLevel level)) {
             return false;
         }
+        // Свободная прогулка — дневное занятие. Вечером и ночью управление
+        // должно перейти CampRestGoal, иначе уже начатый маршрут удерживает MOVE
+        // (оба goal имеют одинаковый приоритет) и житель не доходит до палатки.
+        if (CampSchedule.of(level) != CampSchedule.DAY) {
+            this.lastDecision = "SCHEDULE_REST";
+            return false;
+        }
         this.lastAttemptTick = level.getGameTime();
         this.lastTarget = null;
         this.lastPathNodes = -1;
@@ -171,8 +179,9 @@ public class CampWanderGoal extends Goal {
 
     @Override
     public boolean canContinueToUse() {
-        if ((this.pauseTicks > 0 && !this.exitInProgress) || this.npc.level().isClientSide
-                || !(this.npc.level() instanceof ServerLevel level)) {
+        if (this.npc.level().isClientSide || !(this.npc.level() instanceof ServerLevel level)
+                || CampSchedule.of(level) != CampSchedule.DAY
+                || (this.pauseTicks > 0 && !this.exitInProgress)) {
             return false;
         }
         CampRecord camp = camp(level);
