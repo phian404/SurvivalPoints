@@ -138,7 +138,21 @@ public class CampScheduleGameTests {
                 level.setDayTime(EVENING_TIME);
                 // Вечером пост освобождается: страж отдыхает до начала
                 // ночной смены, а не занимает вышку заранее.
-                pollUntil(helper, 400, "вечером страж ушёл отдыхать", helper::succeed, () -> {
+                pollUntil(helper, 400, "вечером страж ушёл отдыхать", () -> {
+                    // С окончанием вечера выбранное занятие завершается,
+                    // оружие возвращается, и страж снова занимает ночной пост.
+                    level.setDayTime(NIGHT_TIME);
+                    pollUntil(helper, 400, "ночью страж вернулся на вышку", helper::succeed, () -> {
+                        if (postGoal(guard) == null) {
+                            throw new IllegalStateException("ночной пост не возобновился: "
+                                    + describeGuard(guard));
+                        }
+                        requireInCell(guard, towerPos, "ночью после отдыха");
+                        if (guard.isWeaponHolstered()) {
+                            throw new IllegalStateException("оружие осталось убранным на посту");
+                        }
+                    });
+                }, () -> {
                     if (postGoal(guard) != null) {
                         throw new IllegalStateException("страж остался на посту вечером: "
                                 + describeGuard(guard));
