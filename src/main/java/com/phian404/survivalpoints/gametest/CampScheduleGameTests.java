@@ -133,14 +133,20 @@ public class CampScheduleGameTests {
             // Ночь: вышка.
             pollUntil(helper, 400, "ночью страж на вышке", () -> {
                 level.setDayTime(EVENING_TIME);
-                // Вечер: страж уже держит вышку — на пост он поднимается с
-                // сумерек, чтобы не искать дорогу в темноте.
-                pollUntil(helper, 400, "вечером страж на вышке", helper::succeed, () -> {
-                    if (postGoal(guard) == null) {
-                        throw new IllegalStateException("вечером страж ушёл с поста: "
+                // Вечером пост освобождается: страж отдыхает до начала
+                // ночной смены, а не занимает вышку заранее.
+                pollUntil(helper, 400, "вечером страж ушёл отдыхать", helper::succeed, () -> {
+                    if (postGoal(guard) != null) {
+                        throw new IllegalStateException("страж остался на посту вечером: "
                                 + describeGuard(guard));
                     }
-                    requireInCell(guard, towerPos, "вечером");
+                    if (restGoal(guard) == null) {
+                        throw new IllegalStateException("вечерний отдых не запустился: "
+                                + describeGuard(guard));
+                    }
+                    if (!guard.isWeaponHolstered()) {
+                        throw new IllegalStateException("оружие не убрано на отдыхе");
+                    }
                 });
             }, () -> requireInCell(guard, towerPos, "ночью"));
         }, () -> requireInCell(guard, gatePos, "днём"));
@@ -908,6 +914,9 @@ public class CampScheduleGameTests {
             if (!NpcLookHelper.isFacingBlock(guard, fire, 45.0F)) {
                 throw new IllegalStateException("страж не смотрит на костёр: " + describeGuard(guard));
             }
+            if (!guard.isWeaponHolstered()) {
+                throw new IllegalStateException("оружие не убрано у костра");
+            }
         });
     }
 
@@ -935,15 +944,21 @@ public class CampScheduleGameTests {
                 if (guard.getPose() == Pose.SLEEPING || guard.noPhysics) {
                     throw new IllegalStateException("страж не проснулся: " + describeGuard(guard));
                 }
+                if (guard.isWeaponHolstered()) {
+                    throw new IllegalStateException("оружие осталось убранным после пробуждения");
+                }
             });
         }, () -> {
             if (guard.getPose() != Pose.SLEEPING || goal.getMode() != CampRestGoal.Mode.TENT) {
                 throw new IllegalStateException("страж не спит: " + describeGuard(guard));
             }
+            if (!guard.isWeaponHolstered()) {
+                throw new IllegalStateException("оружие не убрано перед сном");
+            }
         });
     }
 
-    /** Выбор «блуждать»: пост не забирает стража, работает обычная прогулка. */
+    /** Выбор «блуждать»: страж гуляет по двору под управлением CampRestGoal. */
     @GameTest(template = "empty3x3x3", timeoutTicks = 700, batch = "campRestWander")
     public static void guard_rest_wander_skips_post(GameTestHelper helper) {
         platform(helper, 7);
@@ -972,15 +987,22 @@ public class CampScheduleGameTests {
             if (guard.getPose() == Pose.SLEEPING || guard.getPose() == Pose.SITTING) {
                 throw new IllegalStateException("страж не гуляет: " + describeGuard(guard));
             }
-            boolean wandering = false;
+            boolean running = false;
             for (WrappedGoal wrapped : guard.goalSelector.getRunningGoals().toList()) {
-                if (wrapped.getGoal() instanceof CampRestrictedRandomStrollGoal) {
-                    wandering = true;
+                if (wrapped.getGoal() == goal) {
+                    running = true;
                 }
             }
-            if (!wandering) {
-                throw new IllegalStateException("прогулка стража не запустилась: "
+            if (!running) {
+                throw new IllegalStateException("CampRestGoal не управляет прогулкой: "
                         + describeGuard(guard));
+            }
+            if (!guard.isWeaponHolstered()) {
+                throw new IllegalStateException("оружие не убрано во время прогулки");
+            }
+            BlockPos target = goal.getSpot();
+            if (target == null || !camp.isInsideCourtyard(target)) {
+                throw new IllegalStateException("цель прогулки вышла за двор: " + target);
             }
         });
     }
