@@ -177,7 +177,10 @@ public final class CampTents {
                     level.setBlock(ground, Blocks.GRASS_BLOCK.defaultBlockState(), Block.UPDATE_ALL);
                 }
                 BlockState plant = level.getBlockState(ground.above());
-                if (plant.is(BlockTags.REPLACEABLE_BY_TREES) || plant.is(Blocks.SNOW)) {
+                if (plant.is(BlockTags.REPLACEABLE_BY_TREES)
+                        || plant.is(BlockTags.FLOWERS)
+                        || plant.is(BlockTags.TALL_FLOWERS)
+                        || plant.is(Blocks.SNOW)) {
                     level.setBlock(ground.above(), Blocks.AIR.defaultBlockState(),
                             Block.UPDATE_CLIENTS);
                 }
