@@ -445,7 +445,12 @@ public class CampRestGoal extends Goal {
         if (this.forcedMode != null) {
             return this.forcedMode;
         }
-        return switch (this.npc.getRandom().nextInt(3)) {
+        // Распределяем занятия по UUID и игровому дню. Это сохраняет
+        // вариативность между днями, но не допускает ситуации, когда все
+        // жители лагеря случайно выбирают палатку в один и тот же вечер.
+        long identity = this.npc.getIdentityId().getLeastSignificantBits();
+        int choice = Math.floorMod(Long.hashCode(identity ^ (this.modeDay * 0x9E3779B97F4A7C15L)), 3);
+        return switch (choice) {
             case 0 -> Mode.CAMPFIRE;
             case 1 -> Mode.WANDER;
             default -> Mode.TENT;
