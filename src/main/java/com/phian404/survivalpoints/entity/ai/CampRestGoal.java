@@ -10,6 +10,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Pose;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -350,9 +351,29 @@ public class CampRestGoal extends Goal {
                 this.npc.yBodyRot = yaw;
                 this.npc.yBodyRotO = yaw;
             }
-            NpcLookHelper.lookAt(this.npc,
-                    this.firePos.getX() + 0.5D, this.firePos.getY() + 1.0D,
-                    this.firePos.getZ() + 0.5D);
+            // While seated, a nearby visible player takes precedence over
+            // the fire. aimGaze is updated every tick and interpolated by the
+            // entity, so the head turns independently without rotating the torso.
+            Player lookTarget = null;
+            double nearestPlayerSqr = 6.0D * 6.0D;
+            for (Player player : this.npc.level().getEntitiesOfClass(
+                    Player.class, this.npc.getBoundingBox().inflate(6.0D, 3.0D, 6.0D),
+                    candidate -> candidate.isAlive() && !candidate.isSpectator()
+                            && this.npc.hasLineOfSight(candidate))) {
+                double distanceSqr = this.npc.distanceToSqr(player);
+                if (distanceSqr < nearestPlayerSqr) {
+                    nearestPlayerSqr = distanceSqr;
+                    lookTarget = player;
+                }
+            }
+            if (lookTarget != null) {
+                net.minecraft.world.phys.Vec3 eyes = lookTarget.getEyePosition();
+                NpcLookHelper.lookAt(this.npc, eyes.x, eyes.y, eyes.z);
+            } else {
+                NpcLookHelper.lookAt(this.npc,
+                        this.firePos.getX() + 0.5D, this.firePos.getY() + 1.0D,
+                        this.firePos.getZ() + 0.5D);
+            }
         }
     }
 
