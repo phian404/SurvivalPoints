@@ -26,7 +26,9 @@ public class CampRestrictedRandomStrollGoal extends RandomStrollGoal {
     private boolean eveningRestWalk;
 
     public CampRestrictedRandomStrollGoal(BaseSurvivorEntity npc, double speedModifier) {
-        super(npc, speedModifier);
+        // Не блокируем вечернюю прогулку по noActionTime: страж может долго стоять на посту,
+        // и стандартный RandomStrollGoal после этого навсегда откажется выбирать маршрут.
+        super(npc, speedModifier, 120, false);
         this.npc = npc;
     }
 
@@ -45,12 +47,13 @@ public class CampRestrictedRandomStrollGoal extends RandomStrollGoal {
     @Override
     public void start() {
         super.start();
-        this.eveningRestWalk = eveningGuardWander();
+        // RandomStrollGoal строит путь только в start(), поэтому проверяем его
+        // после super.start(). Оружие убираем только если маршрут действительно
+        // допустим: иначе Goal немедленно завершится и даст заметный flicker.
+        this.eveningRestWalk = eveningGuardWander() && pathAllowed();
         if (this.eveningRestWalk) {
             this.npc.setWeaponHolstered(true);
         }
-        // RandomStrollGoal строит путь только в start(), поэтому проверять его
-        // нужно после вызова super.start(), а не в canUse().
         if (!pathAllowed()) {
             this.npc.getNavigation().stop();
         }
