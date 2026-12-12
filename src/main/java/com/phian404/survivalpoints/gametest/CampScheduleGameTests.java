@@ -1,6 +1,8 @@
 package com.phian404.survivalpoints.gametest;
 
 import com.phian404.survivalpoints.camp.CampManager;
+import com.phian404.survivalpoints.camp.CampTents;
+import com.phian404.survivalpoints.camp.block.TentBlock;
 import com.phian404.survivalpoints.camp.gen.CampStructurePlacer;
 import com.phian404.survivalpoints.camp.layout.CampBorder;
 import com.phian404.survivalpoints.camp.model.CampPoi;
@@ -18,6 +20,7 @@ import com.phian404.survivalpoints.entity.ai.NpcLookHelper;
 import com.phian404.survivalpoints.entity.ai.FarmerStandWorkGoal;
 import com.phian404.survivalpoints.entity.ai.GuardPostGoal;
 import com.phian404.survivalpoints.entity.role.SurvivorProfession;
+import com.phian404.survivalpoints.init.ModBlocks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
@@ -936,8 +939,12 @@ public class CampScheduleGameTests {
         BlockPos center = helper.absolutePos(new BlockPos(3, 1, 3));
         CampRecord camp = freshCamp(helper, "gametest_rest_sleep", center, 8,
                 helper.absolutePos(new BlockPos(0, 1, 0)));
+        BlockPos tent = helper.absolutePos(new BlockPos(5, 1, 3));
+        level.setBlock(tent, ModBlocks.TENT_BLACK.get().defaultBlockState()
+                .setValue(TentBlock.FACING, Direction.NORTH), 3);
         BaseGuardianEntity guard = spawnGuardian(helper, new BlockPos(1, 1, 1));
         guard.setCampId(camp.getId());
+        CampTents.assign(level, camp, guard.getIdentityId());
         CampRestGoal goal = restGoalAny(guard);
         if (goal == null) {
             throw new IllegalStateException("CampRestGoal не зарегистрирован у стража");
@@ -961,6 +968,9 @@ public class CampScheduleGameTests {
             }
             if (!guard.isWeaponHolstered()) {
                 throw new IllegalStateException("оружие не убрано перед сном");
+            }
+            if (!tent.equals(CampTents.tentFor(level, camp, guard.getIdentityId()))) {
+                throw new IllegalStateException("стражу не назначена тестовая палатка");
             }
         });
     }
