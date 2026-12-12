@@ -459,6 +459,15 @@ public class CampRestGoal extends Goal {
         };
     }
 
+    /** Режим конкретного вечера; не возвращает устаревший выбор прошлых суток. */
+    public Mode modeForDay(long day) {
+        if (this.forcedMode != null) {
+            return this.forcedMode;
+        }
+        return this.modeDay == day && this.mode != null
+                ? this.mode : modeFor(this.npc.getIdentityId(), day);
+    }
+
     /**
      * Ближайшее свободное место рядом с костром лагеря.
      *
