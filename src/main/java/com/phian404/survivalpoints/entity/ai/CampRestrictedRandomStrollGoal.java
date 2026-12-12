@@ -23,6 +23,9 @@ public class CampRestrictedRandomStrollGoal extends RandomStrollGoal {
 
     private final BaseSurvivorEntity npc;
 
+    /** Эта прогулка выбрана как вечерний отдых и должна завершиться к ночной смене. */
+    private boolean eveningRestWalk;
+
     public CampRestrictedRandomStrollGoal(BaseSurvivorEntity npc, double speedModifier) {
         super(npc, speedModifier);
         this.npc = npc;
@@ -42,7 +45,8 @@ public class CampRestrictedRandomStrollGoal extends RandomStrollGoal {
     @Override
     public void start() {
         super.start();
-        if (eveningGuardWander()) {
+        this.eveningRestWalk = eveningGuardWander();
+        if (this.eveningRestWalk) {
             this.npc.setWeaponHolstered(true);
         }
         // RandomStrollGoal строит путь только в start(), поэтому проверять его
@@ -54,6 +58,11 @@ public class CampRestrictedRandomStrollGoal extends RandomStrollGoal {
 
     @Override
     public boolean canContinueToUse() {
+        if (this.eveningRestWalk
+                && (!(this.npc.level() instanceof ServerLevel level)
+                || CampSchedule.of(level) != CampSchedule.EVENING)) {
+            return false;
+        }
         if (this.npc instanceof BaseGuardianEntity guardian
                 && this.npc.level() instanceof ServerLevel level
                 && CampSchedule.of(level) == CampSchedule.EVENING
@@ -73,6 +82,7 @@ public class CampRestrictedRandomStrollGoal extends RandomStrollGoal {
     @Override
     public void stop() {
         super.stop();
+        this.eveningRestWalk = false;
         if (this.npc instanceof BaseGuardianEntity guardian && guardian.isWeaponHolstered()) {
             guardian.setWeaponHolstered(false);
         }
