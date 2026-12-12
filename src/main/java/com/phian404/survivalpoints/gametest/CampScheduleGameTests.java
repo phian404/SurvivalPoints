@@ -833,32 +833,25 @@ public class CampScheduleGameTests {
 
     // ==================== вечерний отдых ====================
 
-    /** Не работавший житель вечером продолжает блуждать, а не идёт к палатке. */
-    @GameTest(template = "empty3x3x3", timeoutTicks = 700, batch = "campRestIdle")
-    public static void idle_civilian_keeps_wandering_in_evening(GameTestHelper helper) {
+    /** Не работавший житель тоже отдыхает вечером: отдых не зависит от факта работы. */
+    @GameTest(template = "empty3x3x3", timeoutTicks = 700, batch = "campRestUnworked")
+    public static void unworked_civilian_rests_in_evening(GameTestHelper helper) {
         platform(helper, 7);
         ServerLevel level = helper.getLevel();
         level.setDayTime(DAY_TIME);
         BlockPos center = helper.absolutePos(new BlockPos(3, 1, 3));
-        CampRecord camp = freshCamp(helper, "gametest_rest_idle", center, 8,
+        CampRecord camp = freshCamp(helper, "gametest_rest_unworked", center, 8,
                 helper.absolutePos(new BlockPos(0, 1, 0)));
         BaseSurvivorNpcEntity npc = spawnNpc(helper, new BlockPos(1, 1, 1));
         npc.setCampId(camp.getId());
         level.setDayTime(REST_EVENING_TIME);
 
-        pollUntil(helper, 400, "не работавший житель гуляет вечером", () -> { CampManager.removeCamp(level, camp.getId()); helper.succeed(); }, () -> {
-            if (restGoal(npc) != null) {
-                throw new IllegalStateException("не работавший житель ушёл к палатке: "
-                        + describe(npc));
-            }
-            boolean wandering = false;
-            for (WrappedGoal wrapped : npc.goalSelector.getRunningGoals().toList()) {
-                if (wrapped.getGoal() instanceof CampWanderGoal) {
-                    wandering = true;
-                }
-            }
-            if (!wandering) {
-                throw new IllegalStateException("прогулка не запустилась: " + describe(npc));
+        pollUntil(helper, 400, "не работавший житель ушёл отдыхать", () -> {
+            CampManager.removeCamp(level, camp.getId());
+            helper.succeed();
+        }, () -> {
+            if (restGoal(npc) == null) {
+                throw new IllegalStateException("гол отдыха не запустился: " + describe(npc));
             }
         });
     }
