@@ -164,9 +164,12 @@ public class CampRestGoal extends Goal {
                 this.mode = chooseMode();
                 this.firePos = null;
                 this.seat = null;
-                if (this.mode == Mode.CAMPFIRE && fireSeat(level, camp) == null) {
-                    // Костёр не найден, все места заняты или двор тесен: спим.
-                    this.mode = Mode.TENT;
+                if (this.mode == Mode.CAMPFIRE) {
+                    this.seat = fireSeat(level, camp);
+                    if (this.seat == null) {
+                        // Костёр не найден, все места заняты или двор тесен: спим.
+                        this.mode = Mode.TENT;
+                    }
                 }
             }
             if (this.mode == Mode.WANDER) {
@@ -174,6 +177,7 @@ public class CampRestGoal extends Goal {
                 this.phase = current;
                 return false;
             }
+        }
         BlockPos restSpot = restSpot(level, camp);
         if (restSpot == null) {
             return false;
@@ -182,7 +186,6 @@ public class CampRestGoal extends Goal {
         this.spot = this.mode == Mode.CAMPFIRE && this.seat != null ? this.seat : restSpot;
         return true;
     }
-
     @Override
     public void start() {
         this.arrived = false;
