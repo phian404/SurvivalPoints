@@ -257,9 +257,11 @@ public class GuardPostGoal extends Goal {
                 // должен завершиться: повторный startDescent() каждый тик
                 // сбрасывал таймер и навсегда удерживал MOVE.
                 this.abandoned = true;
+                double groundThreshold = this.ladderBase != null
+                        ? this.ladderBase.getY() + 0.8D
+                        : this.post != null ? this.post.getPos().getY() - 1.2D : Double.NEGATIVE_INFINITY;
                 boolean landed = this.guardian.onGround()
-                        && (this.ladderBase == null
-                        || this.guardian.getY() <= this.ladderBase.getY() + 0.2D);
+                        && this.guardian.getY() <= groundThreshold;
                 if (!landed && this.post != null
                         && this.post.getType() == CampPost.Type.TOWER) {
                     this.failedTowerId = this.post.getId();
