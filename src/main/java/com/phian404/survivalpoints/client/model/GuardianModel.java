@@ -48,9 +48,10 @@ public class GuardianModel extends SurvivorBodyModel<BaseGuardianEntity> {
 
         // Поза арбалета определяется предметом в руке, а не состоянием:
         // предмет доступен клиенту и не зависит от синхронизации enum.
-        boolean currentCharging = entity.isCharging();
-        boolean currentEating = entity.getMainHandItem().is(Items.BREAD);
-        boolean holdingCrossbow = entity.getMainHandItem().is(Items.CROSSBOW);
+        boolean holstered = entity.isWeaponHolstered();
+        boolean currentCharging = !holstered && entity.isCharging();
+        boolean currentEating = !holstered && entity.getMainHandItem().is(Items.BREAD);
+        boolean holdingCrossbow = !holstered && entity.getMainHandItem().is(Items.CROSSBOW);
 
         float chargeProgress = entity.getCrossbowChargeProgress();
         if (holdingCrossbow && !currentEating) {
@@ -89,7 +90,7 @@ public class GuardianModel extends SurvivorBodyModel<BaseGuardianEntity> {
 
         // Перезарядка NPC использует только нативную процедурную позу.
         float reloadWeight = 0.0F;
-        if (!currentEating && NpcGuns.isGun(entity.getMainHandItem())) {
+        if (!holstered && !currentEating && NpcGuns.isGun(entity.getMainHandItem())) {
             NpcReloadAnimation.Pose reloadPose = NpcReloadAnimation.getPose(
                     entity, Minecraft.getInstance().getFrameTime());
             float weight = reloadPose.weight();
@@ -172,20 +173,20 @@ public class GuardianModel extends SurvivorBodyModel<BaseGuardianEntity> {
         // Поза натягивания арбалета уже выставлена выше и должна остаться:
         // общая поза «оружие к плечу» перезаписывает обе руки и гасит
         // движение левой руки к тетиве.
-        if (!currentEating && !currentCharging && reloadWeight <= 0.001F
+        if (!holstered && !currentEating && !currentCharging && reloadWeight <= 0.001F
                 && !NpcGuns.isGun(entity.getMainHandItem())) {
             applyWeaponAim(entity, netHeadYaw, headPitch);
         }
 
-        boolean weaponPoseActive = entity.isWeaponRaised()
-                || NpcGuns.isReloading(entity);
+        boolean weaponPoseActive = !holstered && (entity.isWeaponRaised()
+                || NpcGuns.isReloading(entity));
 
         // Фактическое прицеливание TaCZ, а не наша визуальная поза: poseRaised
         // может оставаться поднятым в подготовительном отходе, но прицельную
         // позу aim_upper страж принимает только при реальном прицеле.
-        boolean taczAiming = NpcGuns.isAiming(entity);
+        boolean taczAiming = !holstered && NpcGuns.isAiming(entity);
         float nativeAimBlendWeight = -1.0F;
-        if (!currentEating && reloadWeight <= 0.001F
+        if (!holstered && !currentEating && reloadWeight <= 0.001F
                 && NpcGuns.isGun(entity.getMainHandItem())) {
             nativeAimBlendWeight = NativeGunAimPose.applyBlended(
                     entity, this, this.head.xRot, Minecraft.getInstance().getFrameTime(),
@@ -232,7 +233,8 @@ public class GuardianModel extends SurvivorBodyModel<BaseGuardianEntity> {
         // за спину. Для каждой руки сохраняем собственный offset исходной позы
         // ванильного/TaCZ хвата и ограничиваем только добавку от поворота головы.
         // Боевой прицел, заряд арбалета, перезарядка и еда остаются нетронутыми.
-        boolean holdingYawLimitedWeapon = holdingCrossbow || NpcGuns.isGun(entity.getMainHandItem());
+        boolean holdingYawLimitedWeapon = !holstered
+                && (holdingCrossbow || NpcGuns.isGun(entity.getMainHandItem()));
         if (holdingYawLimitedWeapon && !currentCharging && !currentEating
                 && !entity.isCombatGoalActive()
                 && !entity.isWeaponRaised() && !entity.isFacingTarget()
