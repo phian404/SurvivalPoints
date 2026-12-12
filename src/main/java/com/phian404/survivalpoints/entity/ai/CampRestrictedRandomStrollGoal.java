@@ -1,7 +1,6 @@
 package com.phian404.survivalpoints.entity.ai;
 
 import com.phian404.survivalpoints.camp.CampManager;
-import com.phian404.survivalpoints.camp.layout.CampBorder;
 import com.phian404.survivalpoints.camp.model.CampRecord;
 import com.phian404.survivalpoints.camp.model.CampSchedule;
 import com.phian404.survivalpoints.entity.BaseGuardianEntity;
@@ -121,8 +120,8 @@ public class CampRestrictedRandomStrollGoal extends RandomStrollGoal {
     /** Свободная прогулка не выводит жителя за забор: цель остаётся во дворе. */
     private static boolean wanderTargetInside(CampRecord camp, Path path) {
         BlockPos target = path.getTarget();
-        BlockPos center = camp.getCenter();
-        return CampBorder.inside(target.getX() - center.getX(), target.getZ() - center.getZ(),
-                camp.getRadius(), 1);
+        // Вечерняя прогулка стража ограничена именно внутренним двором,
+        // а не внешним радиусом лагеря: иначе он гуляет снаружи ограждения.
+        return camp.isInsideCourtyard(target);
     }
 }
