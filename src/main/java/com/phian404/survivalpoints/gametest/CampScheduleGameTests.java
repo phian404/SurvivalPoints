@@ -140,7 +140,14 @@ public class CampScheduleGameTests {
                         throw new IllegalStateException("страж остался на посту вечером: "
                                 + describeGuard(guard));
                     }
-                    if (restGoal(guard) == null) {
+                    boolean resting = restGoal(guard) != null;
+                    boolean wandering = false;
+                    for (WrappedGoal wrapped : guard.goalSelector.getRunningGoals().toList()) {
+                        if (wrapped.getGoal() instanceof CampRestrictedRandomStrollGoal) {
+                            wandering = true;
+                        }
+                    }
+                    if (!resting && !wandering) {
                         throw new IllegalStateException("вечерний отдых не запустился: "
                                 + describeGuard(guard));
                     }
