@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.UUID;
 
 /**
  * Вечерний отдых и ночной сон жителя лагеря.
@@ -29,9 +30,9 @@ import java.util.List;
  * Просыпается сам: на рассвете фаза меняется и гол уступает прогулке, а от
  * удара житель встаёт сразу.
  *
- * <p>Вечером к палатке идут только отработавшие жители. Те, кто за день ничего
- * не делал, продолжают блуждать по лагерю — раньше сюда сходились все поголовно,
- * и двор вечером превращался в свалку у палаточного проулка.
+ * <p>Вечером все жители направляются к своим местам отдыха. После вечернего
+ * отдыха обычные жители ложатся спать с наступлением ночи, а утром просыпаются
+ * с индивидуальной задержкой в пределах 15 игровых минут.
  *
  * <p>Страж вечером отдыхает по-своему: на каждую смену он выбирает одно из трёх
  * занятий — поспать в своей палатке, посидеть у костра, глядя на огонь, или
@@ -68,6 +69,9 @@ public class CampRestGoal extends Goal {
     /** Как далеко от центра искать костёр. */
     private static final int FIRE_SEARCH = 4;
 
+    /** Максимальный разброс пробуждения после рассвета: 15 игровых минут. */
+    private static final int WAKE_DELAY_MAX_TICKS = 15 * 20;
+
     private final BaseSurvivorEntity npc;
 
     /** Только вечер: страж вечером отдыхает, но ночью стоит на посту. */
@@ -97,6 +101,8 @@ public class CampRestGoal extends Goal {
     private int walkingTicks;
     /** Тики без сдвига: путь упёрся, дальше ждать бессмысленно. */
     private int stallTicks;
+    /** Индивидуальная задержка пробуждения после рассвета, в игровых тиках. */
+    private int wakeDelayTicks;
     private double lastX;
     private double lastZ;
 
@@ -168,10 +174,6 @@ public class CampRestGoal extends Goal {
                 this.phase = current;
                 return false;
             }
-        } else if (current == CampSchedule.EVENING && !this.npc.workedToday(level)) {
-            // Вечером отдыхают только те, кто работал. Остальные блуждают.
-            return false;
-        }
         BlockPos restSpot = restSpot(level, camp);
         if (restSpot == null) {
             return false;
@@ -187,6 +189,13 @@ public class CampRestGoal extends Goal {
         this.repathTicks = 0;
         this.walkingTicks = 0;
         this.stallTicks = 0;
+        if (!this.eveningOnly && this.phase == CampSchedule.NIGHT
+                && this.npc.level() instanceof ServerLevel level) {
+            long wakeDay = Math.floorDiv(level.getDayTime(), CampSchedule.DAY_LENGTH) + 1L;
+            this.wakeDelayTicks = wakeDelayFor(this.npc.getIdentityId(), wakeDay);
+        } else {
+            this.wakeDelayTicks = 0;
+        }
         this.lastX = this.npc.getX();
         this.lastZ = this.npc.getZ();
         walkToSpot();
@@ -200,7 +209,18 @@ public class CampRestGoal extends Goal {
         if (this.npc.hurtTime > 0) {
             return false;
         }
-        return CampSchedule.of(level) == this.phase && camp(level) != null;
+        if (camp(level) == null) {
+            return false;
+        }
+        CampSchedule current = CampSchedule.of(level);
+        if (this.phase == CampSchedule.NIGHT && !this.eveningOnly
+                && this.npc.getPose() == Pose.SLEEPING && current == CampSchedule.DAY) {
+            // После рассвета продолжаем удерживать сон до персонального времени
+            // пробуждения. При /time set 0 задержка также корректно сохраняется.
+            long timeOfDay = Math.floorMod(level.getDayTime(), CampSchedule.DAY_LENGTH);
+            return timeOfDay < this.wakeDelayTicks;
+        }
+        return current == this.phase;
     }
 
     @Override
@@ -284,6 +304,11 @@ public class CampRestGoal extends Goal {
         return this.arrived && this.npc.getPose() == Pose.SLEEPING;
     }
 
+    /** Индивидуальная задержка пробуждения после рассвета (0–300 тиков). */
+    public int getWakeDelayTicks() {
+        return this.wakeDelayTicks;
+    }
+
     /** Выбранное занятие у костра или обычный отдых. */
     private void restAction() {
         if (this.mode == Mode.CAMPFIRE) {
@@ -362,6 +387,20 @@ public class CampRestGoal extends Goal {
                 this.npc.setPose(Pose.STANDING);
             }
         }
+    }
+
+    /**
+     * Детерминированная задержка для личности и предстоящих суток.
+     * Стабильна при перезагрузке мира и не требует сохранения отдельного таймера.
+     */
+    private static int wakeDelayFor(UUID identityId, long day) {
+        long seed = identityId.getMostSignificantBits()
+                ^ Long.rotateLeft(identityId.getLeastSignificantBits(), 17)
+                ^ (day * 0x9E3779B97F4A7C15L);
+        seed = (seed ^ (seed >>> 30)) * 0xBF58476D1CE4E5B9L;
+        seed = (seed ^ (seed >>> 27)) * 0x94D049BB133111EBL;
+        seed ^= seed >>> 31;
+        return (int) Math.floorMod(seed, (long) WAKE_DELAY_MAX_TICKS + 1L);
     }
 
     /** Случайное занятие на вечер; только для стража. */
