@@ -679,30 +679,27 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
                 || CampSchedule.of(level) != CampSchedule.EVENING) {
             return false;
         }
+        long day = Math.floorDiv(level.getDayTime(), CampSchedule.DAY_LENGTH);
+        CampRestGoal.Mode selected = CampRestGoal.modeFor(this.getIdentityId(), day);
+        // Сначала учитываем принудительный режим из отладки/GameTest и уже
+        // вычисленный fallback CAMPFIRE -> TENT, если место у огня занято.
         for (WrappedGoal wrapped : this.goalSelector.getAvailableGoals()) {
-            if (wrapped.getGoal() instanceof CampRestGoal goal
-                    && goal.getMode() == CampRestGoal.Mode.WANDER) {
-                return true;
+            if (wrapped.getGoal() instanceof CampRestGoal goal && goal.getMode() != null) {
+                selected = goal.getMode();
+                break;
             }
         }
-        return false;
+        return selected == CampRestGoal.Mode.WANDER;
     }
 
     /**
-     * Выбрано ли стражу любое вечернее занятие (палатка, костёр или прогулка).
-     * Используется постом, чтобы не удерживать стража во время отдыха.
+     * Вечером страж всегда освобождает служебные посты. Проверка не должна
+     * зависеть от того, успел ли GoalSelector вызвать CampRestGoal.canUse():
+     * этот вызов может быть отложен конфликтующим MOVE-goal.
      */
     public boolean isEveningRestSelected() {
-        if (!(this.level() instanceof ServerLevel level)
-                || CampSchedule.of(level) != CampSchedule.EVENING) {
-            return false;
-        }
-        for (WrappedGoal wrapped : this.goalSelector.getAvailableGoals()) {
-            if (wrapped.getGoal() instanceof CampRestGoal goal && goal.getMode() != null) {
-                return true;
-            }
-        }
-        return false;
+        return this.level() instanceof ServerLevel level
+                && CampSchedule.of(level) == CampSchedule.EVENING;
     }
 
     /** Активен ли любой из боевых голов (меч, арбалет, отступление). */
