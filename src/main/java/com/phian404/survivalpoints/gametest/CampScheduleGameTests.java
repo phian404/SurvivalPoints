@@ -255,37 +255,38 @@ public class CampScheduleGameTests {
     }
 
     /**
-     * Ворота живут по расписанию, а не по {@code isNight()}: закрываются уже
-     * в 18:00 и открываются ровно при переходе в DAY.
+     * Калитка не двигается сама: без NPC её некому переключить.
+     *
+     * <p>Раньше расхождение с расписанием закрывал сам тик лагеря. Теперь
+     * створку переключает только житель или страж, поэтому пустой лагерь
+     * оставляет её в прежнем положении — и открытой, и закрытой.
      */
     @GameTest(template = "empty3x3x3", timeoutTicks = 300, batch = "campScheduleGate")
-    public static void gate_closes_from_evening_and_opens_by_day(GameTestHelper helper) {
+    public static void gate_does_not_move_without_npc(GameTestHelper helper) {
         platform(helper, 4);
         ServerLevel level = helper.getLevel();
         BlockPos center = helper.absolutePos(new BlockPos(2, 1, 2));
         BlockPos gatePos = helper.absolutePos(new BlockPos(2, 1, 0));
 
-        level.setBlock(gatePos, Blocks.OAK_DOOR.defaultBlockState(), 3);
-        level.setBlock(gatePos.above(), Blocks.OAK_DOOR.defaultBlockState()
-                .setValue(DoorBlock.HALF, DoubleBlockHalf.UPPER), 3);
+        placeGate(level, gatePos, true);
 
         CampRecord camp = new CampRecord("gametest_gate", center, 8, null);
         camp.setGatePos(gatePos);
         CampSavedData.get(level).addCamp(camp);
 
-        expectGate(level, gatePos, 11999L, true, "17:59 — ещё день");
-        expectGate(level, gatePos, 12000L, false, "18:00 — вечер, ворота закрыты");
-        expectGate(level, gatePos, 12999L, false, "19:59 — ещё вечер");
-        expectGate(level, gatePos, 13000L, false, "20:00 — ночь");
-        expectGate(level, gatePos, 23999L, false, "23:59 — ночь");
-        expectGate(level, gatePos, 0L, true, "06:00 — утро, ворота открыты");
+        // Вечер: по расписанию створка должна быть закрыта, но в лагере никого.
+        expectGate(level, gatePos, 12000L, true, "18:00 — без NPC створка не шевелится");
+        // Утро: створку закрыли вручную — сама она не откроется, открывать некому.
+        placeGate(level, gatePos, false);
+        expectGate(level, gatePos, 0L, false, "06:00 — без NPC створка не шевелится");
         helper.succeed();
     }
 
     /**
      * Вечером створку закрывает житель, а не тик лагеря: гол доводит его до
-     * калитки и переключает её на месте. Бюджет короче авто-fallback, поэтому
-     * успех означает, что створку закрыл именно NPC.
+     * калитки, разворачивает к ней и переключает с замахом руки. Прямого
+     * переключения «за лагерь» больше нет, поэтому успех означает, что створку
+     * закрыл именно NPC.
      */
     @GameTest(template = "empty3x3x3", timeoutTicks = 400, batch = "campGateDutyClose")
     public static void civilian_closes_gate_at_evening(GameTestHelper helper) {
@@ -299,7 +300,7 @@ public class CampScheduleGameTests {
         // Закрытый лагерь требует закрытую калитку в любую фазу суток. Время в
         // GameTest общее для всех сцен, и расписание здесь не проверить: вечер
         // может переключить соседняя сцена. Связь «вечер → закрыть» проверяет
-        // gate_closes_from_evening_and_opens_by_day.
+        // gate_does_not_move_without_npc вместе с юнит-правилом Duty.CLOSE.
 
         BaseSurvivorNpcEntity npc = spawnNpc(helper, new BlockPos(2, 1, 3));
         npc.setCampId(camp.getId());
@@ -377,11 +378,11 @@ public class CampScheduleGameTests {
     }
 
     /**
-     * Ночью створка закрывается сама, а страж уходит на вышку.
+     * Ночью страж закрывает створку и уходит на вышку.
      *
-     * <p>Отдельной задачи «закрой калитку» у стража больше нет: пока он ходил
-     * к створу и обратно, смена начиналась с паузы. Створку закрывает лагерь,
-     * когда во дворе не осталось своих, а страж в это время уже на посту.
+     * <p>Калитка в приоритете у стража: задача на закрытие выдаётся ему, он
+     * подходит к створке, разворачивается и закрывает её, а затем занимает
+     * ночной пост на вышке. Прямого переключения лагерем больше нет.
      */
     @GameTest(template = "empty3x3x3", timeoutTicks = 900, batch = "campGateDutyGuard")
     public static void gate_closes_at_night_while_guard_climbs(GameTestHelper helper) {

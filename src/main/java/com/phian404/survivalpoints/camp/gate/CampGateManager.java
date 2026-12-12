@@ -5,6 +5,7 @@ import com.phian404.survivalpoints.camp.CampTuning;
 import com.phian404.survivalpoints.camp.model.CampPost;
 import com.phian404.survivalpoints.camp.model.CampRecord;
 import com.phian404.survivalpoints.camp.model.CampSchedule;
+import com.phian404.survivalpoints.entity.BaseGuardianEntity;
 import com.phian404.survivalpoints.entity.BaseSurvivorEntity;
 import com.phian404.survivalpoints.entity.ai.task.NpcTask;
 import com.phian404.survivalpoints.entity.ai.task.NpcTaskController;
@@ -17,20 +18,29 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 
 import javax.annotation.Nullable;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /**
  * Обязанность у калитки: кто-то из лагеря должен подойти и переключить створку.
  *
- * <p>Диспетчер живёт рядом с {@code CampFarmManager} и работает так же: создаёт
- * {@link NpcTask}, отдаёт её свободному жителю, держит резервацию и снимает её
- * при отказе или успехе. Задачу берут сами Goals жителей, принудительного
- * назначения нет.
+ * <p>Створку переключает только живой NPC: диспетчер выбирает исполнителя и
+ * отдаёт ему задачу, а гол жителя доводит его до калитки, разворачивает к ней
+ * и переключает створку с замахом руки. Прямого переключения «за лагерь» нет:
+ * калитка не должна открываться сама, пока в лагере есть кому это сделать.
+ *
+ * <p>Порядок выбора — приоритет стража: если в лагере есть живой страж, не
+ * занятый боем, сном или дежурством на вышке, задача достаётся ему. Иначе —
+ * случайному свободному жителю. Если исполнитель не справился за
+ * {@link CampTuning#CAMP_GATE_DUTY_TIMEOUT} тиков (10 секунд), он получает
+ * отказ, и задача уходит следующему: снова стражу, если он освободился, или
+ * другому жителю.
  *
  * <p>Створка закрывается только когда в лагере никого нет за забором, иначе
- * житель остался бы снаружи до утра. Если свободного жителя нет вовсе или
- * никто не взялся за задачу за {@code CAMP_GATE_DUTY_TIMEOUT}, створка
- * переключается напрямую — лагерь не должен оставаться открытым на ночь.
+ * житель остался бы снаружи до утра.
  *
  * <p>Runtime-состояние не сохраняется: после перезагрузки расхождение снова
  * видно по блоку.
@@ -65,8 +75,6 @@ public final class CampGateManager {
             return;
         }
 
-        Scan scan = scanResidents(level, record);
-
         boolean desiredOpen = schedule.isWorkTime() && !record.isClosed();
         boolean gateOpen = state.getValue(DoorBlock.OPEN);
         GateDutyRules.Duty needed = GateDutyRules.duty(desiredOpen, gateOpen);
@@ -75,44 +83,42 @@ public final class CampGateManager {
             return;
         }
 
-        if (needed == GateDutyRules.Duty.CLOSE && !GateDutyRules.mayClose(scan.residentOutside)) {
+        List<BaseSurvivorEntity> residents = residents(level, record);
+        if (needed == GateDutyRules.Duty.CLOSE
+                && !GateDutyRules.mayClose(anyoneOutside(record, residents))) {
             // Кто-то идёт домой: калитка ждёт его, задачу не выдаём.
             this.duty = null;
             return;
         }
 
-        String type = needed == GateDutyRules.Duty.OPEN ? TYPE_OPEN : TYPE_CLOSE;
-        if (this.duty == null || !this.duty.task.getType().equals(type)) {
-            this.duty = new Duty(new NpcTask(NpcTaskPriority.WORK, type, gatePos, record.getId()), now);
-        }
-        if (this.duty.reservedBy != null
-                && now - this.duty.reservedAt > CampTuning.CAMP_GATE_RESERVATION_TTL) {
-            // Исполнитель пропал (выгрузка, смерть без освобождения) — пусть возьмёт другой.
-            this.duty.reservedBy = null;
+        boolean opening = needed == GateDutyRules.Duty.OPEN;
+        if (this.duty == null || this.duty.opening != opening) {
+            this.duty = new Duty(new NpcTask(NpcTaskPriority.WORK,
+                    opening ? TYPE_OPEN : TYPE_CLOSE, gatePos, record.getId()), opening);
         }
 
-        boolean fallback = this.duty.reservedBy == null
-                && GateDutyRules.applyDirectly(scan.eligibleResident, this.duty.startedAt, now,
-                CampTuning.CAMP_GATE_DUTY_TIMEOUT);
-        if (fallback) {
-            DoorBlock door = (DoorBlock) state.getBlock();
-            door.setOpen(null, level, state, gatePos, needed == GateDutyRules.Duty.OPEN);
-            this.duty = null;
+        this.duty.expire(residents, now);
+        if (this.duty.assignedTo == null) {
+            BaseSurvivorEntity next = choose(level, record, residents, this.duty, schedule, now);
+            if (next != null) {
+                this.duty.assign(next.getIdentityId(), now);
+            }
         }
     }
 
     /**
-     * Взять обязанность, если она сейчас свободна и житель вправе её взять.
+     * Взять обязанность, если она назначена этому жителю.
      *
-     * <p>Метод вызывается из {@code canUse()} голa, поэтому резервирует
-     * исполнителя сразу: иначе несколько жителей побежали бы к одной створке.
+     * <p>Исполнителя выбирает диспетчер, поэтому {@code take} — не «кто первый
+     * прибежал», а «кому выдали»: иначе к створке бежали все свободные сразу.
      *
-     * @return задача или {@code null}, если брать нечего или нельзя
+     * @return задача или {@code null}, если она не для этого жителя
      */
     @Nullable
     public NpcTask take(CampRecord record, BaseSurvivorEntity npc, long now) {
         Duty current = this.duty;
-        if (current == null || current.availableAt > now || current.reservedBy != null) {
+        if (current == null || current.assignedTo == null
+                || !current.assignedTo.equals(npc.getIdentityId())) {
             return null;
         }
         if (npc.isSleeping() || npc.getCampId() == null || !npc.getCampId().equals(record.getId())) {
@@ -122,8 +128,6 @@ public final class CampGateManager {
         if (!GateDutyRules.freeForDuty(npc.getTarget() != null, controller.current() != null)) {
             return null;
         }
-        current.reservedBy = npc.getIdentityId();
-        current.reservedAt = now;
         return current.task;
     }
 
@@ -132,10 +136,17 @@ public final class CampGateManager {
         return this.duty != null && this.duty.task.getId().equals(taskId);
     }
 
-    /** Освободить резервацию без отказа: гол прервали, житель не виноват. */
+    /** Кому выдана задача сейчас (для отладки и тестов); {@code null} — никому. */
+    @Nullable
+    public UUID assignedTo() {
+        return this.duty == null ? null : this.duty.assignedTo;
+    }
+
+    /** Освободить исполнителя без отказа: гол прервали, житель не виноват. */
     public void release(NpcTask task) {
-        if (isCurrent(task.getId())) {
-            this.duty.reservedBy = null;
+        if (isCurrent(task.getId()) && this.duty != null) {
+            this.duty.assignedTo = null;
+            this.duty.assignedAt = 0L;
         }
     }
 
@@ -147,18 +158,18 @@ public final class CampGateManager {
     }
 
     /**
-     * Исполнитель не смог дойти или закрыть: снять резервацию и отложить
-     * повторное предложение на нарастающий cooldown.
+     * Исполнитель не смог дойти или переключить: он получает отказ, задача
+     * уходит следующему — стражу, если тот освободился, или другому жителю.
      */
     public void markFailed(NpcTask task, long now) {
-        if (!isCurrent(task.getId())) {
+        if (!isCurrent(task.getId()) || this.duty == null) {
             return;
         }
-        this.duty.reservedBy = null;
-        this.duty.failures++;
-        int cooldown = Math.min(CampTuning.CAMP_GATE_DUTY_COOLDOWN * this.duty.failures,
-                CampTuning.CAMP_GATE_DUTY_MAX_COOLDOWN);
-        this.duty.availableAt = now + cooldown;
+        if (this.duty.assignedTo != null) {
+            this.duty.failedAt.put(this.duty.assignedTo, now);
+        }
+        this.duty.assignedTo = null;
+        this.duty.assignedAt = 0L;
     }
 
     /** Забыть состояние (удаление лагеря, остановка сервера). */
@@ -167,37 +178,80 @@ public final class CampGateManager {
     }
 
     /**
-     * Один проход по жителям лагеря: кто снаружи, есть ли свободный и есть ли
-     * живой страж. Всё это нужно решению о задаче, поэтому считается вместе.
+     * Выбрать исполнителя: страж в приоритете, иначе случайный свободный житель.
+     *
+     * @return житель или {@code null}, если свободных нет
      */
-    private static Scan scanResidents(ServerLevel level, CampRecord record) {
+    @Nullable
+    private static BaseSurvivorEntity choose(ServerLevel level, CampRecord record,
+                                             List<BaseSurvivorEntity> residents, Duty duty,
+                                             CampSchedule schedule, long now) {
+        BaseSurvivorEntity guard = null;
+        List<BaseSurvivorEntity> free = new ArrayList<>();
+        for (BaseSurvivorEntity npc : residents) {
+            if (!duty.mayTake(npc, now)) {
+                continue;
+            }
+            if (npc instanceof BaseGuardianEntity) {
+                if (guard == null && !onTowerDuty(record, npc, schedule)) {
+                    guard = npc;
+                }
+                continue;
+            }
+            free.add(npc);
+        }
+        if (guard != null) {
+            return guard;
+        }
+        if (free.isEmpty()) {
+            return null;
+        }
+        return free.get(level.random.nextInt(free.size()));
+    }
+
+    /** Страж дежурит на вышке: снимать его с поста ради калитки нельзя. */
+    private static boolean onTowerDuty(CampRecord record, BaseSurvivorEntity npc,
+                                       CampSchedule schedule) {
+        if (schedule != CampSchedule.NIGHT) {
+            return false;
+        }
+        CampPost post = record.getPostOf(npc.getIdentityId());
+        return post != null && post.getType() == CampPost.Type.TOWER
+                && npc.blockPosition().distSqr(post.getPos()) <= 9.0D;
+    }
+
+    /**
+     * Жители лагеря в радиусе возврата.
+     *
+     * <p>Радиус берётся с запасом {@link CampTuning#CAMP_GATE_RETURN_REACH}: за
+     * забором может быть житель, который ещё идёт домой, и его нельзя терять
+     * из виду при решении о закрытии.
+     */
+    private static List<BaseSurvivorEntity> residents(ServerLevel level, CampRecord record) {
         BlockPos center = record.getCenter();
         int radius = record.getRadius();
         int reach = radius + CampTuning.CAMP_GATE_RETURN_REACH;
         AABB bounds = new AABB(
                 center.getX() - reach, level.getMinBuildHeight(), center.getZ() - reach,
                 center.getX() + reach + 1, level.getMaxBuildHeight(), center.getZ() + reach + 1);
-        boolean outside = false;
-        boolean eligible = false;
+        List<BaseSurvivorEntity> found = new ArrayList<>();
         for (BaseSurvivorEntity npc : level.getEntitiesOfClass(BaseSurvivorEntity.class, bounds)) {
-            if (!record.getId().equals(npc.getCampId()) || !npc.isAlive()) {
-                continue;
+            if (record.getId().equals(npc.getCampId()) && npc.isAlive()) {
+                found.add(npc);
             }
-            BlockPos pos = npc.blockPosition();
-            // «Снаружи» — вне двора за забором, а не вне круга радиуса: житель
-            // за стеной по кругу считался внутри, и калитка закрывалась у него
-            // перед носом. Пост во дворе (вышка, стена) не считается дорогой
-            // домой, а пост у калитки снаружи — считается: страж ещё не вошёл,
-            // и закрывать створку перед ним нельзя.
-            if (!record.isInsideCourtyard(pos) && !atPostInside(record, pos)) {
-                outside = true;
-            }
-            if (npc.getTarget() != null) {
-                continue;
-            }
-            eligible = true;
         }
-        return new Scan(outside, eligible);
+        return found;
+    }
+
+    /** Кто-то из лагеря за забором и не на посту во дворе. */
+    private static boolean anyoneOutside(CampRecord record, List<BaseSurvivorEntity> residents) {
+        for (BaseSurvivorEntity npc : residents) {
+            BlockPos pos = npc.blockPosition();
+            if (!record.isInsideCourtyard(pos) && !atPostInside(record, pos)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Стоит ли житель на клетке поста, который находится во дворе. */
@@ -216,25 +270,68 @@ public final class CampGateManager {
         return false;
     }
 
-    /** Результат одного прохода по жителям лагеря. */
-    private record Scan(boolean residentOutside, boolean eligibleResident) {
-    }
-
     /** Выданная задача и её состояние. */
     private static final class Duty {
 
         private final NpcTask task;
-        private final long startedAt;
-        private long availableAt;
-        private int failures;
+        private final boolean opening;
+        /** Кому и когда уже отказано: после паузы житель может попробовать снова. */
+        private final Map<UUID, Long> failedAt = new HashMap<>();
         @Nullable
-        private UUID reservedBy;
-        private long reservedAt;
+        private UUID assignedTo;
+        private long assignedAt;
 
-        private Duty(NpcTask task, long startedAt) {
+        private Duty(NpcTask task, boolean opening) {
             this.task = task;
-            this.startedAt = startedAt;
-            this.availableAt = startedAt;
+            this.opening = opening;
+        }
+
+        /** Исполнитель пропал или не уложился в отведённое время. */
+        private void expire(List<BaseSurvivorEntity> residents, long now) {
+            if (this.assignedTo == null) {
+                return;
+            }
+            boolean present = false;
+            for (BaseSurvivorEntity npc : residents) {
+                if (this.assignedTo.equals(npc.getIdentityId())) {
+                    present = true;
+                    break;
+                }
+            }
+            if (!present) {
+                // Ушёл из мира или из лагеря: исполнителя больше нет.
+                this.failedAt.put(this.assignedTo, now);
+                this.assignedTo = null;
+                this.assignedAt = 0L;
+                return;
+            }
+            if (GateDutyRules.expired(this.assignedAt, now,
+                    CampTuning.CAMP_GATE_DUTY_TIMEOUT)) {
+                // Не успел за 10 секунд — задача уходит другому свободному.
+                this.failedAt.put(this.assignedTo, now);
+                this.assignedTo = null;
+                this.assignedAt = 0L;
+            }
+        }
+
+        /** Житель вообще может взяться: жив, не спит, не в бою и без своей задачи. */
+        private boolean mayTake(BaseSurvivorEntity npc, long now) {
+            if (this.assignedTo != null || npc.isSleeping() || npc.getTarget() != null) {
+                return false;
+            }
+            Long refusedAt = this.failedAt.get(npc.getIdentityId());
+            if (refusedAt != null && now - refusedAt < CampTuning.CAMP_GATE_DUTY_COOLDOWN) {
+                // Недавно не справился: даём паузу, но не вычёркиваем навсегда —
+                // иначе застрявшая створка осталась бы такой до смены фазы.
+                return false;
+            }
+            NpcTaskController controller = CampManager.taskController(npc.getIdentityId());
+            return GateDutyRules.freeForDuty(false, controller.current() != null);
+        }
+
+        private void assign(UUID npc, long now) {
+            this.assignedTo = npc;
+            this.assignedAt = now;
         }
     }
 }

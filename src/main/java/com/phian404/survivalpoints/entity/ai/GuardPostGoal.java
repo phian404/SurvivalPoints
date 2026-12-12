@@ -77,6 +77,9 @@ public class GuardPostGoal extends Goal {
     /** Как часто перестраивать маршрут к клетке у лестницы при спуске (тики). */
     private static final int DESCEND_REPATH_TICKS = 20;
 
+    /** Сколько тиков без прогресса на настиле терпеть, прежде чем перенести к проёму. */
+    private static final int DESCEND_SNAP_TICKS = 25;
+
     /**
      * Скорость подъёма по лестнице, блоков за тик.
      *
@@ -91,7 +94,7 @@ public class GuardPostGoal extends Goal {
     /** С какого расстояния страж у колонки начинает подъём, а не идёт к ней (0.6 блока). */
     private static final double CLIMB_REACH_SQR = 0.36D;
 
-    /** С какого расстояния страж сам переключает створку калитки (2.5 блока). */
+    /** С какого расстояния страж сам открывает створку, чтобы пройти (2.5 блока). */
     private static final double GATE_REACH_SQR = 6.25D;
 
     /** Радиус поиска лестницы вокруг клетки поста (блоки). */
@@ -134,6 +137,8 @@ public class GuardPostGoal extends Goal {
     private BlockPos descendTarget;
     private double descendBestY;
     private double descendBestDistSqr = Double.MAX_VALUE;
+    /** Тики без прогресса на настиле: пора перенести стража к проёму. */
+    private int descendStall;
     private boolean abandoned;
     /** Клетка, к которой построен текущий маршрут (сброс при смене цели). */
     @Nullable
@@ -228,11 +233,6 @@ public class GuardPostGoal extends Goal {
 
     @Override
     public void tick() {
-        if (this.guardian.level() instanceof ServerLevel gateLevel) {
-            // Створку страж переключает сам, проходя через неё: отдельная
-            // задача уводила его с поста и добавляла паузу перед сменой.
-            this.handleGate(gateLevel);
-        }
         if (this.descending) {
             if (!(this.guardian.level() instanceof ServerLevel level) || !this.descendStep(level)) {
                 this.descending = false;
@@ -458,7 +458,15 @@ public class GuardPostGoal extends Goal {
                 // pathfinder не строит маршрут сквозь дверь и страж стоит на
                 // месте. Целимся в клетку со своей стороны створа: сама дверь
                 // для пути непроходима, пока закрыта.
-                Direction outward = level.getBlockState(gate).getValue(DoorBlock.FACING);
+                BlockState gateState = level.getBlockState(gate);
+                if (gateState.getBlock() instanceof DoorBlock door
+                        && this.guardian.blockPosition().distSqr(gate) <= GATE_REACH_SQR) {
+                    // Створку страж открывает сам: иначе он стоит перед ней и
+                    // ждёт, пока дверь откроет кто-то другой. Закрывает он её
+                    // уже изнутри — это делает лагерь, когда двор пуст.
+                    door.setOpen(null, level, gateState, gate, true);
+                }
+                Direction outward = gateState.getValue(DoorBlock.FACING);
                 target = beyondGate(gate, outward, this.guardian.blockPosition())
                         ? gate.relative(outward) : gate.relative(outward.getOpposite());
             }
@@ -519,51 +527,6 @@ public class GuardPostGoal extends Goal {
         int dx = pos.getX() - gate.getX();
         int dz = pos.getZ() - gate.getZ();
         return dx * outward.getStepX() + dz * outward.getStepZ() > 0;
-    }
-
-    /**
-     * Переключить створку калитки по расписанию.
-     *
-     * <p>Днём она открыта, ночью закрыта. Страж открывает её, когда ему надо
-     * пройти (в том числе чтобы закрыть за собой), и закрывает только изнутри
-     * двора — иначе запер бы сам себя снаружи. Паузы нет: створка
-     * переключается в том же тике, в котором страж подошёл.
-     */
-    private void handleGate(ServerLevel level) {
-        CampRecord camp = camp(level);
-        if (camp == null) {
-            return;
-        }
-        BlockPos gate = camp.getGatePos();
-        if (gate == null) {
-            return;
-        }
-        BlockState state = level.getBlockState(gate);
-        if (!(state.getBlock() instanceof DoorBlock door)) {
-            return;
-        }
-        boolean open = state.getValue(DoorBlock.OPEN);
-        boolean crossing = this.gateToCross(level) != null;
-        if (!open && crossing) {
-            // Идём через калитку: открываем, даже если по расписанию она
-            // закрыта. Только вплотную — иначе створка распахивалась бы
-            // за несколько блоков до подхода.
-            if (this.guardian.blockPosition().distSqr(gate) > GATE_REACH_SQR) {
-                return;
-            }
-            door.setOpen(null, level, state, gate, true);
-            return;
-        }
-        if (this.guardian.blockPosition().distSqr(gate) > GATE_REACH_SQR) {
-            return;
-        }
-        boolean wantOpen = CampSchedule.of(level).isWorkTime() && !camp.isClosed();
-        if (open == wantOpen) {
-            return;
-        }
-        if (wantOpen || insideYard(camp, this.guardian.blockPosition())) {
-            door.setOpen(null, level, state, gate, wantOpen);
-        }
     }
 
     /**
@@ -669,6 +632,7 @@ public class GuardPostGoal extends Goal {
         this.arrived = false;
         this.inCellOnArrival = false;
         this.descendTicks = 0;
+        this.descendStall = 0;
         this.descendRepath = 0;
         this.descendTarget = null;
         this.descendBestY = this.guardian.getY();
@@ -697,12 +661,29 @@ public class GuardPostGoal extends Goal {
             this.descendBestDistSqr = Math.min(this.descendBestDistSqr, flatSqr);
             this.descendBestY = Math.min(this.descendBestY, y);
             this.descendTicks = 0;
+            this.descendStall = 0;
+        } else {
+            this.descendStall++;
         }
         if (this.descendTicks > DESCEND_STALL_TICKS + DESCEND_SNAP_GRACE) {
             // Проём не поддался даже после переноса: не держим гол.
             return false;
         }
         this.descendTicks++;
+        if (this.descendStall > DESCEND_SNAP_TICKS && y > this.ladderTop.getY() + 0.05D) {
+            // Настил не пускает к проёму: бочка, фонарь или перила перекрыли
+            // единственный подход, а маршрут заканчивается, не дойдя. Ставим
+            // стража над колонкой — это единственный перенос за спуск, зато
+            // он не застревает наверху до вечера.
+            this.guardian.getNavigation().stop();
+            this.guardian.moveTo(column.getX() + 0.5D, this.ladderTop.getY() + 1.0D,
+                    column.getZ() + 0.5D, this.guardian.getYRot(), this.guardian.getXRot());
+            this.descendStall = 0;
+            this.descendTicks = 0;
+            this.descendBestDistSqr = Double.MAX_VALUE;
+            this.descendBestY = this.guardian.getY();
+            return true;
+        }
         // Верхняя ступень шаблона стоит ниже настила на блок, поэтому «ещё на
         // настиле» — это ноги не ниже неё. Клетка лестницы для pathfinder не
         // проходная, и цель на ней он не берёт: до клетки у лестницы ведём

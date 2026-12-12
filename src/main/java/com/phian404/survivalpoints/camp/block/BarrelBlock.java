@@ -12,6 +12,7 @@ import net.minecraft.world.level.block.LightBlock;
 import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.pathfinder.PathComputationType;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
@@ -97,6 +98,20 @@ public final class BarrelBlock extends Block {
     public VoxelShape getCollisionShape(BlockState state, BlockGetter level, BlockPos pos,
                                         CollisionContext context) {
         return SHAPE;
+    }
+
+    /**
+     * Бочка закрыта для пути.
+     *
+     * <p>Коллизия у неё — неполный куб, а ванильное правило считает такой блок
+     * проходимым: маршрут вёл жителя сквозь бочку, тело упиралось в железо, и
+     * он стоял перед ней до таймаута отдыха. Клетка помечается непроходимой,
+     * и pathfinder обходит бочку, как забор.
+     */
+    @Override
+    public boolean isPathfindable(BlockState state, BlockGetter level, BlockPos pos,
+                                  PathComputationType type) {
+        return false;
     }
 
     @Override

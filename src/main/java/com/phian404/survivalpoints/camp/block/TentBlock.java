@@ -10,8 +10,8 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.EntityBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import com.phian404.survivalpoints.camp.blockentity.TentBlockEntity;
-import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.Mirror;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.SoundType;
@@ -20,6 +20,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.DirectionProperty;
+import net.minecraft.world.level.pathfinder.PathComputationType;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
@@ -115,9 +116,24 @@ public final class TentBlock extends Block implements EntityBlock {
         return SHAPE[state.getValue(FACING).get2DDataValue()];
     }
 
+    /**
+     * Якорь палатки закрыт для пути.
+     *
+     * <p>Коллизия выходит за клетку, но pathfinder смотрит только на состояние
+     * блока: неполный куб он считает проходимым и ведёт маршрут сквозь ткань.
+     * Поэтому якорь помечается непроходимым, а тело дальше останавливает сама
+     * коллизия полотна.
+     */
+    @Override
+    public boolean isPathfindable(BlockState state, BlockGetter level, BlockPos pos,
+                                  PathComputationType type) {
+        return false;
+    }
+
     @Override
     public VoxelShape getOcclusionShape(BlockState state, BlockGetter level, BlockPos pos) { return Shapes.empty(); }
 
     @Override
     public RenderShape getRenderShape(BlockState state) { return RenderShape.MODEL; }
+
 }

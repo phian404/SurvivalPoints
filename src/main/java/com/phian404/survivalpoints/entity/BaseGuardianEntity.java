@@ -19,6 +19,7 @@ import com.phian404.survivalpoints.entity.ai.GuardianRetreatGoal;
 import com.phian404.survivalpoints.entity.ai.GuardianTargetGoal;
 import com.phian404.survivalpoints.entity.ai.GuardPostGoal;
 import com.phian404.survivalpoints.entity.ai.NpcGuns;
+import com.phian404.survivalpoints.entity.ai.CampGateDutyGoal;
 import com.phian404.survivalpoints.entity.ai.CampRestGoal;
 import com.phian404.survivalpoints.entity.ai.CampRestrictedRandomStrollGoal;
 import com.phian404.survivalpoints.config.GuardianFeatureFlags;
@@ -532,8 +533,11 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         this.goalSelector.addGoal(1, new GuardianMeleeAttackGoal(this));   // меч
         this.goalSelector.addGoal(2, new GuardianRangedAttackGoal(this));  // арбалет
         this.goalSelector.addGoal(3, new GuardianEatBreadGoal(this));      // еда
-        // Калитку страж переключает сам, проходя через неё (GuardPostGoal):
-        // отдельная задача уводила его с поста и добавляла паузу перед сменой.
+        // Калитка: страж в приоритете перед жителями. Задачу выдаёт
+        // CampGateManager, поэтому гол только доводит до створки, разворачивает
+        // к ней и переключает с замахом руки. Выше отдыха и поста: иначе страж
+        // уходил на вышку, а калитка оставалась открытой.
+        this.goalSelector.addGoal(3, new CampGateDutyGoal(this));
         this.goalSelector.addGoal(4, new CampRestGoal(this, true));        // вечерний отдых
         this.goalSelector.addGoal(4, new GuardPostGoal(this));             // пост
         this.goalSelector.addGoal(4, new CampRestrictedRandomStrollGoal(this, 1.0D));     // покой

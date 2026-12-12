@@ -43,14 +43,18 @@ public final class GateDutyRules {
     }
 
     /**
-     * Пора ли переключить створку без NPC.
+     * Истекло ли время, отведённое исполнителю.
      *
-     * <p>Прямое переключение — предохранитель: если в лагере некого послать
-     * или никто не взялся за отведённое время, калитка не должна остаться
-     * открытой на ночь.
+     * <p>Створку переключает только NPC. Если выданный исполнитель не успел за
+     * отведённое время, задача не выполняется «за него», а передаётся
+     * следующему свободному жителю.
+     *
+     * @param assignedAt    тик, когда задача была выдана
+     * @param now           текущий тик
+     * @param timeoutTicks  сколько тиков даётся исполнителю
+     * @return {@code true}, если пора передавать задачу дальше
      */
-    public static boolean applyDirectly(boolean eligibleResidentPresent,
-                                        long dutyStart, long now, long timeoutTicks) {
-        return !eligibleResidentPresent || now - dutyStart >= timeoutTicks;
+    public static boolean expired(long assignedAt, long now, long timeoutTicks) {
+        return now - assignedAt >= timeoutTicks;
     }
 }

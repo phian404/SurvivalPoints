@@ -4,12 +4,14 @@ import com.phian404.survivalpoints.camp.CampManager;
 import com.phian404.survivalpoints.camp.gate.CampGateManager;
 import com.phian404.survivalpoints.camp.layout.CampBorder;
 import com.phian404.survivalpoints.camp.model.CampRecord;
+import com.phian404.survivalpoints.entity.BaseGuardianEntity;
 import com.phian404.survivalpoints.entity.BaseSurvivorEntity;
 import com.phian404.survivalpoints.entity.ai.task.NpcTask;
 import com.phian404.survivalpoints.entity.ai.task.NpcTaskController;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.goal.Goal;
@@ -44,6 +46,12 @@ public final class CampGateDutyGoal extends Goal {
     /** Сколько ещё ждать освобождения проёма, прежде чем уступить другому. */
     private static final int ACT_WAIT_MAX = 400;
 
+    /** Через сколько тиков после замаха рукой створка переключается. */
+    private static final int SWING_DELAY = 3;
+
+    /** Скорость доворота корпуса к калитке, градусов за тик. */
+    private static final float FACE_STEP = 12.0F;
+
     private final BaseSurvivorEntity npc;
 
     @Nullable
@@ -59,6 +67,8 @@ public final class CampGateDutyGoal extends Goal {
     private int moveTicks;
     private int repathIn;
     private int actTicks;
+    /** Остаток замаха: рука уже поднята, створка ещё не переключена. */
+    private int swingTicks;
 
     public CampGateDutyGoal(BaseSurvivorEntity npc) {
         this.npc = npc;
@@ -121,6 +131,7 @@ public final class CampGateDutyGoal extends Goal {
         this.moveTicks = 0;
         this.repathIn = 0;
         this.actTicks = 0;
+        this.swingTicks = 0;
         goTo();
     }
 
@@ -170,8 +181,7 @@ public final class CampGateDutyGoal extends Goal {
         }
 
         this.npc.getNavigation().stop();
-        this.npc.getLookControl().setLookAt(
-                gatePos.getX() + 0.5D, gatePos.getY() + 0.5D, gatePos.getZ() + 0.5D);
+        faceGate(gatePos);
         this.actTicks++;
         if (this.actTicks < ACT_TICKS) {
             return;
@@ -183,8 +193,18 @@ public final class CampGateDutyGoal extends Goal {
         if (!doorwayClear(level, gatePos)) {
             return;
         }
+        if (this.swingTicks == 0) {
+            // Замах руки — то же движение, что у игрока по ПКМ. Створка
+            // переключается на пике замаха, а не мгновенно: со стороны видно,
+            // что дверь открыл именно житель.
+            this.npc.swing(InteractionHand.MAIN_HAND);
+            this.swingTicks = SWING_DELAY;
+            return;
+        }
+        if (--this.swingTicks > 0) {
+            return;
+        }
         door.setOpen(null, level, state, gatePos, this.opening);
-        this.npc.swing(InteractionHand.MAIN_HAND);
         succeed();
     }
 
@@ -195,6 +215,7 @@ public final class CampGateDutyGoal extends Goal {
             CampManager.taskController(this.npc.getIdentityId()).complete();
         }
         this.npc.getNavigation().stop();
+        this.npc.releaseGaze();
         forget();
     }
 
@@ -210,10 +231,12 @@ public final class CampGateDutyGoal extends Goal {
 
     private void fail(ServerLevel level) {
         if (this.task != null) {
-            CampManager.taskController(this.npc.getIdentityId()).complete();
+            // Сначала отказ, потом завершение: complete() снимает исполнителя
+            // через release(), и markFailed уже не увидел бы, кому отказано.
             if (this.manager != null) {
                 this.manager.markFailed(this.task, level.getGameTime());
             }
+            CampManager.taskController(this.npc.getIdentityId()).complete();
         }
         forget();
     }
@@ -234,6 +257,27 @@ public final class CampGateDutyGoal extends Goal {
         this.moveTicks = 0;
         this.repathIn = 0;
         this.actTicks = 0;
+        this.swingTicks = 0;
+    }
+
+    /**
+     * Развернуть корпус и голову к створке.
+     *
+     * <p>Житель не просто «смотрит» на дверь: корпус доворачивается шагом
+     * {@link #FACE_STEP}, а взгляд ведёт сущность, иначе голова дёргалась бы
+     * между тиками AI. Перед замахом рукой он уже стоит лицом к калитке.
+     */
+    private void faceGate(BlockPos gatePos) {
+        double dx = gatePos.getX() + 0.5D - this.npc.getX();
+        double dz = gatePos.getZ() + 0.5D - this.npc.getZ();
+        if (dx * dx + dz * dz < 1.0E-4D) {
+            return;
+        }
+        float yaw = BaseGuardianEntity.yawToTarget(dx, dz);
+        float body = Mth.approachDegrees(this.npc.getYRot(), yaw, FACE_STEP);
+        this.npc.setYRot(body);
+        this.npc.yBodyRot = body;
+        this.npc.aimGaze(gatePos.getX() + 0.5D, gatePos.getY() + 1.0D, gatePos.getZ() + 0.5D);
     }
 
     private boolean goTo() {

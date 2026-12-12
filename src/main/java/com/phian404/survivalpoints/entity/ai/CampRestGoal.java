@@ -36,8 +36,8 @@ public class CampRestGoal extends Goal {
     /** Перестройка маршрута, если путь сбился (тики). */
     private static final int REPATH_TICKS = 20;
 
-    /** Сколько тиков идти к месту отдыха, прежде чем остановиться на месте. */
-    private static final int GATHER_TIMEOUT = 120;
+    /** Сколько тиков стоять на месте, прежде чем лечь там, где встал. */
+    private static final int GATHER_TIMEOUT = 80;
 
     /** Радиус разброса мест отдыха вокруг центра лагеря (блоки). */
     private static final int SPREAD = 2;
@@ -54,6 +54,10 @@ public class CampRestGoal extends Goal {
     private boolean arrived;
     private int repathTicks;
     private int walkingTicks;
+    /** Тики без сдвига: путь упёрся, дальше ждать бессмысленно. */
+    private int stallTicks;
+    private double lastX;
+    private double lastZ;
 
     public CampRestGoal(BaseSurvivorEntity npc) {
         this(npc, false);
@@ -98,6 +102,9 @@ public class CampRestGoal extends Goal {
         this.arrived = false;
         this.repathTicks = 0;
         this.walkingTicks = 0;
+        this.stallTicks = 0;
+        this.lastX = this.npc.getX();
+        this.lastZ = this.npc.getZ();
         walkToSpot();
     }
 
@@ -115,15 +122,21 @@ public class CampRestGoal extends Goal {
     @Override
     public void tick() {
         this.walkingTicks++;
+        double moved = Math.hypot(this.npc.getX() - this.lastX, this.npc.getZ() - this.lastZ);
+        this.lastX = this.npc.getX();
+        this.lastZ = this.npc.getZ();
+        // Считаем не общее время дороги, а тики без сдвига: до дальней палатки
+        // житель может идти дольше таймаута, и раньше он ложился на полпути.
+        this.stallTicks = moved > 0.01D ? 0 : this.stallTicks + 1;
         if (this.arrived || this.npc.position().distanceToSqr(
                 this.spot.getX() + 0.5D, this.spot.getY(), this.spot.getZ() + 0.5D) <= ARRIVE_SQR) {
             this.arrived = true;
             rest();
             return;
         }
-        if (this.walkingTicks > GATHER_TIMEOUT) {
-            // Не дошёл: путь перекрыт или место занято. Отдыхаем там, где стоим,
-            // но не кружим по лагерю всю ночь.
+        if (this.stallTicks > GATHER_TIMEOUT) {
+            // Путь упёрся (бочка, забор, занятая клетка): отдыхаем там, где
+            // стоим, но не кружим по лагерю всю ночь.
             this.arrived = true;
             rest();
             return;

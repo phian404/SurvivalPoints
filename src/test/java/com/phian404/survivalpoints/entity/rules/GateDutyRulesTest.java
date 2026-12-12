@@ -38,13 +38,9 @@ class GateDutyRulesTest {
     }
 
     @Test
-    void nobody_to_send_switches_the_gate_directly() {
-        assertTrue(GateDutyRules.applyDirectly(false, 0L, 0L, 200L), "пустой лагерь");
-    }
-
-    @Test
-    void resident_gets_time_before_the_fallback() {
-        assertFalse(GateDutyRules.applyDirectly(true, 100L, 250L, 200L), "ещё идёт");
-        assertTrue(GateDutyRules.applyDirectly(true, 100L, 300L, 200L), "время вышло");
+    void resident_gets_ten_seconds_before_the_task_moves_on() {
+        assertFalse(GateDutyRules.expired(100L, 250L, 200L), "ещё идёт");
+        assertFalse(GateDutyRules.expired(100L, 299L, 200L), "последний тик ещё его");
+        assertTrue(GateDutyRules.expired(100L, 300L, 200L), "время вышло");
     }
 }

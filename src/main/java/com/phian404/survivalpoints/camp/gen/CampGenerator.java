@@ -2047,7 +2047,8 @@ public class CampGenerator {
      * Клетка поста у ворот: снаружи, в двух шагах вдоль стены от проёма.
      *
      * <p>Страж должен стоять сбоку от калитки, а не в створе: клетка в створе
-     * перекрывает проход и читается как «стоит перед входом». Берётся первая
+     * перекрывает проход и читается как «стоит перед входом». Проём — три
+     * клетки, поэтому пост выносится за его край. Берётся первая
      * ровная клетка из двух сторон стены; если рельеф неровный с обеих —
      * остаётся ближняя, и страж поднимется на неё шагом.
      *
@@ -2058,13 +2059,15 @@ public class CampGenerator {
     public static BlockPos gatePostCell(ServerLevel level, CampSitePlanner.Plan plan) {
         Direction side = plan.getGateFacing().getClockWise();
         BlockPos outside = plan.getGatePos().relative(plan.getGateFacing());
-        for (int lateral : new int[]{2, -2, 3, -3, 1, -1}) {
+        // Проём ворот — три клетки. Вторая клетка от центра всё ещё попадала
+        // в створ: широкий страж перекрывал вход. Ставим за краем проёма.
+        for (int lateral : new int[]{3, -3, 4, -4, 2, -2}) {
             BlockPos cell = outside.relative(side, lateral);
             if (standableCell(level, cell)) {
                 return cell;
             }
         }
-        return outside.relative(side, 2);
+        return outside.relative(side, 3);
     }
 
     /** Клетка ровная: пусто в ней и над ней, под ней — твёрдая опора. */
