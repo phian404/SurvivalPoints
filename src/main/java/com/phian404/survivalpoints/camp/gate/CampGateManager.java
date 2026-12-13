@@ -85,10 +85,10 @@ public final class CampGateManager {
 
         List<BaseSurvivorEntity> residents = residents(level, record);
         if (needed == GateDutyRules.Duty.CLOSE && schedule == CampSchedule.EVENING
-                && !hasEveningWanderGuard(record, residents)) {
-            // В режимах TENT/CAMPFIRE страж отдыхает, а жители уже переходят
-            // к вечернему отдыху. Не резервируем задачу за ними: их RestGoal
-            // имеет более высокий приоритет. Закрытие будет обработано ночью.
+                && hasEveningRestingGuard(record, residents)) {
+            // Если страж выбрал TENT/CAMPFIRE, не прерываем его занятие:
+            // ночью он проснётся и сможет закрыть створку. Если стража нет,
+            // обычный житель получает обязанность уже вечером.
             this.duty = null;
             return;
         }
@@ -129,7 +129,7 @@ public final class CampGateManager {
                 || !current.assignedTo.equals(npc.getIdentityId())) {
             return null;
         }
-        if (npc.isSleeping() || npc.getCampId() == null || !npc.getCampId().equals(record.getId())) {
+        if (npc.getCampId() == null || !npc.getCampId().equals(record.getId())) {
             return null;
         }
         NpcTaskController controller = CampManager.taskController(npc.getIdentityId());
@@ -262,12 +262,13 @@ public final class CampGateManager {
         return found;
     }
 
-    /** Есть ли свободный от вышки страж, выбравший вечернюю прогулку. */
-    private static boolean hasEveningWanderGuard(CampRecord record,
-                                                 List<BaseSurvivorEntity> residents) {
+    /** Есть ли страж, чей вечерний отдых нельзя прерывать закрытием калитки. */
+    private static boolean hasEveningRestingGuard(CampRecord record,
+                                                  List<BaseSurvivorEntity> residents) {
         for (BaseSurvivorEntity npc : residents) {
             if (npc instanceof BaseGuardianEntity guardian
-                    && guardian.isEveningRestWandering()
+                    && guardian.isEveningRestSelected()
+                    && !guardian.isEveningRestWandering()
                     && !onTowerDuty(record, npc, CampSchedule.EVENING)) {
                 return true;
             }
@@ -356,9 +357,12 @@ public final class CampGateManager {
             }
         }
 
-        /** Житель вообще может взяться: жив, не спит, не в бою и без своей задачи. */
+        /** Житель может взяться: жив, не в бою и без своей задачи.
+         * Спящего мирного жителя можно разбудить ради обязательного закрытия калитки:
+         * CampGateDutyGoal имеет приоритет выше CampRestGoal и вытеснит сон на время работы.
+         */
         private boolean mayTake(BaseSurvivorEntity npc, long now) {
-            if (this.assignedTo != null || npc.isSleeping() || npc.getTarget() != null) {
+            if (this.assignedTo != null || npc.getTarget() != null) {
                 return false;
             }
             Long refusedAt = this.failedAt.get(npc.getIdentityId());
