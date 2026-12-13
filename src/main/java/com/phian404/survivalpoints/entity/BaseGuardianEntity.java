@@ -536,8 +536,10 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         this.goalSelector.addGoal(2, new GuardianRangedAttackGoal(this));  // арбалет
         this.goalSelector.addGoal(3, new GuardianEatBreadGoal(this));      // еда
         this.goalSelector.addGoal(3, new CampRestGoal(this, true));        // вечерний отдых
-        // Обязанность калитки прерывает сон/отдых, но не бой (боевые цели имеют приоритет 0–2).
-        this.goalSelector.addGoal(2, new CampGateDutyGoal(this));          // калитка перед отдыхом/ночным постом
+        // Тот же приоритет, что у отдыха: отдых зарегистрирован раньше и сохраняет
+        // TENT/CAMPFIRE; WANDER уступает калитке, а ночная обязанность стартует
+        // после завершения вечернего отдыха. Боевые цели остаются выше.
+        this.goalSelector.addGoal(3, new CampGateDutyGoal(this));          // калитка перед ночным постом
         this.goalSelector.addGoal(4, new GuardPostGoal(this));             // пост
         this.goalSelector.addGoal(4, new CampRestrictedRandomStrollGoal(this, 1.0D));     // покой
 

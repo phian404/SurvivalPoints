@@ -501,13 +501,13 @@ public class CampScheduleGameTests {
         ServerLevel level = helper.getLevel();
         BlockPos center = helper.absolutePos(new BlockPos(3, 1, 3));
         BlockPos gatePos = helper.absolutePos(new BlockPos(3, 1, 0));
-        BlockPos towerPos = helper.absolutePos(new BlockPos(6, 1, 3));
+        BlockPos towerPos = helper.absolutePos(new BlockPos(6, 4, 3));
         placeGate(level, gatePos, true, Direction.NORTH);
 
         CampRecord camp = freshCamp(helper, "gametest_evening_tower_gate", center, 3, gatePos);
         CampPost tower = new CampPost(CampPost.Type.TOWER, towerPos, 0.0F);
         camp.addPost(tower);
-        BaseGuardianEntity guard = spawnGuardian(helper, new BlockPos(6, 1, 3));
+        BaseGuardianEntity guard = spawnGuardian(helper, new BlockPos(6, 4, 3));
         camp.assignGuardian(guard.getIdentityId(), tower);
         guard.setCampId(camp.getId());
         CampRestGoal rest = restGoalAny(guard);

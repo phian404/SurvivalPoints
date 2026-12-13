@@ -209,7 +209,7 @@ public final class CampGateManager {
                 if (schedule == CampSchedule.EVENING && !guardian.isEveningRestWandering()) {
                     continue;
                 }
-                if (onTowerDuty(record, npc)) {
+                if (onTowerDuty(record, npc, schedule)) {
                     // Не отдаём обязанность случайному жителю, пока страж на вышке.
                     // Сначала просим GuardPostGoal спустить его по лестнице; после
                     // спуска следующий refresh назначит калитку тому же стражу.
@@ -250,19 +250,24 @@ public final class CampGateManager {
     }
 
     /** Страж дежурит или ещё спускается с вышки: снимать его ради калитки нельзя. */
-    private static boolean onTowerDuty(CampRecord record, BaseSurvivorEntity npc) {
+    private static boolean onTowerDuty(CampRecord record, BaseSurvivorEntity npc,
+                                       CampSchedule schedule) {
         if (npc instanceof BaseGuardianEntity guard && guard.isLeavingTower()) {
+            // Смена фазы уже потребовала спуск: не перехватываем движение.
             return true;
         }
+        if (schedule != CampSchedule.NIGHT && schedule != CampSchedule.EVENING) {
+            return false;
+        }
         CampPost post = record.getPostOf(npc.getIdentityId());
-        if (post == null || post.getType() != CampPost.Type.TOWER) {
+        if (post == null || post.getType() != CampPost.Type.TOWER
+                || post.getPos().getY() - record.getCenter().getY() < 2) {
             return false;
         }
         BlockPos tower = post.getPos();
         int dx = npc.blockPosition().getX() - tower.getX();
         int dz = npc.blockPosition().getZ() - tower.getZ();
-        // Высота важнее расстояния до центра: на нижней площадке/у основания
-        // страж уже закончил спуск и может принять задачу калитки.
+        // Высота проверяется отдельно: страж у основания уже закончил спуск.
         return npc.getY() > tower.getY() - 1.2D && dx * dx + dz * dz <= 9;
     }
 
@@ -311,6 +316,14 @@ public final class CampGateManager {
             if (schedule == CampSchedule.EVENING
                     && npc instanceof BaseGuardianEntity guardian
                     && guardian.isEveningRestWandering()) {
+                continue;
+            }
+            // Страж, назначенный на вышку, может находиться за периметром.
+            // При открытой калитке он должен получить путь внутрь и закрыть её,
+            // а не блокировать собственную обязанность признаком «кто-то снаружи».
+            CampPost assignedPost = record.getPostOf(npc.getIdentityId());
+            if (npc instanceof BaseGuardianEntity && assignedPost != null
+                    && assignedPost.getType() == CampPost.Type.TOWER) {
                 continue;
             }
             BlockPos pos = npc.blockPosition();
