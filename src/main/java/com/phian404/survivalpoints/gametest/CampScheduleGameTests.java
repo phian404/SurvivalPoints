@@ -477,6 +477,40 @@ public class CampScheduleGameTests {
     }
 
     /**
+     * Пока страж ещё находится на внешней вышке, вечерняя задача калитки
+     * не должна закрыть створку и оставить его снаружи.
+     */
+    @GameTest(template = "empty3x3x3", timeoutTicks = 100, batch = "campGateEveningTower")
+    public static void evening_wander_guard_finishes_tower_descent_before_gate(GameTestHelper helper) {
+        platform(helper, 7);
+        ServerLevel level = helper.getLevel();
+        BlockPos center = helper.absolutePos(new BlockPos(3, 1, 3));
+        BlockPos gatePos = helper.absolutePos(new BlockPos(3, 1, 0));
+        BlockPos towerPos = helper.absolutePos(new BlockPos(6, 1, 3));
+        placeGate(level, gatePos, true, Direction.NORTH);
+
+        CampRecord camp = freshCamp(helper, "gametest_evening_tower_gate", center, 3, gatePos);
+        CampPost tower = new CampPost(CampPost.Type.TOWER, towerPos, 0.0F);
+        camp.addPost(tower);
+        BaseGuardianEntity guard = spawnGuardian(helper, new BlockPos(6, 1, 3));
+        camp.assignGuardian(guard.getIdentityId(), tower);
+        guard.setCampId(camp.getId());
+        CampRestGoal rest = restGoalAny(guard);
+        if (rest == null) {
+            throw new IllegalStateException("CampRestGoal не зарегистрирован у стража");
+        }
+        rest.forceMode(CampRestGoal.Mode.WANDER);
+        level.setDayTime(REST_EVENING_TIME);
+
+        CampManager.tickCamps(level);
+        if (CampManager.gateManager(camp).assignedTo() != null) {
+            throw new IllegalStateException("калитка получила исполнителя, пока страж ещё на вышке");
+        }
+        CampManager.removeCamp(level, camp.getId());
+        helper.succeed();
+    }
+
+    /**
      * Ночью страж закрывает створку и уходит на вышку.
      *
      * <p>Калитка в приоритете у стража: задача на закрытие выдаётся ему, он
