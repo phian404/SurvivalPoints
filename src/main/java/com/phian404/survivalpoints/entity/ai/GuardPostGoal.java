@@ -130,6 +130,8 @@ public class GuardPostGoal extends Goal {
     private boolean facingSettled;
     /** Страж уходит с настила вниз по лестнице, а не прыжком. */
     private boolean descending;
+    /** Временный запрос спуска с вышки ради назначенной обязанности калитки. */
+    private boolean gateDutyDescentRequested;
     private int descendTicks;
     private int descendRepath;
     /** Клетка у лестницы, к которой сейчас идёт спуск (диагностика маршрута). */
@@ -173,6 +175,13 @@ public class GuardPostGoal extends Goal {
             return false;
         }
         CampSchedule current = CampSchedule.of(level);
+        if (this.gateDutyDescentRequested && this.post != null
+                && this.post.getType() == CampPost.Type.TOWER
+                && this.guardian.getY() > this.post.getPos().getY() - 1.2D) {
+            this.phase = current;
+            this.postVec = Vec3.atBottomCenterOf(this.post.getPos());
+            return true;
+        }
         if (current == CampSchedule.EVENING && this.guardian.isEveningRestSelected()) {
             // Любое выбранное вечернее занятие важнее поста: палатка, костёр
             // и прогулка должны действительно освобождать стража от службы.
@@ -206,6 +215,12 @@ public class GuardPostGoal extends Goal {
         // Цель прошлого голa (пост, бой, калитка) глушит первый маршрут:
         // navigateTo считает её «не сдвинувшейся» и не строит путь.
         this.guardian.resetNavigationTarget();
+        if (this.gateDutyDescentRequested && this.post != null
+                && this.post.getType() == CampPost.Type.TOWER
+                && this.guardian.level() instanceof ServerLevel level
+                && this.startDescent(level)) {
+            return;
+        }
         this.walkToPost();
     }
 
@@ -219,6 +234,9 @@ public class GuardPostGoal extends Goal {
         }
         // Смена фазы суток меняет и пост: гол уступает, canUse выберет новый.
         CampSchedule current = CampSchedule.of(level);
+        if (this.gateDutyDescentRequested) {
+            return this.descending || this.startDescent(level);
+        }
         if (current != this.phase) {
             // При любой смене распорядка пост заканчивается. Если страж на
             // вышке, сначала выполняется конечная попытка спуска по лестнице.
@@ -378,13 +396,37 @@ public class GuardPostGoal extends Goal {
      * @return {@code true}, пока смена фазы не завершилась спуском
      */
     public boolean mustLeaveTower(ServerLevel level) {
-        if (this.post == null || this.post.getType() != CampPost.Type.TOWER || this.phase == null) {
+        if (this.post == null || this.post.getType() != CampPost.Type.TOWER) {
             return false;
         }
-        if (CampSchedule.of(level) == this.phase) {
+        if (this.gateDutyDescentRequested) {
+            return this.guardian.getY() > this.post.getPos().getY() - 1.2D;
+        }
+        if (this.phase == null || CampSchedule.of(level) == this.phase) {
             return false;
         }
         return this.guardian.getY() > this.post.getPos().getY() - 1.2D;
+    }
+
+    /**
+     * Запросить штатный спуск с вышки перед выполнением обязанности калитки.
+     * Задача калитки не должна вести стража напрямую с настила к воротам.
+     */
+    public boolean requestGateDutyDescent(ServerLevel level, CampPost tower) {
+        if (tower == null || tower.getType() != CampPost.Type.TOWER
+                || this.guardian.getY() <= tower.getPos().getY() - 1.2D) {
+            return false;
+        }
+        this.post = tower;
+        this.phase = CampSchedule.of(level);
+        this.postVec = Vec3.atBottomCenterOf(tower.getPos());
+        this.derived = false;
+        CampRecord camp = camp(level);
+        if (camp != null) {
+            this.outwardYaw = outwardYaw(camp, tower);
+        }
+        this.gateDutyDescentRequested = true;
+        return true;
     }
 
     /**
@@ -493,6 +535,7 @@ public class GuardPostGoal extends Goal {
         this.arrived = false;
         this.facingSettled = false;
         this.descending = false;
+        this.gateDutyDescentRequested = false;
         this.nudgeTicks = 0;
     }
 

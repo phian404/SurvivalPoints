@@ -69,6 +69,8 @@ public final class CampGateDutyGoal extends Goal {
     private int actTicks;
     /** Остаток замаха: рука уже поднята, створка ещё не переключена. */
     private int swingTicks;
+    /** Оружие убрано на время вечернего этапа входа через калитку. */
+    private boolean eveningWanderHolster;
 
     public CampGateDutyGoal(BaseSurvivorEntity npc) {
         this.npc = npc;
@@ -157,6 +159,11 @@ public final class CampGateDutyGoal extends Goal {
         this.repathIn = 0;
         this.actTicks = 0;
         this.swingTicks = 0;
+        this.eveningWanderHolster = this.npc instanceof BaseGuardianEntity guardian
+                && guardian.isEveningRestWandering();
+        if (this.eveningWanderHolster) {
+            this.npc.setWeaponHolstered(true);
+        }
         goTo();
     }
 
@@ -241,6 +248,13 @@ public final class CampGateDutyGoal extends Goal {
         }
         this.npc.getNavigation().stop();
         this.npc.releaseGaze();
+        if (this.eveningWanderHolster
+                && (this.npc.getTarget() != null
+                || !(this.npc instanceof BaseGuardianEntity guardian)
+                || !guardian.isEveningRestWandering())) {
+            this.npc.setWeaponHolstered(false);
+        }
+        this.eveningWanderHolster = false;
         forget();
     }
 
@@ -434,7 +448,9 @@ public final class CampGateDutyGoal extends Goal {
     private boolean doorwayIntersectsAt(BlockPos cell, BlockPos gatePos) {
         AABB leaf = new AABB(gatePos.getX(), gatePos.getY(), gatePos.getZ(),
                 gatePos.getX() + 1.0D, gatePos.getY() + 2.0D, gatePos.getZ() + 1.0D)
-                .inflate(0.05D);
+                // Небольшой горизонтальный запас учитывает выступающие плечи/хитбокс:
+                // соседняя клетка вплотную к створке не считается безопасной.
+                .inflate(0.3D, 0.05D, 0.3D);
         AABB target = this.npc.getBoundingBox().move(
                 cell.getX() + 0.5D - this.npc.getX(),
                 cell.getY() - this.npc.getY(),

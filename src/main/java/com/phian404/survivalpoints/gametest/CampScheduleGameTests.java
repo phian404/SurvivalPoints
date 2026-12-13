@@ -593,15 +593,17 @@ public class CampScheduleGameTests {
         camp.assignGuardian(guard.getIdentityId(), tower);
         guard.setCampId(camp.getId());
         guard.setCampPostId(tower.getId());
+        BaseSurvivorNpcEntity resident = spawnNpc(helper, new BlockPos(4, 1, 3));
+        resident.setCampId(camp.getId());
 
         pollUntil(helper, 150, "страж занял вышку", () -> {
             level.setDayTime(DAY_TIME);
             pollUntil(helper, 120, "на рассвете задача калитки не забирает стража с вышки", () -> {
                 level.setDayTime(DAY_TIME);
                 CampManager.tickCamps(level);
-                if (guard.getIdentityId().equals(CampManager.gateManager(camp).assignedTo())) {
-                    throw new IllegalStateException("страж на настиле получил задачу калитки: "
-                            + describeGuard(guard));
+                if (CampManager.gateManager(camp).assignedTo() != null) {
+                    throw new IllegalStateException("задача калитки не должна уходить жителю, пока страж на настиле: "
+                            + CampManager.gateManager(camp).assignedTo() + " " + describeGuard(guard));
                 }
                 helper.succeed();
             }, () -> {
