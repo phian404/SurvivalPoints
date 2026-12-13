@@ -13,6 +13,7 @@ import com.phian404.survivalpoints.camp.model.CampSchedule;
 import com.phian404.survivalpoints.entity.BaseGuardianEntity;
 import com.phian404.survivalpoints.entity.BaseSurvivorEntity;
 import com.phian404.survivalpoints.entity.BaseSurvivorNpcEntity;
+import com.phian404.survivalpoints.entity.ai.CampGateDutyGoal;
 import com.phian404.survivalpoints.entity.ai.CampRestGoal;
 import com.phian404.survivalpoints.entity.ai.CampRestrictedRandomStrollGoal;
 import com.phian404.survivalpoints.entity.ai.CampWanderGoal;
@@ -397,6 +398,82 @@ public class CampScheduleGameTests {
                 throw new IllegalStateException("калитка ещё закрыта: " + describe(npc));
             }
         });
+    }
+
+    /**
+     * В режиме вечерней прогулки внешний страж получает задачу войти через
+     * открытую калитку. Это проверяет именно связку диспетчера и Goal:
+     * раньше диспетчер резервировал задачу за стражем, а сам Goal её отвергал.
+     */
+    @GameTest(template = "empty3x3x3", timeoutTicks = 200, batch = "campGateEveningWander")
+    public static void evening_wander_guard_can_take_gate_entry_duty(GameTestHelper helper) {
+        platform(helper, 7);
+        ServerLevel level = helper.getLevel();
+        BlockPos center = helper.absolutePos(new BlockPos(3, 1, 3));
+        BlockPos gatePos = helper.absolutePos(new BlockPos(3, 1, 0));
+        placeGate(level, gatePos, true, Direction.NORTH);
+
+        CampRecord camp = freshCamp(helper, "gametest_evening_wander_gate", center, 3, gatePos);
+        BaseGuardianEntity guard = spawnGuardian(helper, new BlockPos(3, 1, -1));
+        guard.setCampId(camp.getId());
+        CampRestGoal rest = restGoalAny(guard);
+        if (rest == null) {
+            throw new IllegalStateException("CampRestGoal не зарегистрирован у стража");
+        }
+        rest.forceMode(CampRestGoal.Mode.WANDER);
+        level.setDayTime(REST_EVENING_TIME);
+
+        CampManager.tickCamps(level);
+        if (!guard.getIdentityId().equals(CampManager.gateManager(camp).assignedTo())) {
+            throw new IllegalStateException("вечерняя задача входа не назначена стражу: "
+                    + CampManager.gateManager(camp).assignedTo());
+        }
+
+        CampGateDutyGoal gateGoal = null;
+        for (WrappedGoal wrapped : guard.goalSelector.getAvailableGoals()) {
+            if (wrapped.getGoal() instanceof CampGateDutyGoal candidate) {
+                gateGoal = candidate;
+                break;
+            }
+        }
+        if (gateGoal == null || !gateGoal.canUse()) {
+            throw new IllegalStateException("стражу назначена задача калитки, но Goal её отвергает");
+        }
+        CampManager.removeCamp(level, camp.getId());
+        helper.succeed();
+    }
+
+    /**
+     * В режимах палатки и костра страж не должен резервировать задачу калитки:
+     * её получает обычный житель, а отдых стража не прерывается.
+     */
+    @GameTest(template = "empty3x3x3", timeoutTicks = 200, batch = "campGateEveningRest")
+    public static void evening_rest_guard_does_not_reserve_gate_duty(GameTestHelper helper) {
+        platform(helper, 7);
+        ServerLevel level = helper.getLevel();
+        BlockPos center = helper.absolutePos(new BlockPos(3, 1, 3));
+        BlockPos gatePos = helper.absolutePos(new BlockPos(3, 1, 0));
+        placeGate(level, gatePos, true, Direction.NORTH);
+
+        CampRecord camp = freshCamp(helper, "gametest_evening_rest_gate", center, 3, gatePos);
+        BaseGuardianEntity guard = spawnGuardian(helper, new BlockPos(3, 1, 3));
+        guard.setCampId(camp.getId());
+        BaseSurvivorNpcEntity resident = spawnNpc(helper, new BlockPos(4, 1, 3));
+        resident.setCampId(camp.getId());
+        CampRestGoal rest = restGoalAny(guard);
+        if (rest == null) {
+            throw new IllegalStateException("CampRestGoal не зарегистрирован у стража");
+        }
+        rest.forceMode(CampRestGoal.Mode.TENT);
+        level.setDayTime(REST_EVENING_TIME);
+
+        CampManager.tickCamps(level);
+        if (!resident.getIdentityId().equals(CampManager.gateManager(camp).assignedTo())) {
+            throw new IllegalStateException("задача калитки должна достаться жителю, а не стражу: "
+                    + CampManager.gateManager(camp).assignedTo());
+        }
+        CampManager.removeCamp(level, camp.getId());
+        helper.succeed();
     }
 
     /**
