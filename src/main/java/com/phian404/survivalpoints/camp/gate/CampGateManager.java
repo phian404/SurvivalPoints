@@ -84,6 +84,14 @@ public final class CampGateManager {
         }
 
         List<BaseSurvivorEntity> residents = residents(level, record);
+        if (needed == GateDutyRules.Duty.CLOSE && schedule == CampSchedule.EVENING
+                && !hasEveningWanderGuard(record, residents)) {
+            // В режимах TENT/CAMPFIRE страж отдыхает, а жители уже переходят
+            // к вечернему отдыху. Не резервируем задачу за ними: их RestGoal
+            // имеет более высокий приоритет. Закрытие будет обработано ночью.
+            this.duty = null;
+            return;
+        }
         if (needed == GateDutyRules.Duty.CLOSE
                 && !GateDutyRules.mayClose(anyoneOutside(record, residents, schedule))) {
             // Кто-то идёт домой: калитка ждёт его, задачу не выдаём.
@@ -252,6 +260,19 @@ public final class CampGateManager {
             }
         }
         return found;
+    }
+
+    /** Есть ли свободный от вышки страж, выбравший вечернюю прогулку. */
+    private static boolean hasEveningWanderGuard(CampRecord record,
+                                                 List<BaseSurvivorEntity> residents) {
+        for (BaseSurvivorEntity npc : residents) {
+            if (npc instanceof BaseGuardianEntity guardian
+                    && guardian.isEveningRestWandering()
+                    && !onTowerDuty(record, npc, CampSchedule.EVENING)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Кто-то из лагеря за забором и не на посту во дворе. */
