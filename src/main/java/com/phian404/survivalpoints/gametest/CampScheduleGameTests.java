@@ -439,6 +439,11 @@ public class CampScheduleGameTests {
         if (gateGoal == null || !gateGoal.canUse()) {
             throw new IllegalStateException("стражу назначена задача калитки, но Goal её отвергает");
         }
+        BlockPos expectedApproach = gatePos.relative(Direction.SOUTH, 2);
+        if (!expectedApproach.equals(gateGoal.getApproach())) {
+            throw new IllegalStateException("стражу выбрана клетка, хитбокс которой пересекает створку: "
+                    + gateGoal.getApproach() + " вместо " + expectedApproach);
+        }
         gateGoal.stop();
         CampManager.removeCamp(level, camp.getId());
         helper.succeed();
