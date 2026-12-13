@@ -82,9 +82,12 @@ public final class CampGateDutyGoal extends Goal {
             return false;
         }
         if (this.npc instanceof BaseGuardianEntity guardian
-                && guardian.isEveningRestSelected()) {
-            // Отдых стража имеет приоритет над задачами калитки, включая
-            // вечернюю прогулку, для которой CampRestGoal не занимает MOVE.
+                && guardian.isEveningRestSelected()
+                && !guardian.isEveningRestWandering()) {
+            // Сон и костёр не должны прерываться обслуживанием калитки.
+            // Для режима WANDER закрытие калитки — обязательный первый этап:
+            // страж входит через открытую створку, закрывает её изнутри,
+            // после чего запускается ограниченная прогулка по двору.
             return false;
         }
         if (this.npc instanceof BaseGuardianEntity guardian && guardian.isLeavingTower()) {
@@ -133,7 +136,8 @@ public final class CampGateDutyGoal extends Goal {
             return false;
         }
         if (this.npc instanceof BaseGuardianEntity guardian
-                && guardian.isEveningRestSelected()) {
+                && guardian.isEveningRestSelected()
+                && !guardian.isEveningRestWandering()) {
             return false;
         }
         NpcTaskController controller = CampManager.taskController(this.npc.getIdentityId());
