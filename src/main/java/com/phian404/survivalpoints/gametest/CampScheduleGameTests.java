@@ -474,6 +474,14 @@ public class CampScheduleGameTests {
             throw new IllegalStateException("вечерняя задача калитки не должна мешать отдыху: "
                     + CampManager.gateManager(camp).assignedTo());
         }
+
+        // Ночью вечерний отдых закончен: задача снова доступна стражу.
+        level.setDayTime(NIGHT_TIME);
+        CampManager.tickCamps(level);
+        if (!guard.getIdentityId().equals(CampManager.gateManager(camp).assignedTo())) {
+            throw new IllegalStateException("ночью задача калитки не перешла стражу: "
+                    + CampManager.gateManager(camp).assignedTo());
+        }
         CampManager.removeCamp(level, camp.getId());
         helper.succeed();
     }
