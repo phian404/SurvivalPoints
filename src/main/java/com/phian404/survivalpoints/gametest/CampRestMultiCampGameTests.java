@@ -76,25 +76,31 @@ public final class CampRestMultiCampGameTests {
             saved.addCamp(camp);
             camps.add(camp);
 
-            // Используем настоящую BlockEntity палатки и штатное назначение,
-            // а не только fallback-место отдыха без палаточного участка.
-            BlockPos tent = center.offset(2, 0, 0);
-            level.setBlock(tent, ModBlocks.TENT_BLACK.get().defaultBlockState()
-                    .setValue(TentBlock.FACING, Direction.NORTH), 3);
+            // Два жителя на лагерь и две настоящие BlockEntity палаток:
+            // проверяем не только несколько CampRecord, но и совместное
+            // использование одного CampRecord несколькими NPC.
+            BlockPos[] tents = {center.offset(-2, 0, 0), center.offset(2, 0, 0)};
+            for (BlockPos tent : tents) {
+                level.setBlock(tent, ModBlocks.TENT_BLACK.get().defaultBlockState()
+                        .setValue(TentBlock.FACING, Direction.NORTH), 3);
+            }
 
-            BaseSurvivorNpcEntity npc = EntityType.byString("survivalpoints:base_survivor")
-                    .map(type -> (BaseSurvivorNpcEntity) type.create(level))
-                    .orElseThrow(() -> new IllegalStateException("base_survivor не зарегистрирован"));
-            npc.moveTo(center.getX() + 0.5D, center.getY(), center.getZ() + 0.5D);
-            if (!level.addFreshEntity(npc)) {
-                throw new IllegalStateException("не удалось добавить NPC лагеря " + names[i]);
+            for (int residentIndex = 0; residentIndex < 2; residentIndex++) {
+                BaseSurvivorNpcEntity npc = EntityType.byString("survivalpoints:base_survivor")
+                        .map(type -> (BaseSurvivorNpcEntity) type.create(level))
+                        .orElseThrow(() -> new IllegalStateException("base_survivor не зарегистрирован"));
+                BlockPos spawn = center.offset(residentIndex == 0 ? -1 : 1, 0, 1);
+                npc.moveTo(spawn.getX() + 0.5D, spawn.getY(), spawn.getZ() + 0.5D);
+                if (!level.addFreshEntity(npc)) {
+                    throw new IllegalStateException("не удалось добавить NPC лагеря " + names[i]);
+                }
+                npc.setCampId(camp.getId());
+                CampTents.assign(level, camp, npc.getIdentityId());
+                if (CampTents.tentFor(level, camp, npc.getIdentityId()) == null) {
+                    throw new IllegalStateException("палатка не назначена жителю лагеря " + names[i]);
+                }
+                residents.add(npc);
             }
-            npc.setCampId(camp.getId());
-            CampTents.assign(level, camp, npc.getIdentityId());
-            if (!tent.equals(CampTents.tentFor(level, camp, npc.getIdentityId()))) {
-                throw new IllegalStateException("палатка не назначена жителю лагеря " + names[i]);
-            }
-            residents.add(npc);
         }
 
         // Сначала даём GoalSelector запустить вечерний отдых у всех трёх NPC.
@@ -111,10 +117,12 @@ public final class CampRestMultiCampGameTests {
                 for (int i = 0; i < residents.size(); i++) {
                     BaseSurvivorNpcEntity npc = residents.get(i);
                     CampRestGoal goal = runningRestGoal(npc);
+                    int campIndex = i / 2;
                     if (npc.getPose() != Pose.SLEEPING || goal == null || !goal.isSleeping()) {
-                        throw new IllegalStateException("лагерь " + names[i] + " не перешёл ко сну: "
+                        throw new IllegalStateException("лагерь " + names[campIndex]
+                                + " не перевёл жителя " + i + " ко сну: "
                                 + describe(npc) + " camp=" + npc.getCampId()
-                                + " expectedCamp=" + camps.get(i).getId());
+                                + " expectedCamp=" + camps.get(campIndex).getId());
                     }
                 }
             });
@@ -123,7 +131,7 @@ public final class CampRestMultiCampGameTests {
                 BaseSurvivorNpcEntity npc = residents.get(i);
                 if (runningRestGoal(npc) == null) {
                     throw new IllegalStateException("вечерний CampRestGoal не запущен для "
-                            + names[i] + ": " + describe(npc));
+                            + names[i / 2] + ", resident=" + i + ": " + describe(npc));
                 }
             }
         });
