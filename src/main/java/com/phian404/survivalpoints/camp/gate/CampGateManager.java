@@ -85,7 +85,7 @@ public final class CampGateManager {
 
         List<BaseSurvivorEntity> residents = residents(level, record);
         if (needed == GateDutyRules.Duty.CLOSE
-                && !GateDutyRules.mayClose(anyoneOutside(record, residents))) {
+                && !GateDutyRules.mayClose(anyoneOutside(record, residents, schedule))) {
             // Кто-то идёт домой: калитка ждёт его, задачу не выдаём.
             this.duty = null;
             return;
@@ -192,7 +192,13 @@ public final class CampGateManager {
             if (!duty.mayTake(npc, now)) {
                 continue;
             }
-            if (npc instanceof BaseGuardianEntity) {
+            if (npc instanceof BaseGuardianEntity guardian) {
+                // Вечером страж обслуживает калитку только в режиме прогулки:
+                // это первый этап его маршрута внутрь двора. При сне/костре
+                // обязанность получает обычный житель, не перехватывая отдых.
+                if (schedule == CampSchedule.EVENING && !guardian.isEveningRestWandering()) {
+                    continue;
+                }
                 if (guard == null && !onTowerDuty(record, npc, schedule)) {
                     guard = npc;
                 }
@@ -217,7 +223,7 @@ public final class CampGateManager {
             // Задача калитки перебила бы спуск и повела его к воротам напролом.
             return true;
         }
-        if (schedule != CampSchedule.NIGHT) {
+        if (schedule != CampSchedule.NIGHT && schedule != CampSchedule.EVENING) {
             return false;
         }
         CampPost post = record.getPostOf(npc.getIdentityId());
@@ -249,8 +255,18 @@ public final class CampGateManager {
     }
 
     /** Кто-то из лагеря за забором и не на посту во дворе. */
-    private static boolean anyoneOutside(CampRecord record, List<BaseSurvivorEntity> residents) {
+    private static boolean anyoneOutside(CampRecord record, List<BaseSurvivorEntity> residents,
+                                         CampSchedule schedule) {
         for (BaseSurvivorEntity npc : residents) {
+            // Вечерний страж с выбранной прогулкой может быть единственным
+            // жителем снаружи: ему выдаётся задача войти через открытую калитку.
+            // Но пока он ещё спускается с вышки, закрывать створку нельзя.
+            if (schedule == CampSchedule.EVENING
+                    && npc instanceof BaseGuardianEntity guardian
+                    && guardian.isEveningRestWandering()
+                    && !onTowerDuty(record, npc, schedule)) {
+                continue;
+            }
             BlockPos pos = npc.blockPosition();
             if (!record.isInsideCourtyard(pos) && !atPostInside(record, pos)) {
                 return true;
