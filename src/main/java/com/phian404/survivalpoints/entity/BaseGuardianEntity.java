@@ -526,18 +526,17 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         // вытеснении). Флаг MOVE у боевых голов один (К2), поэтому одновременно
         // перемещением управляет ровно один гол — первый подходящий.
         //
-        // Паника → ближний бой → дальний бой → еда → отдых → калитка → пост → прогулка → взгляд.
-        // Отдых имеет приоритет над обслуживанием калитки и постом: иначе
-        // активная задача калитки удерживает MOVE и не позволяет CampRestGoal
-        // даже выбрать вечерний режим. Боевые цели остаются выше отдыха.
+        // Паника → ближний бой → дальний бой → еда → отдых/калитка → пост → прогулка → взгляд.
+        // Отдых и калитка имеют одинаковый приоритет, но отдых зарегистрирован
+        // первым: TENT/CAMPFIRE начинаются сразу, а в WANDER CampRestGoal
+        // уступает MOVE и страж сначала входит через калитку. Приоритет выше
+        // поста и прогулки позволяет завершить этот этап до остальных целей.
         this.goalSelector.addGoal(0, new GuardianRetreatGoal(this));       // паника
         this.goalSelector.addGoal(1, new GuardianMeleeAttackGoal(this));   // меч
         this.goalSelector.addGoal(2, new GuardianRangedAttackGoal(this));  // арбалет
         this.goalSelector.addGoal(3, new GuardianEatBreadGoal(this));      // еда
         this.goalSelector.addGoal(3, new CampRestGoal(this, true));        // вечерний отдых
-        // Калитка обслуживается после вечернего отдыха. Сам гол также
-        // проверяет выбранный режим, чтобы не перехватывать прогулку стража.
-        this.goalSelector.addGoal(4, new CampGateDutyGoal(this));
+        this.goalSelector.addGoal(3, new CampGateDutyGoal(this));          // калитка перед WANDER/ночным постом
         this.goalSelector.addGoal(4, new GuardPostGoal(this));             // пост
         this.goalSelector.addGoal(4, new CampRestrictedRandomStrollGoal(this, 1.0D));     // покой
 
