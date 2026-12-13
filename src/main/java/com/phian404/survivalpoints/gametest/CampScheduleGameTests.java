@@ -439,6 +439,7 @@ public class CampScheduleGameTests {
         if (gateGoal == null || !gateGoal.canUse()) {
             throw new IllegalStateException("стражу назначена задача калитки, но Goal её отвергает");
         }
+        gateGoal.stop();
         CampManager.removeCamp(level, camp.getId());
         helper.succeed();
     }
