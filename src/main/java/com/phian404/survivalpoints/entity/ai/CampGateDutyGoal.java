@@ -108,7 +108,7 @@ public final class CampGateDutyGoal extends Goal {
         if (offered == null) {
             return false;
         }
-        BlockPos cell = approachCell(level, record.getGatePos());
+        BlockPos cell = approachCell(level, record, record.getGatePos());
         if (cell == null) {
             gate.release(offered);
             return false;
@@ -128,6 +128,12 @@ public final class CampGateDutyGoal extends Goal {
         this.repathIn = 0;
         this.actTicks = 0;
         return true;
+    }
+
+    /** Клетка подхода к створке, выбранная для текущей задачи (диагностика/GameTest). */
+    @Nullable
+    public BlockPos getApproach() {
+        return this.approach;
     }
 
     @Override
@@ -333,15 +339,11 @@ public final class CampGateDutyGoal extends Goal {
             return false;
         }
         BlockPos gate = this.task.getTarget();
-        if (!this.opening && gate != null) {
-            AABB leaf = new AABB(gate.getX(), gate.getY(), gate.getZ(),
-                    gate.getX() + 1.0D, gate.getY() + 2.0D, gate.getZ() + 1.0D).inflate(0.05D);
-            if (leaf.intersects(this.npc.getBoundingBox())) {
-                // Створку не закрываем, пока корпус хоть краем в её клетке:
-                // проверка по клетке под ногами такое не ловила, закрытая
-                // дверь запирала стража, и до ночного поста он не доходил.
-                return false;
-            }
+        if (!this.opening && gate != null && doorwayIntersectsAt(pos, gate)) {
+            // Створку не закрываем, пока корпус хоть краем в её клетке:
+            // проверка по клетке под ногами такое не ловила, закрытая
+            // дверь запирала стража, и до ночного поста он не доходил.
+            return false;
         }
         double dx = cell.getX() - pos.getX();
         double dz = cell.getZ() - pos.getZ();
@@ -381,7 +383,7 @@ public final class CampGateDutyGoal extends Goal {
      * внутрь.
      */
     @Nullable
-    private BlockPos approachCell(ServerLevel level, BlockPos gatePos) {
+    private BlockPos approachCell(ServerLevel level, CampRecord record, BlockPos gatePos) {
         BlockState state = level.getBlockState(gatePos);
         if (!(state.getBlock() instanceof DoorBlock)) {
             return null;
@@ -392,12 +394,19 @@ public final class CampGateDutyGoal extends Goal {
         BlockPos outsideCell = gatePos.relative(outside);
         BlockPos pos = this.npc.blockPosition();
         if (!this.opening) {
-            // Закрываем изнутри: после дежурства страж остаётся в лагере.
-            if (isFree(level, insideCell)) {
-                return insideCell;
+            // Закрываем изнутри. Соседняя с дверью клетка часто не подходит:
+            // хитбокс моба заходит в AABB створки, поэтому arrived() никогда
+            // не подтверждает прибытие. Ищем ближайшую безопасную клетку глубже
+            // во дворе, из которой весь хитбокс уже не пересекает проём.
+            for (int depth = 0; depth <= Math.min(record.getRadius() + 1, 4); depth++) {
+                BlockPos candidate = insideCell.relative(inside, depth);
+                if (record.isInsideCourtyard(candidate)
+                        && isFree(level, candidate)
+                        && !doorwayIntersectsAt(candidate, gatePos)) {
+                    return candidate;
+                }
             }
-            BlockPos deeper = insideCell.relative(inside);
-            return isFree(level, deeper) ? deeper : null;
+            return null;
         }
         boolean nearInside = pos.distSqr(insideCell) <= pos.distSqr(outsideCell);
         BlockPos near = nearInside ? insideCell : outsideCell;
@@ -412,8 +421,25 @@ public final class CampGateDutyGoal extends Goal {
         return isFree(level, deeper) ? deeper : null;
     }
 
-    private static boolean isFree(ServerLevel level, BlockPos pos) {
-        return level.getBlockState(pos).getCollisionShape(level, pos).isEmpty();
+    /** Проверяет коллизию полного хитбокса NPC в целевой клетке. */
+    private boolean isFree(ServerLevel level, BlockPos pos) {
+        AABB target = this.npc.getBoundingBox().move(
+                pos.getX() + 0.5D - this.npc.getX(),
+                pos.getY() - this.npc.getY(),
+                pos.getZ() + 0.5D - this.npc.getZ());
+        return level.noCollision(this.npc, target);
+    }
+
+    /** Пересекает ли хитбокс NPC створку в указанной клетке. */
+    private boolean doorwayIntersectsAt(BlockPos cell, BlockPos gatePos) {
+        AABB leaf = new AABB(gatePos.getX(), gatePos.getY(), gatePos.getZ(),
+                gatePos.getX() + 1.0D, gatePos.getY() + 2.0D, gatePos.getZ() + 1.0D)
+                .inflate(0.05D);
+        AABB target = this.npc.getBoundingBox().move(
+                cell.getX() + 0.5D - this.npc.getX(),
+                cell.getY() - this.npc.getY(),
+                cell.getZ() + 0.5D - this.npc.getZ());
+        return leaf.intersects(target);
     }
 
     @Nullable
