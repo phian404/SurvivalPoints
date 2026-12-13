@@ -444,11 +444,12 @@ public class CampScheduleGameTests {
     }
 
     /**
-     * В режимах палатки и костра страж не должен резервировать задачу калитки:
-     * её получает обычный житель, а отдых стража не прерывается.
+     * В режиме палатки страж отдыхает, а диспетчер не резервирует вечернее
+     * закрытие калитки за жителем, чей RestGoal имеет более высокий приоритет.
+     * Задача закрытия будет выдана на ночной фазе.
      */
     @GameTest(template = "empty3x3x3", timeoutTicks = 200, batch = "campGateEveningRest")
-    public static void evening_rest_guard_does_not_reserve_gate_duty(GameTestHelper helper) {
+    public static void evening_tent_guard_defers_gate_duty_until_night(GameTestHelper helper) {
         platform(helper, 7);
         ServerLevel level = helper.getLevel();
         BlockPos center = helper.absolutePos(new BlockPos(3, 1, 3));
@@ -468,8 +469,8 @@ public class CampScheduleGameTests {
         level.setDayTime(REST_EVENING_TIME);
 
         CampManager.tickCamps(level);
-        if (!resident.getIdentityId().equals(CampManager.gateManager(camp).assignedTo())) {
-            throw new IllegalStateException("задача калитки должна достаться жителю, а не стражу: "
+        if (CampManager.gateManager(camp).assignedTo() != null) {
+            throw new IllegalStateException("вечерняя задача калитки не должна мешать отдыху: "
                     + CampManager.gateManager(camp).assignedTo());
         }
         CampManager.removeCamp(level, camp.getId());
