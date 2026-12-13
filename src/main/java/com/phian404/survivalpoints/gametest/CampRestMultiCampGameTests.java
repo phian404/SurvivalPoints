@@ -1,12 +1,16 @@
 package com.phian404.survivalpoints.gametest;
 
 import com.phian404.survivalpoints.camp.CampManager;
+import com.phian404.survivalpoints.camp.CampTents;
+import com.phian404.survivalpoints.camp.block.TentBlock;
 import com.phian404.survivalpoints.camp.model.CampRecord;
 import com.phian404.survivalpoints.camp.model.CampSavedData;
 import com.phian404.survivalpoints.camp.model.CampSchedule;
 import com.phian404.survivalpoints.entity.BaseSurvivorNpcEntity;
 import com.phian404.survivalpoints.entity.ai.CampRestGoal;
+import com.phian404.survivalpoints.init.ModBlocks;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerLevel;
@@ -72,6 +76,12 @@ public final class CampRestMultiCampGameTests {
             saved.addCamp(camp);
             camps.add(camp);
 
+            // Используем настоящую BlockEntity палатки и штатное назначение,
+            // а не только fallback-место отдыха без палаточного участка.
+            BlockPos tent = center.offset(2, 0, 0);
+            level.setBlock(tent, ModBlocks.TENT_BLACK.get().defaultBlockState()
+                    .setValue(TentBlock.FACING, Direction.NORTH), 3);
+
             BaseSurvivorNpcEntity npc = EntityType.byString("survivalpoints:base_survivor")
                     .map(type -> (BaseSurvivorNpcEntity) type.create(level))
                     .orElseThrow(() -> new IllegalStateException("base_survivor не зарегистрирован"));
@@ -80,6 +90,10 @@ public final class CampRestMultiCampGameTests {
                 throw new IllegalStateException("не удалось добавить NPC лагеря " + names[i]);
             }
             npc.setCampId(camp.getId());
+            CampTents.assign(level, camp, npc.getIdentityId());
+            if (!tent.equals(CampTents.tentFor(level, camp, npc.getIdentityId()))) {
+                throw new IllegalStateException("палатка не назначена жителю лагеря " + names[i]);
+            }
             residents.add(npc);
         }
 
