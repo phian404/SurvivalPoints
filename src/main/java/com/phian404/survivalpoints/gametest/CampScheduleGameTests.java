@@ -444,6 +444,10 @@ public class CampScheduleGameTests {
             throw new IllegalStateException("стражу выбрана клетка, хитбокс которой пересекает створку: "
                     + gateGoal.getApproach() + " вместо " + expectedApproach);
         }
+        gateGoal.start();
+        if (!guard.isWeaponHolstered()) {
+            throw new IllegalStateException("страж не убрал арбалет на этапе входа через калитку");
+        }
         gateGoal.stop();
         CampManager.removeCamp(level, camp.getId());
         helper.succeed();
@@ -520,6 +524,50 @@ public class CampScheduleGameTests {
         CampManager.tickCamps(level);
         if (CampManager.gateManager(camp).assignedTo() != null) {
             throw new IllegalStateException("калитка получила исполнителя, пока страж ещё на вышке");
+        }
+        CampManager.removeCamp(level, camp.getId());
+        helper.succeed();
+    }
+
+    /**
+     * Если калитку вручную открыли ночью, страж на вышке сначала получает
+     * запрос на штатный спуск; житель не становится резервным исполнителем.
+     */
+    @GameTest(template = "empty3x3x3", timeoutTicks = 100, batch = "campGateManualOpenTower")
+    public static void guard_on_tower_requests_descent_when_gate_is_opened_manually(GameTestHelper helper) {
+        platform(helper, 7);
+        ServerLevel level = helper.getLevel();
+        level.setDayTime(NIGHT_TIME);
+        BlockPos center = helper.absolutePos(new BlockPos(3, 1, 3));
+        BlockPos gatePos = helper.absolutePos(new BlockPos(3, 1, 0));
+        BlockPos towerPos = helper.absolutePos(new BlockPos(6, 4, 3));
+        level.setBlock(towerPos.below(), Blocks.STONE.defaultBlockState(), 3);
+        placeGate(level, gatePos, true);
+
+        CampRecord camp = freshCamp(helper, "gametest_manual_gate_tower", center, 10, gatePos);
+        CampPost tower = new CampPost(CampPost.Type.TOWER, towerPos, 0.0F);
+        camp.addPost(tower);
+        BaseGuardianEntity guard = spawnGuardian(helper, new BlockPos(6, 4, 3));
+        camp.assignGuardian(guard.getIdentityId(), tower);
+        guard.setCampId(camp.getId());
+        guard.setCampPostId(tower.getId());
+        BaseSurvivorNpcEntity resident = spawnNpc(helper, new BlockPos(4, 1, 3));
+        resident.setCampId(camp.getId());
+
+        CampManager.tickCamps(level);
+        if (CampManager.gateManager(camp).assignedTo() != null) {
+            throw new IllegalStateException("обязанность не должна переходить жителю, пока страж на вышке: "
+                    + CampManager.gateManager(camp).assignedTo());
+        }
+        GuardPostGoal towerGoal = null;
+        for (WrappedGoal wrapped : guard.goalSelector.getAvailableGoals()) {
+            if (wrapped.getGoal() instanceof GuardPostGoal candidate) {
+                towerGoal = candidate;
+                break;
+            }
+        }
+        if (towerGoal == null || !towerGoal.mustLeaveTower(level)) {
+            throw new IllegalStateException("не запрошен спуск стража с вышки перед закрытием калитки");
         }
         CampManager.removeCamp(level, camp.getId());
         helper.succeed();
