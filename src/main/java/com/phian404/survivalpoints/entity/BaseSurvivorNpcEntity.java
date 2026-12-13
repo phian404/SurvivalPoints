@@ -52,11 +52,10 @@ public class BaseSurvivorNpcEntity extends BaseSurvivorEntity {
         FarmerStandWorkGoal workGoal = new FarmerStandWorkGoal(this);
         this.workGoal = workGoal;
         this.goalSelector.addGoal(1, workGoal);
-        // Временная обязанность у калитки: вечером закрыть створку, утром
-        // открыть. Тот же приоритет, что у работы (её не прерывает), но выше
-        // отдыха: вечером житель сначала закрывает калитку, потом идёт спать.
-        // Обслуживание калитки не должно удерживать MOVE выше расписания отдыха.
-        this.goalSelector.addGoal(3, new CampGateDutyGoal(this));
+        // Обязанность у калитки важнее отдыха: если житель уже лёг спать,
+        // он ненадолго проснётся, закроет створку и вернётся к расписанию.
+        // Приоритет работы остаётся равным — калитка не прерывает активную работу.
+        this.goalSelector.addGoal(1, new CampGateDutyGoal(this));
         // Вечером житель идёт к месту отдыха, ночью спит; свободная прогулка — только днём.
         this.goalSelector.addGoal(2, new CampRestGoal(this));
         this.goalSelector.addGoal(2, new CampWanderGoal(this));
