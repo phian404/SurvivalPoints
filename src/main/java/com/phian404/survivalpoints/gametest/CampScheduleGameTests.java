@@ -410,11 +410,11 @@ public class CampScheduleGameTests {
         platform(helper, 7);
         ServerLevel level = helper.getLevel();
         BlockPos center = helper.absolutePos(new BlockPos(3, 1, 3));
-        BlockPos gatePos = helper.absolutePos(new BlockPos(3, 1, 0));
+        BlockPos gatePos = helper.absolutePos(new BlockPos(3, 1, 1));
         placeGate(level, gatePos, true, Direction.NORTH);
 
         CampRecord camp = freshCamp(helper, "gametest_evening_wander_gate", center, 3, gatePos);
-        BaseGuardianEntity guard = spawnGuardian(helper, new BlockPos(3, 1, -1));
+        BaseGuardianEntity guard = spawnGuardian(helper, new BlockPos(3, 1, 0));
         guard.setCampId(camp.getId());
         CampRestGoal rest = restGoalAny(guard);
         if (rest == null) {
