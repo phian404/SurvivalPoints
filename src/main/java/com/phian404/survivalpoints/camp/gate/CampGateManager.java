@@ -322,8 +322,10 @@ public final class CampGateManager {
             // При открытой калитке он должен получить путь внутрь и закрыть её,
             // а не блокировать собственную обязанность признаком «кто-то снаружи».
             CampPost assignedPost = record.getPostOf(npc.getIdentityId());
-            if (npc instanceof BaseGuardianEntity && assignedPost != null
-                    && assignedPost.getType() == CampPost.Type.TOWER) {
+            if (npc instanceof BaseGuardianEntity guardian && guardian.getTarget() == null
+                    && assignedPost != null && assignedPost.getType() == CampPost.Type.TOWER
+                    && (onTowerDuty(record, npc, schedule)
+                    || !record.isInsideCourtyard(npc.blockPosition()))) {
                 continue;
             }
             BlockPos pos = npc.blockPosition();
