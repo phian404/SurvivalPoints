@@ -70,7 +70,7 @@ public final class ModBlocks {
     // === Модульные ограждения по спеке v1.1.7-final ===
     // Единственная система ограждений. Legacy camp_fence / camp_fence_post /
     // camp_barbed_wire / camp_barbed_wire_bracket / camp_wire_web удалены при
-    // очистке старых попыток. См. .roo/plans/Fences/fence-legacy-cleanup-plan.md.
+    // очистке старых попыток.
 
     /** Опора периметра: обтёсанное бревно 8×8 px, стекуется вертикально. */
     public static final RegistryObject<Block> POST = BLOCKS.register("post", PostBlock::new);

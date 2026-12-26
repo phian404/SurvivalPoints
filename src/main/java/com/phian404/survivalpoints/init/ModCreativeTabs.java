@@ -38,7 +38,6 @@ public class ModCreativeTabs {
                         // v1.1.7-final. Legacy camp_fence / camp_fence_post /
                         // camp_barbed_wire / camp_barbed_wire_bracket / camp_wire_web
                         // удалены при очистке старых попыток.
-                        // См. .roo/plans/Fences/fence-legacy-cleanup-plan.md
                         output.accept(ModItems.CAMP_GATE_ITEM.get());
                         output.accept(ModItems.MESH_GATE_ITEM.get());
                         output.accept(ModItems.BASE_GUARDIAN_SPAWN_EGG.get());
