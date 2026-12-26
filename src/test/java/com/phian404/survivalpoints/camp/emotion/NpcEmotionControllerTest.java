@@ -31,7 +31,7 @@ class NpcEmotionControllerTest {
         int second = npc.tick(now++, true, true, false, false, false);
         assertEquals(BORED, fromPacked(second));
         assertEquals(7, startTick(first));
-        assertEquals(34, startTick(second));
+        assertEquals(10 + BORED.durationTicks(), startTick(second));
     }
 
     @Test
@@ -55,10 +55,10 @@ class NpcEmotionControllerTest {
     void hitDuringAlertQueuesAngerOnceThenResumesActualReload() {
         var npc = new NpcEmotionController(() -> 4);
         assertEquals(ALERT, tick(npc, false, true, true, true));
-        for (int i = 0; i < ALERT.durationTicks() - 1; i++) {
-            assertEquals(ALERT, tick(npc, false, true, true, true));
+        for (int i = 0; i < 11; i++) {
+            assertEquals(ALERT, tick(npc, false, true, false, true));
         }
-        assertEquals(ANGRY, tick(npc, false, true, true, true));
+        assertEquals(ANGRY, tick(npc, false, true, false, true));
         for (int i = 0; i < ANGRY.durationTicks() - 1; i++) {
             assertEquals(ANGRY, tick(npc, false, true, true, true));
         }
@@ -86,6 +86,47 @@ class NpcEmotionControllerTest {
         int afterWrap = ALERT.pack(wrap + 4);
         assertEquals(4, startTick(afterWrap));
         assertEquals(0, ageTicks(wrap - 1, startTick(afterWrap)));
+    }
+
+    @Test
+    void repeatedFarmingDoesNotResetTheClockButARealDifferentActionCanReplaceIt() {
+        var npc = new NpcEmotionController(() -> 1);
+        npc.recordFarmAction(PLANT);
+        int planting = npc.tick(now++, true, false, false, false, false);
+        assertEquals(PLANT, fromPacked(planting));
+        for (int i = 0; i < PLANT.durationTicks() - 1; i++) {
+            npc.recordFarmAction(PLANT);
+            assertEquals(planting, npc.tick(now++, true, true, false, false, false));
+        }
+        npc.recordFarmAction(PLANT);
+        assertEquals(NONE, tick(npc, false, false, false, false));
+        npc.recordFarmAction(HARVEST);
+        int harvesting = npc.tick(now++, true, false, false, false, false);
+        assertEquals(HARVEST, fromPacked(harvesting));
+        assertEquals(PLANT.durationTicks() + 1, startTick(harvesting));
+        npc.recordFarmAction(PLANT);
+        assertEquals(PLANT, tick(npc, false, false, false, false));
+    }
+
+    @Test
+    void higherPriorityAndDisabledStatesConsumeFarmActionsWithoutReplay() {
+        var npc = new NpcEmotionController(() -> 5);
+        npc.recordFarmAction(HARVEST);
+        assertEquals(ALERT, tick(npc, false, true, false, false));
+        for (int i = 0; i < ALERT.durationTicks() - 1; i++) {
+            npc.recordFarmAction(PLANT);
+            assertEquals(ALERT, tick(npc, false, false, false, false));
+        }
+        assertEquals(NONE, tick(npc, false, false, false, false));
+        npc.recordFarmAction(HARVEST);
+        assertEquals(ANGRY, tick(npc, false, false, true, false));
+        for (int i = 0; i < ANGRY.durationTicks() - 1; i++) {
+            assertEquals(ANGRY, tick(npc, false, false, false, false));
+        }
+        assertEquals(NONE, tick(npc, false, false, false, false));
+        npc.recordFarmAction(HARVEST);
+        assertEquals(NONE, fromPacked(npc.tick(now++, false, false, false, false, false)));
+        assertEquals(NONE, tick(npc, false, false, false, false));
     }
 
     private NpcEmotion tick(NpcEmotionController npc, boolean idle, boolean target, boolean hit, boolean reloading) {

@@ -557,6 +557,11 @@ public abstract class BaseSurvivorEntity extends PathfinderMob {
         return accepted;
     }
 
+    /** A completed planting or harvest; the visual queue never affects the farming task. */
+    public void recordCampFarmEmotion(NpcEmotion action) {
+        if (!this.level().isClientSide) this.emotionController.recordFarmAction(action);
+    }
+
     private void tickCampEmotion() {
         boolean enabled = this.getCampId() != null && this.isAlive() && !this.isSleeping();
         LivingEntity target = this.getTarget();

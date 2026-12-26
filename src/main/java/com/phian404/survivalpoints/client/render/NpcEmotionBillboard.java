@@ -18,7 +18,7 @@ import static com.phian404.survivalpoints.client.render.NpcEmotionAnimation.*;
 final class NpcEmotionBillboard {
     private static final RenderType LAYER = RenderType.entityTranslucent(
             new ResourceLocation("survivalpoints", "textures/gui/npc_emotions.png"));
-    private static final float BLOCKS_PER_PIXEL = 1F / 80F;
+    private static final float BLOCKS_PER_PIXEL = 0.03F; // 24 visible pixels = 0.72 blocks
 
     static void render(BaseSurvivorEntity npc, float partial, PoseStack pose,
                        MultiBufferSource buffers, boolean hasNameplate) {
@@ -43,7 +43,7 @@ final class NpcEmotionBillboard {
         try {
             pose.translate(0F, anchor + rise(age), 0F);
             pose.mulPose(Minecraft.getInstance().getEntityRenderDispatcher().cameraOrientation());
-            float pixel = BLOCKS_PER_PIXEL * scale(age);
+            float pixel = BLOCKS_PER_PIXEL * scale(emotion, age);
             pose.scale(-pixel, -pixel, pixel);
 
             PoseStack.Pose transform = pose.last();

@@ -2,27 +2,35 @@ package com.phian404.survivalpoints.camp.emotion;
 
 /** Visual-only camp NPC reactions. Wire IDs are independent of declaration order. */
 public enum NpcEmotion {
-    NONE(0, 0),
-    BORED(1, 24),
-    ALERT(2, 18),
-    ANGRY(3, 26),
-    RELOAD(4, 0);
+    NONE(0, false),
+    BORED(1, true),
+    ALERT(2, true),
+    ANGRY(3, true),
+    RELOAD(4, false),
+    PLANT(5, true),
+    HARVEST(6, true);
+
+    public static final int OPACITY_STEP_TICKS = 12;
 
     private static final int TYPE_BITS = 3;
     private static final int TYPE_MASK = (1 << TYPE_BITS) - 1;
     private static final int START_TICK_MODULUS = 1 << 27;
     private static final int START_TICK_MASK = START_TICK_MODULUS - 1;
     private final int id;
-    private final int durationTicks;
+    private final boolean timed;
 
-    NpcEmotion(int id, int durationTicks) {
+    NpcEmotion(int id, boolean timed) {
         this.id = id;
-        this.durationTicks = durationTicks;
+        this.timed = timed;
     }
 
     /** A duration of zero is a continuous effect driven by the server (or NONE). */
     public int durationTicks() {
-        return durationTicks;
+        return timed ? OPACITY_STEP_TICKS * 3 : 0;
+    }
+
+    public boolean isFarmAction() {
+        return this == PLANT || this == HARVEST;
     }
 
     int pack(long startTick) {
@@ -48,6 +56,8 @@ public enum NpcEmotion {
             case 2 -> ALERT;
             case 3 -> ANGRY;
             case 4 -> RELOAD;
+            case 5 -> PLANT;
+            case 6 -> HARVEST;
             default -> NONE;
         };
     }

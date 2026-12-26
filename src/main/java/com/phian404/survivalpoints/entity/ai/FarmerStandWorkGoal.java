@@ -1,6 +1,7 @@
 package com.phian404.survivalpoints.entity.ai;
 
 import com.phian404.survivalpoints.camp.CampManager;
+import com.phian404.survivalpoints.camp.emotion.NpcEmotion;
 import com.phian404.survivalpoints.camp.farm.CampFarmManager;
 import com.phian404.survivalpoints.camp.farm.FarmWorkStation;
 import com.phian404.survivalpoints.camp.model.CampRecord;
@@ -708,6 +709,7 @@ public class FarmerStandWorkGoal extends Goal {
             this.npc.addItem(drop.copy());
         }
         this.npc.swing(InteractionHand.MAIN_HAND);
+        this.npc.recordCampFarmEmotion(NpcEmotion.HARVEST);
         return true;
     }
 
@@ -727,6 +729,7 @@ public class FarmerStandWorkGoal extends Goal {
         ItemStack remaining = seed.copy();
         remaining.shrink(1);
         NpcItemUse.hold(this.npc, remaining);
+        this.npc.recordCampFarmEmotion(NpcEmotion.PLANT);
         return true;
     }
 
