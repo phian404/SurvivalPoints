@@ -42,6 +42,9 @@ public final class ModEntityRenderers {
 
         cutout(ModBlocks.CAMP_GATE.get());
         cutout(ModBlocks.MESH_GATE.get());
+        cutout(ModBlocks.CAMP_GATE_LEAF.get());
+        cutout(ModBlocks.CAMP_GATE_RAIL.get());
+        cutout(ModBlocks.CAMP_GATE_RAIL_SIGN.get());
 
         // Бочка: в текстуре есть прозрачная область, поэтому cutout, иначе
         // на границах UV-областей прозрачные пиксели дают тёмные края.

@@ -1,0 +1,16 @@
+allprojects {
+    afterEvaluate {
+        sourceSets.main.java.srcDir 'tools/leader-demo'
+        tasks.withType(JavaExec).matching { it.name == 'runClient' }.configureEach {
+            systemProperty 'sp.leaderDemo', 'true'
+            if (project.hasProperty('captureLeader')) {
+                systemProperty 'sp.captureLeader', 'true'
+                workingDir project.file('build/leader-preview')
+                doFirst {
+                    workingDir.mkdirs()
+                    new File(workingDir, 'options.txt').text = 'version:3465\nlang:ru_ru\nguiScale:2\npauseOnLostFocus:false\n'
+                }
+            }
+        }
+    }
+}

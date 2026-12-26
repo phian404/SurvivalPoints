@@ -50,7 +50,7 @@ public class GuardianModel extends SurvivorBodyModel<BaseGuardianEntity> {
         // предмет доступен клиенту и не зависит от синхронизации enum.
         boolean holstered = entity.isWeaponHolstered();
         boolean currentCharging = !holstered && entity.isCharging();
-        boolean currentEating = !holstered && entity.getMainHandItem().is(Items.BREAD);
+        boolean currentEating = entity.getMainHandItem().is(Items.BREAD);
         boolean holdingCrossbow = !holstered && entity.getMainHandItem().is(Items.CROSSBOW);
 
         float chargeProgress = entity.getCrossbowChargeProgress();

@@ -23,6 +23,7 @@ public class SurvivalPointsMod {
         // зарегистрирован в двух местах (здесь и в ModEntities) под одним и тем же
         // именем survivalpoints:base_guardian, из-за чего живая регистрация
         // зависела от порядка инициализации классов.
+        com.phian404.survivalpoints.camp.leader.LeaderMenu.MENUS.register(FMLJavaModLoadingContext.get().getModEventBus());
         ModEntities.ENTITY_TYPES.register(FMLJavaModLoadingContext.get().getModEventBus());
         ModBlocks.register(FMLJavaModLoadingContext.get().getModEventBus());
         ModItems.register(FMLJavaModLoadingContext.get().getModEventBus());

@@ -1,0 +1,8 @@
+# Шум при поиске через ripgrep. Конкретный файл можно открыть по имени.
+/.tmp*
+/run-data/
+/tools/previews/
+/tools/tacz-runtime/
+/src/main/java/com/phian404/survivalpoints/oldAI_CONTEXT
+/src/main/java/com/phian404/survivalpoints/Report.txt
+/report.txt

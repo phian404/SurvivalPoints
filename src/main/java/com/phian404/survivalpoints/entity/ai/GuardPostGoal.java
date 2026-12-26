@@ -1,6 +1,7 @@
 package com.phian404.survivalpoints.entity.ai;
 
 import com.phian404.survivalpoints.camp.CampManager;
+import com.phian404.survivalpoints.camp.gate.CampGateAccess;
 import com.phian404.survivalpoints.camp.layout.CampBorder;
 import com.phian404.survivalpoints.camp.model.CampPost;
 import com.phian404.survivalpoints.camp.model.CampRecord;
@@ -15,7 +16,6 @@ import net.minecraft.tags.BlockTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.level.ClipContext;
-import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
@@ -215,6 +215,8 @@ public class GuardPostGoal extends Goal {
         // Цель прошлого голa (пост, бой, калитка) глушит первый маршрут:
         // navigateTo считает её «не сдвинувшейся» и не строит путь.
         this.guardian.resetNavigationTarget();
+        // Пост — дежурство с оружием: снимаем залипший после калитки флаг.
+        this.guardian.setWeaponHolstered(false);
         if (this.gateDutyDescentRequested && this.post != null
                 && this.post.getType() == CampPost.Type.TOWER
                 && this.guardian.level() instanceof ServerLevel level
@@ -386,26 +388,41 @@ public class GuardPostGoal extends Goal {
         return this.post;
     }
 
+    private boolean alreadyAtGroundPost(ServerLevel level) {
+        if (this.ladderBase != null || this.post == null) return false;
+        CampRecord record = camp(level);
+        return record != null && this.post.getPos().getY() <= record.getCenter().getY() + 1
+                && this.guardian.getY() <= record.getCenter().getY() + 1.0D;
+    }
+
     /**
-     * Страж ещё на настиле вышки, а смена уже требует быть внизу.
+     * Страж ещё не закончил спуск с вышки, а смена уже требует быть внизу.
      *
      * <p>Пока он не спустился, задачи нижних постов его не забирают: гол
      * калитки получает управление и ведёт стража к воротам напролом с настила —
      * он медленно ходит по краю и падает вместо спуска по лестнице.
      *
-     * @return {@code true}, пока смена фазы не завершилась спуском
+     * <p>Порог «внизу» — основание лестницы, а не клетка на блок ниже настила:
+     * при вышки в три блока страж на середине колонки уже не считается
+     * спускающимся, калитка перехватывает движение и сбрасывает его с лестницы.
+     * Пока {@code descending}, спуск не прерывается ни при какой высоте.
+     *
+     * @return {@code true}, пока смена фазы или обязанность калитки не
+     *         завершились спуском
      */
     public boolean mustLeaveTower(ServerLevel level) {
+        if (alreadyAtGroundPost(level)) return false;
         if (this.post == null || this.post.getType() != CampPost.Type.TOWER) {
             return false;
         }
-        if (this.gateDutyDescentRequested) {
-            return this.guardian.getY() > this.post.getPos().getY() - 1.2D;
-        }
-        if (this.phase == null || CampSchedule.of(level) == this.phase) {
+        boolean leavingPhase = this.phase != null && CampSchedule.of(level) != this.phase;
+        if (!this.gateDutyDescentRequested && !leavingPhase) {
             return false;
         }
-        return this.guardian.getY() > this.post.getPos().getY() - 1.2D;
+        double groundY = this.ladderBase != null
+                ? this.ladderBase.getY() + 0.8D
+                : this.post.getPos().getY() - 1.2D;
+        return this.descending || this.guardian.getY() > groundY;
     }
 
     /**
@@ -548,15 +565,14 @@ public class GuardPostGoal extends Goal {
                 // pathfinder не строит маршрут сквозь дверь и страж стоит на
                 // месте. Целимся в клетку со своей стороны створа: сама дверь
                 // для пути непроходима, пока закрыта.
-                BlockState gateState = level.getBlockState(gate);
-                if (gateState.getBlock() instanceof DoorBlock door
+                if (CampGateAccess.isGate(level, gate)
                         && this.guardian.blockPosition().distSqr(gate) <= GATE_REACH_SQR) {
                     // Створку страж открывает сам: иначе он стоит перед ней и
                     // ждёт, пока дверь откроет кто-то другой. Закрывает он её
                     // уже изнутри — это делает лагерь, когда двор пуст.
-                    door.setOpen(null, level, gateState, gate, true);
+                    CampGateAccess.setOpen(level, gate, true);
                 }
-                Direction outward = gateState.getValue(DoorBlock.FACING);
+                Direction outward = CampGateAccess.facing(level, gate);
                 target = beyondGate(gate, outward, this.guardian.blockPosition())
                         ? gate.relative(outward) : gate.relative(outward.getOpposite());
             }
@@ -590,11 +606,10 @@ public class GuardPostGoal extends Goal {
         if (gate == null) {
             return null;
         }
-        BlockState state = level.getBlockState(gate);
-        if (!(state.getBlock() instanceof DoorBlock) || state.getValue(DoorBlock.OPEN)) {
+        if (!CampGateAccess.isGate(level, gate) || CampGateAccess.isOpen(level, gate)) {
             return null;
         }
-        Direction outward = state.getValue(DoorBlock.FACING);
+        Direction outward = CampGateAccess.facing(level, gate);
         boolean here = beyondGate(gate, outward, this.guardian.blockPosition());
         boolean there = beyondGate(gate, outward, this.post.getPos());
         return here == there ? null : gate;
@@ -696,6 +711,7 @@ public class GuardPostGoal extends Goal {
      * стража с настила напролом — он спрыгивал с вышки вместо спуска.
      */
     private boolean startDescent(ServerLevel level) {
+        if (alreadyAtGroundPost(level)) return false;
         if (this.post == null || this.post.getType() != CampPost.Type.TOWER) {
             return false;
         }
@@ -784,7 +800,7 @@ public class GuardPostGoal extends Goal {
             BlockPos landing = this.descendLanding(feet.getY());
             boolean nearShaft = flatSqr <= 1.0D;
             if (!nearShaft && landing != null) {
-                if (--this.descendRepath <= 0 || !feet.equals(this.descendTarget)) {
+                if (--this.descendRepath <= 0 || !landing.equals(this.descendTarget)) {
                     this.descendRepath = DESCEND_REPATH_TICKS;
                     this.descendTarget = landing;
                     this.guardian.followPath(landing.getX() + 0.5D, landing.getY(),

@@ -1,6 +1,9 @@
 package com.phian404.survivalpoints.entity;
 
 import com.phian404.survivalpoints.camp.model.CampSchedule;
+import com.phian404.survivalpoints.camp.leader.LeaderMenu;
+import net.minecraft.world.entity.ai.goal.Goal;
+import net.minecraft.server.level.ServerPlayer;
 import com.phian404.survivalpoints.entity.ai.NpcGuns;
 import com.phian404.survivalpoints.debug.GuardianTrace;
 import com.phian404.survivalpoints.entity.role.SurvivorGender;
@@ -52,6 +55,30 @@ import java.util.UUID;
  * должны переживать замену, поэтому они ссылаются на стабильный identity UUID.
  */
 public abstract class BaseSurvivorEntity extends PathfinderMob {
+
+    private static final EntityDataAccessor<Boolean> BRONZE =
+            SynchedEntityData.defineId(BaseSurvivorEntity.class, EntityDataSerializers.BOOLEAN);
+    private Player interlocutor;
+
+    public boolean hasBronzeStar() { return entityData.get(BRONZE); }
+    public Player talkingTo() { return interlocutor; }
+    public void startConversation(@Nullable Player player) { interlocutor = player; }
+
+    @Override
+    protected void registerGoals() {
+        super.registerGoals();
+        goalSelector.addGoal(0, new Goal() {
+            { setFlags(java.util.EnumSet.of(Flag.MOVE, Flag.LOOK)); }
+            @Override public boolean canUse() {
+                return interlocutor != null && interlocutor.containerMenu instanceof LeaderMenu menu
+                        && menu.npc == BaseSurvivorEntity.this && menu.stillValid(interlocutor);
+            }
+            @Override public void start() { getNavigation().stop(); }
+            @Override public void tick() {
+                if (interlocutor != null) getLookControl().setLookAt(interlocutor, 30, 30);
+            }
+        });
+    }
 
     private static final EntityDataAccessor<Integer> DATA_SKIN =
             SynchedEntityData.defineId(BaseSurvivorEntity.class, EntityDataSerializers.INT);
@@ -259,6 +286,10 @@ public abstract class BaseSurvivorEntity extends PathfinderMob {
             return InteractionResult.PASS;
         }
         ItemStack held = player.getMainHandItem();
+        if (held.isEmpty()) {
+            if (player instanceof ServerPlayer server && LeaderMenu.open(this, server)) return InteractionResult.CONSUME;
+            if (level().isClientSide && hasBronzeStar()) return InteractionResult.SUCCESS;
+        }
         if (!isSupply(held) || NpcGuns.isGun(held)) {
             return super.mobInteract(player, hand);
         }
@@ -281,6 +312,7 @@ public abstract class BaseSurvivorEntity extends PathfinderMob {
     @Override
     protected void defineSynchedData() {
         super.defineSynchedData();
+        this.entityData.define(BRONZE, false);
         this.entityData.define(DATA_SKIN, 0);
         this.entityData.define(DATA_SLEEP_FACING, -1);
         this.entityData.define(DATA_GENDER, (byte) SurvivorGender.MALE.ordinal());
@@ -477,6 +509,11 @@ public abstract class BaseSurvivorEntity extends PathfinderMob {
     @Override
     public void tick() {
         if (!this.level().isClientSide) {
+            entityData.set(BRONZE, LeaderMenu.leaderCamp(this) != null);
+            if (interlocutor != null && (interlocutor.isRemoved()
+                    || !(interlocutor.containerMenu instanceof LeaderMenu menu) || menu.npc != this)) {
+                interlocutor = null;
+            }
             this.pickUpNearbySupplies();
         }
         super.tick();

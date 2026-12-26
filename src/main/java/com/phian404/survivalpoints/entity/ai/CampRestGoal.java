@@ -5,6 +5,7 @@ import com.phian404.survivalpoints.camp.CampTents;
 import com.phian404.survivalpoints.camp.block.TentBlock;
 import com.phian404.survivalpoints.camp.model.CampRecord;
 import com.phian404.survivalpoints.camp.model.CampSchedule;
+import com.phian404.survivalpoints.entity.BaseGuardianEntity;
 import com.phian404.survivalpoints.entity.BaseSurvivorEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -27,18 +28,8 @@ import java.util.UUID;
 /**
  * Вечерний отдых и ночной сон жителя лагеря.
  *
- * <p>Фаза берётся из {@link CampSchedule}: днём гол неактивен, вечером житель
- * идёт к своему месту отдыха и стоит там, ночью — ложится. После рассвета
- * каждый житель просыпается в свой момент в пределах следующих 15 игровых минут;
- * от удара житель встаёт сразу.
- *
- * <p>Вечером все жители направляются к своим местам отдыха. После вечернего
- * отдыха обычные жители ложатся спать с наступлением ночи, а утром просыпаются
- * с индивидуальной задержкой в пределах 15 игровых минут.
- *
- * <p>Страж вечером отдыхает по-своему: на каждую смену он выбирает одно из трёх
- * занятий — поспать в своей палатке, посидеть у костра, глядя на огонь, или
- * пройтись по нескольким точкам внутри двора. Ночью он по-прежнему несёт службу на вышке.
+ * <p>Каждый вечер жители и страж выбирают прогулку, сон или костёр.
+ * Прогулкой управляет CampWanderGoal. Ночью жители спят, страж идёт на пост.
  *
  * <p>Место отдыха не хранится в лагере, а выводится из личности жителя:
  * детерминированный сдвиг вокруг центра лагеря, у каждого свой. Так соседи не
@@ -46,7 +37,7 @@ import java.util.UUID;
  */
 public class CampRestGoal extends Goal {
 
-    /** Чем страж занимается в свой вечерний отдых. */
+    /** Вечернее занятие жителя или стража. */
     public enum Mode {
         /** Лечь в своей палатке. */
         TENT,
@@ -107,8 +98,7 @@ public class CampRestGoal extends Goal {
     private int stallTicks;
     /** Индивидуальная задержка пробуждения после рассвета, в игровых тиках. */
     private int wakeDelayTicks;
-    private double lastX;
-    private double lastZ;
+    private double bestDistance;
 
     public CampRestGoal(BaseSurvivorEntity npc) {
         this(npc, false);
@@ -120,7 +110,7 @@ public class CampRestGoal extends Goal {
         this.setFlags(EnumSet.of(Goal.Flag.MOVE, Goal.Flag.LOOK));
     }
 
-    /** Выбор занятия стража на вечер (для отладки и тестов). */
+    /** Выбор занятия на вечер (для отладки и тестов). */
     @Nullable
     public Mode getMode() {
         return this.mode;
@@ -161,14 +151,17 @@ public class CampRestGoal extends Goal {
         if (camp == null) {
             return false;
         }
-        if (this.eveningOnly) {
+        if (current == CampSchedule.EVENING) {
+            if (this.npc instanceof BaseGuardianEntity guard && guard.isLeavingTower()) {
+                return false;
+            }
             long day = Math.floorDiv(level.getDayTime(), CampSchedule.DAY_LENGTH);
             if (this.modeDay != day) {
                 this.modeDay = day;
                 this.mode = chooseMode();
                 this.firePos = null;
                 this.seat = null;
-                        if (this.mode == Mode.CAMPFIRE) {
+                if (this.mode == Mode.CAMPFIRE) {
                     this.seat = fireSeat(level, camp);
                     if (this.seat == null) {
                         // Если вокруг костра нет свободной клетки, безопасный
@@ -179,10 +172,16 @@ public class CampRestGoal extends Goal {
             }
             if (this.mode == Mode.WANDER) {
                 // Место отдыха не занимает движение: прогулку выполняет
-                // CampRestrictedRandomStrollGoal, но только в выбранный вечер.
+                // CampWanderGoal, но только в выбранный вечер.
                 this.phase = current;
                 return false;
             }
+        }
+        if (current == CampSchedule.NIGHT) {
+            this.mode = Mode.TENT;
+            this.modeDay = Long.MIN_VALUE;
+            this.firePos = null;
+            this.seat = null;
         }
         BlockPos restSpot = restSpot(level, camp);
         if (restSpot == null) {
@@ -200,18 +199,17 @@ public class CampRestGoal extends Goal {
         this.stallTicks = 0;
         this.weaponHolsteredByThisGoal = this.eveningOnly;
         if (this.weaponHolsteredByThisGoal) {
-            // Предмет остаётся в экипировке: убираем только его визуальный слой.
+            // Переносом арбалета занимается синхронизация экипировки стража.
             this.npc.setWeaponHolstered(true);
         }
-        if (!this.eveningOnly && this.phase == CampSchedule.NIGHT
+        if (!this.eveningOnly && this.mode == Mode.TENT
                 && this.npc.level() instanceof ServerLevel level) {
             long wakeDay = Math.floorDiv(level.getDayTime(), CampSchedule.DAY_LENGTH) + 1L;
             this.wakeDelayTicks = wakeDelayFor(this.npc.getIdentityId(), wakeDay);
         } else {
             this.wakeDelayTicks = 0;
         }
-        this.lastX = this.npc.getX();
-        this.lastZ = this.npc.getZ();
+        this.bestDistance = Double.POSITIVE_INFINITY;
         walkToSpot();
     }
 
@@ -227,6 +225,14 @@ public class CampRestGoal extends Goal {
             return false;
         }
         CampSchedule current = CampSchedule.of(level);
+        if (this.phase == CampSchedule.EVENING && !this.eveningOnly
+                && this.npc.getPose() == Pose.SLEEPING && current == CampSchedule.NIGHT) {
+            // Уснувшего вечером жителя не будим на границе фаз: он просыпался
+            // ровно на 13000 и до утра стоял во дворе. Переводим гол на ночную
+            // фазу — дальше его удерживает ветка удержания сна после рассвета.
+            this.phase = CampSchedule.NIGHT;
+            return true;
+        }
         if (this.phase == CampSchedule.NIGHT && !this.eveningOnly
                 && this.npc.getPose() == Pose.SLEEPING && current == CampSchedule.DAY) {
             // После рассвета продолжаем удерживать сон до персонального времени
@@ -240,14 +246,16 @@ public class CampRestGoal extends Goal {
     @Override
     public void tick() {
         this.walkingTicks++;
-        double moved = Math.hypot(this.npc.getX() - this.lastX, this.npc.getZ() - this.lastZ);
-        this.lastX = this.npc.getX();
-        this.lastZ = this.npc.getZ();
-        // Считаем не общее время дороги, а тики без сдвига: до дальней палатки
-        // житель может идти дольше таймаута, и раньше он ложился на полпути.
-        this.stallTicks = moved > 0.01D ? 0 : this.stallTicks + 1;
-        if (this.arrived || this.npc.position().distanceToSqr(
-                this.spot.getX() + 0.5D, this.spot.getY(), this.spot.getZ() + 0.5D) <= ARRIVE_SQR) {
+        double distanceSqr = this.npc.position().distanceToSqr(
+                this.spot.getX() + 0.5D, this.spot.getY(), this.spot.getZ() + 0.5D);
+        // Толчки соседей или хождение кругами не приближают ко входу.
+        if (distanceSqr < this.bestDistance - 0.01D) {
+            this.bestDistance = distanceSqr;
+            this.stallTicks = 0;
+        } else {
+            this.stallTicks++;
+        }
+        if (this.arrived || distanceSqr <= ARRIVE_SQR) {
             this.arrived = true;
             restAction();
             return;
@@ -389,7 +397,7 @@ public class CampRestGoal extends Goal {
     private void rest() {
         this.npc.getNavigation().stop();
         if (this.arrived && (this.phase == CampSchedule.NIGHT && !this.eveningOnly
-                || this.eveningOnly && this.mode == Mode.TENT)) {
+                || this.phase == CampSchedule.EVENING && this.mode == Mode.TENT)) {
             // Тело ложится в палатке, даже если дошёл только до входа. Страж
             // вечером тоже может поспать — до ночной смены он успевает встать.
             BlockPos bed = this.tent != null ? this.tent : this.spot;

@@ -36,6 +36,14 @@ final class TaCzRaw {
         return stack.getItem() instanceof IGun;
     }
 
+    static ItemStack reward(String path, int count) {
+        ResourceLocation id = new ResourceLocation("tacz", path);
+        if (com.tacz.guns.api.TimelessAPI.getCommonAmmoIndex(id).isEmpty()) return ItemStack.EMPTY;
+        ItemStack stack = com.tacz.guns.api.item.builder.AmmoItemBuilder.create().setId(id).setCount(count).build();
+        return stack.getItem() instanceof IAmmo ammo && id.equals(ammo.getAmmoId(stack))
+                && stack.getCount() == count ? stack : ItemStack.EMPTY;
+    }
+
     static boolean isAmmoItem(ItemStack stack) {
         return stack.getItem() instanceof IAmmo || stack.getItem() instanceof IAmmoBox;
     }

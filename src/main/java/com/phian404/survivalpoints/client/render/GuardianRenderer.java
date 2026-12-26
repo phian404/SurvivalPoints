@@ -57,6 +57,12 @@ public class GuardianRenderer extends MobRenderer<BaseGuardianEntity, HumanoidMo
 
     /** Имя рисуется только в радиусе 16 блоков от игрока. */
     @Override
+    protected void renderNameTag(BaseGuardianEntity npc, net.minecraft.network.chat.Component name,
+                                 PoseStack pose, MultiBufferSource buffer, int light) {
+        super.renderNameTag(npc, Nameplates.decorate(npc, name), pose, buffer, light);
+    }
+
+    @Override
     protected boolean shouldShowName(BaseGuardianEntity entity) {
         return super.shouldShowName(entity) && Nameplates.withinRange(entity);
     }

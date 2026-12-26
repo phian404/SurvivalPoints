@@ -56,7 +56,7 @@ public class BaseSurvivorNpcEntity extends BaseSurvivorEntity {
         // он ненадолго проснётся, закроет створку и вернётся к расписанию.
         // Приоритет работы остаётся равным — калитка не прерывает активную работу.
         this.goalSelector.addGoal(1, new CampGateDutyGoal(this));
-        // Вечером житель идёт к месту отдыха, ночью спит; свободная прогулка — только днём.
+        // Вечером житель выбирает отдых, в том числе прогулку. Ночью спит.
         this.goalSelector.addGoal(2, new CampRestGoal(this));
         this.goalSelector.addGoal(2, new CampWanderGoal(this));
         this.goalSelector.addGoal(3, new RandomLookAroundGoal(this));

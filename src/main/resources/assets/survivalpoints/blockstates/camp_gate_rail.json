@@ -1,0 +1,20 @@
+{
+  "variants": {
+    "facing=south": {
+      "model": "survivalpoints:block/camp_gate_rail",
+      "y": 0
+    },
+    "facing=west": {
+      "model": "survivalpoints:block/camp_gate_rail",
+      "y": 90
+    },
+    "facing=north": {
+      "model": "survivalpoints:block/camp_gate_rail",
+      "y": 180
+    },
+    "facing=east": {
+      "model": "survivalpoints:block/camp_gate_rail",
+      "y": 270
+    }
+  }
+}

@@ -23,7 +23,6 @@ public class CampRestrictedRandomStrollGoal extends RandomStrollGoal {
     private final BaseSurvivorEntity npc;
 
     /** Эта прогулка выбрана как вечерний отдых и должна завершиться к ночной смене. */
-    private boolean eveningRestWalk;
 
     public CampRestrictedRandomStrollGoal(BaseSurvivorEntity npc, double speedModifier) {
         // Не блокируем вечернюю прогулку по noActionTime: страж может долго стоять на посту,
@@ -34,72 +33,23 @@ public class CampRestrictedRandomStrollGoal extends RandomStrollGoal {
 
     @Override
     public boolean canUse() {
-        if (this.npc instanceof BaseGuardianEntity guardian
-                && this.npc.level() instanceof ServerLevel level
-                && (CampSchedule.of(level) == CampSchedule.NIGHT
-                || CampSchedule.of(level) == CampSchedule.EVENING
-                && !guardian.isEveningRestWandering())) {
-            return false;
-        }
-        return super.canUse();
+        return daytime() && super.canUse();
+    }
+
+    private boolean daytime() {
+        return !(this.npc instanceof BaseGuardianEntity)
+                || CampSchedule.of(this.npc.level()) == CampSchedule.DAY;
     }
 
     @Override
     public void start() {
         super.start();
-        // RandomStrollGoal строит путь только в start(), поэтому проверяем его
-        // после super.start(). Оружие убираем только если маршрут действительно
-        // допустим: иначе Goal немедленно завершится и даст заметный flicker.
-        this.eveningRestWalk = eveningGuardWander() && pathAllowed();
-        if (this.eveningRestWalk) {
-            this.npc.setWeaponHolstered(true);
-        }
-        if (!pathAllowed()) {
-            this.npc.getNavigation().stop();
-        }
+        if (!pathAllowed()) this.npc.getNavigation().stop();
     }
 
     @Override
     public boolean canContinueToUse() {
-        if (this.eveningRestWalk
-                && (!(this.npc.level() instanceof ServerLevel level)
-                || CampSchedule.of(level) != CampSchedule.EVENING)) {
-            return false;
-        }
-        if (this.npc instanceof BaseGuardianEntity guardian
-                && this.npc.level() instanceof ServerLevel level
-                && (CampSchedule.of(level) == CampSchedule.NIGHT
-                || CampSchedule.of(level) == CampSchedule.EVENING
-                && !guardian.isEveningRestWandering())) {
-            return false;
-        }
-        if (!super.canContinueToUse()) {
-            return false;
-        }
-        if (!pathAllowed()) {
-            this.npc.getNavigation().stop();
-            return false;
-        }
-        return true;
-    }
-
-    @Override
-    public void stop() {
-        super.stop();
-        boolean wasEveningRestWalk = this.eveningRestWalk;
-        this.eveningRestWalk = false;
-        // Возвращаем оружие только если именно эта вечерняя прогулка его убрала.
-        if (wasEveningRestWalk && this.npc instanceof BaseGuardianEntity guardian) {
-            guardian.setWeaponHolstered(false);
-        }
-    }
-
-    /** Только выбранная вечерняя прогулка стража убирает оружие. */
-    private boolean eveningGuardWander() {
-        return this.npc instanceof BaseGuardianEntity guardian
-                && this.npc.level() instanceof ServerLevel level
-                && CampSchedule.of(level) == CampSchedule.EVENING
-                && guardian.isEveningRestWandering();
+        return daytime() && super.canContinueToUse() && pathAllowed();
     }
 
     private boolean pathAllowed() {

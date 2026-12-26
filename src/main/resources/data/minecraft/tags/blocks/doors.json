@@ -1,0 +1,7 @@
+{
+  "replace": false,
+  "values": [
+    "survivalpoints:camp_gate",
+    "survivalpoints:mesh_gate"
+  ]
+}

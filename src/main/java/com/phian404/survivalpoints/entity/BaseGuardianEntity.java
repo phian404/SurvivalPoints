@@ -23,6 +23,7 @@ import com.phian404.survivalpoints.entity.ai.NpcGuns;
 import com.phian404.survivalpoints.entity.ai.CampGateDutyGoal;
 import com.phian404.survivalpoints.entity.ai.CampRestGoal;
 import com.phian404.survivalpoints.entity.ai.CampRestrictedRandomStrollGoal;
+import com.phian404.survivalpoints.entity.ai.CampWanderGoal;
 import com.phian404.survivalpoints.config.GuardianFeatureFlags;
 import com.phian404.survivalpoints.config.GuardianTuning;
 
@@ -390,10 +391,12 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
      * Кого страж уже признал недостижимым: UUID → тик, с которого цель можно
      * брать снова.
      *
-     * <p>Без этой памяти сброс не работает: поиск цели идёт по расстоянию, и тот
-     * же монстр назначается обратно следующим сканом — цикл «сбросил → назначил»
-     * каждые {@link GuardianTuning#NO_LINE_OF_SIGHT_TICKS} тиков, бой не
-     * прекращается и хлеб недоступен.
+     * <p>Без этой памяти сброс не работает: поиск берёт видимых монстров, но тот,
+     * кого видно через щель и не достать, назначался бы снова следующим сканом —
+     * цикл «сбросил → назначил» каждые
+     * {@link GuardianTuning#NO_LINE_OF_SIGHT_TICKS} тиков, бой не прекращается
+     * и хлеб недоступен. Метка снимается в тот же тик, когда монстр снова
+     * попадает в обзор.
      */
     private final Map<UUID, Integer> unreachableTargets = new HashMap<>();
 
@@ -494,9 +497,17 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
 
     // ==================== Регистрация ====================
 
+    private static final EntityDataAccessor<ItemStack> BACK_WEAPON =
+            SynchedEntityData.defineId(BaseGuardianEntity.class, EntityDataSerializers.ITEM_STACK);
+
+    public ItemStack getBackWeapon() {
+        return this.entityData.get(BACK_WEAPON);
+    }
+
     @Override
     protected void defineSynchedData() {
         super.defineSynchedData();
+        this.entityData.define(BACK_WEAPON, ItemStack.EMPTY);
         this.entityData.define(DATA_CHARGING, false);
         this.entityData.define(DATA_CROSSBOW_CHARGE_PROGRESS, 0.0F);
         this.entityData.define(DATA_AI_STATE, (byte) GuardianState.IDLE.ordinal());
@@ -526,21 +537,15 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         // вытеснении). Флаг MOVE у боевых голов один (К2), поэтому одновременно
         // перемещением управляет ровно один гол — первый подходящий.
         //
-        // Паника → ближний бой → дальний бой → еда → отдых/калитка → пост → прогулка → взгляд.
-        // Отдых и калитка имеют одинаковый приоритет, но отдых зарегистрирован
-        // первым: TENT/CAMPFIRE начинаются сразу, а в WANDER CampRestGoal
-        // уступает MOVE и страж сначала входит через калитку. Приоритет выше
-        // поста и прогулки позволяет завершить этот этап до остальных целей.
         this.goalSelector.addGoal(0, new GuardianRetreatGoal(this));       // паника
         this.goalSelector.addGoal(1, new GuardianMeleeAttackGoal(this));   // меч
         this.goalSelector.addGoal(2, new GuardianRangedAttackGoal(this));  // арбалет
         this.goalSelector.addGoal(3, new GuardianEatBreadGoal(this));      // еда
-        this.goalSelector.addGoal(3, new CampRestGoal(this, true));        // вечерний отдых
-        // Тот же приоритет, что у отдыха: отдых зарегистрирован раньше и сохраняет
-        // TENT/CAMPFIRE; WANDER уступает калитке, а ночная обязанность стартует
-        // после завершения вечернего отдыха. Боевые цели остаются выше.
-        this.goalSelector.addGoal(3, new CampGateDutyGoal(this));          // калитка перед ночным постом
+        // Дежурство прерывает отдых, но уступает бою и спуску с вышки.
+        this.goalSelector.addGoal(3, new CampGateDutyGoal(this));
+        this.goalSelector.addGoal(4, new CampRestGoal(this, true));
         this.goalSelector.addGoal(4, new GuardPostGoal(this));             // пост
+        this.goalSelector.addGoal(4, new CampWanderGoal(this));
         this.goalSelector.addGoal(4, new CampRestrictedRandomStrollGoal(this, 1.0D));     // покой
 
         // Взгляд на игрока — только в покое. Ванильный LookAtPlayerGoal при
@@ -674,7 +679,7 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
      *
      * <p>В этом режиме CampRestGoal не занимает движение, поэтому проверка
      * не даёт GuardPostGoal перехватить стража; прогулку выполняет
-     * CampRestrictedRandomStrollGoal.
+     * CampWanderGoal.
      */
     public boolean isEveningRestWandering() {
         if (!(this.level() instanceof ServerLevel level)
@@ -775,6 +780,17 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         }
 
         ItemStack current = this.getItemBySlot(EquipmentSlot.MAINHAND);
+        if (isWeaponHolstered()) {
+            if (current.is(Items.CROSSBOW) && getBackWeapon().isEmpty()) {
+                this.entityData.set(BACK_WEAPON, current);
+                this.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
+            }
+            if (!getBackWeapon().isEmpty()) return;
+        } else if (!getBackWeapon().isEmpty() && current.isEmpty()) {
+            current = getBackWeapon();
+            this.entityData.set(BACK_WEAPON, ItemStack.EMPTY);
+            this.setItemSlot(EquipmentSlot.MAINHAND, current);
+        }
         // Оружие TACZ выдаёт игрок, а не режим боя: не отбираем его под арбалет
         // или меч. Если оружие лежит в инвентаре NPC — берём в руку сами.
         if (NpcGuns.isGun(current) || this.equipGunFromInventory(current)) {
@@ -835,6 +851,8 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
         // этого тика (голы тикали внутри super.tick() выше). Затем экипировка:
         // она зависит от того, какой боевой гол активен.
         this.updateStateCache();
+        this.setWeaponHolstered(this.getCampId() != null && isEveningRestSelected()
+                && this.getTarget() == null && !isCombatGoalActive() && !isLeavingTower());
         this.syncEquipmentToState();
 
         // Разворот тела делаем ДО выстрела: страж должен быть уже повёрнут
@@ -2774,6 +2792,7 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
     @Override
     public void addAdditionalSaveData(CompoundTag tag) {
         super.addAdditionalSaveData(tag);
+        if (!getBackWeapon().isEmpty()) tag.put("BackWeapon", getBackWeapon().save(new CompoundTag()));
         tag.putInt("CrossbowCharge", this.crossbowChargeTime);
         tag.putInt("HelpScreamCooldown", this.helpScreamCooldown);
         tag.putInt("BreadCooldown", this.breadCooldown);
@@ -2805,6 +2824,7 @@ public class BaseGuardianEntity extends BaseSurvivorEntity {
     @Override
     public void readAdditionalSaveData(CompoundTag tag) {
         super.readAdditionalSaveData(tag);
+        this.entityData.set(BACK_WEAPON, ItemStack.of(tag.getCompound("BackWeapon")));
         this.crossbowChargeTime = tag.getInt("CrossbowCharge");
         this.helpScreamCooldown = tag.getInt("HelpScreamCooldown");
         this.breadCooldown = tag.getInt("BreadCooldown");

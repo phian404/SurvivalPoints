@@ -28,7 +28,7 @@ import java.util.List;
  * Регрессия перехода вечернего отдыха в ночной сон сразу для нескольких лагерей.
  *
  * <p>Проверяет именно работающий GoalSelector: NPC сначала запускают вечерний
- * CampRestGoal, затем при смене фазы должны перезапустить его в NIGHT и лечь.
+ * отдых в палатках, затем с наступлением ночи все должны спать.
  * Это не подменяется прямым вызовом canUse() или rest().
  */
 @GameTestHolder("survivalpoints")
@@ -99,11 +99,14 @@ public final class CampRestMultiCampGameTests {
                 if (CampTents.tentFor(level, camp, npc.getIdentityId()) == null) {
                     throw new IllegalStateException("палатка не назначена жителю лагеря " + names[i]);
                 }
+                // Этот сценарий проверяет переход уже активного отдыха в ночной сон.
+                for (var wrapped : npc.goalSelector.getAvailableGoals()) {
+                    if (wrapped.getGoal() instanceof CampRestGoal rest) rest.forceMode(CampRestGoal.Mode.TENT);
+                }
                 residents.add(npc);
             }
         }
 
-        // Сначала даём GoalSelector запустить вечерний отдых у всех трёх NPC.
         level.setDayTime(EVENING_TIME);
         pollUntil(helper, 80, "все жители начали вечерний отдых", () -> {
             // Важно: это переход уже работающего вечернего Goal, а не запуск сразу ночью.
@@ -130,7 +133,7 @@ public final class CampRestMultiCampGameTests {
             for (int i = 0; i < residents.size(); i++) {
                 BaseSurvivorNpcEntity npc = residents.get(i);
                 if (runningRestGoal(npc) == null) {
-                    throw new IllegalStateException("вечерний CampRestGoal не запущен для "
+                    throw new IllegalStateException("вечерний отдых не запущен для "
                             + names[i / 2] + ", resident=" + i + ": " + describe(npc));
                 }
             }

@@ -24,9 +24,29 @@ public final class Nameplates {
      * {@code CustomNameVisible} включён, подсказка по прицелу), а расстояние
      * только сужает их.
      */
+    private static boolean preview;
+
+    public static void preview(Runnable draw) {
+        preview = true;
+        try {
+            draw.run();
+        } finally {
+            preview = false;
+        }
+    }
+
     static boolean withinRange(BaseSurvivorEntity entity) {
+        if (preview) return false;
         LocalPlayer player = Minecraft.getInstance().player;
         return player != null && entity.distanceToSqr(player) <= NAME_VISIBLE_RADIUS_SQR;
+    }
+
+    public static net.minecraft.network.chat.Component decorate(BaseSurvivorEntity npc,
+            net.minecraft.network.chat.Component name) {
+        if (!npc.hasBronzeStar()) return name;
+        return net.minecraft.network.chat.Component.empty().append(net.minecraft.network.chat.Component.literal("★")
+                .withStyle(style -> style.withColor(0xffffff).withFont(new net.minecraft.resources.ResourceLocation("survivalpoints", "leader"))))
+                .append(" ").append(name);
     }
 
     private Nameplates() {

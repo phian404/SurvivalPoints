@@ -1,8 +1,8 @@
 package com.phian404.survivalpoints.camp;
 
 import com.phian404.survivalpoints.SurvivalPointsMod;
-import com.phian404.survivalpoints.camp.block.CampGateBlock;
 import com.phian404.survivalpoints.camp.block.TentBlock;
+import com.phian404.survivalpoints.camp.gate.CampGateAccess;
 import com.phian404.survivalpoints.camp.model.CampRecord;
 import com.phian404.survivalpoints.camp.model.CampSchedule;
 import net.minecraft.ChatFormatting;
@@ -94,8 +94,8 @@ public final class CampAccessEvents {
      * Ночью калитка заперта: открыть её вручную может только игрок в креативе.
      *
      * <p>Днём калитка свободна — её закрывает и открывает дежурный. Проверка
-     * идёт по блоку, а не по лагерю: полотна {@link CampGateBlock} ставятся
-     * только генератором лагеря, и ворота с калиткой наследуют его же.
+     * идёт по блоку, а не по лагерю: и старая дверь, и откатные ворота
+     * ставятся только генератором лагеря.
      */
     @SubscribeEvent
     public static void onGateAtNight(PlayerInteractEvent.RightClickBlock event) {
@@ -106,7 +106,7 @@ public final class CampAccessEvents {
             return;
         }
         BlockState state = level.getBlockState(event.getPos());
-        if (!(state.getBlock() instanceof CampGateBlock)) {
+        if (!CampGateAccess.isGateBlock(state)) {
             return;
         }
         if (CampSchedule.of(level) != CampSchedule.NIGHT) {

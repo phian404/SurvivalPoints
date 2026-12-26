@@ -1,0 +1,8 @@
+allprojects {
+    afterEvaluate {
+        sourceSets.main.java.srcDir 'tools/guard-demo'
+        tasks.withType(JavaExec).matching { it.name == 'runClient' }.configureEach {
+            systemProperty 'sp.guardDemo', 'true'
+        }
+    }
+}

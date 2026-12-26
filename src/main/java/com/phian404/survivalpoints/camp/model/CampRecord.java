@@ -1,6 +1,7 @@
 package com.phian404.survivalpoints.camp.model;
 
 import com.phian404.survivalpoints.camp.CampTuning;
+import com.phian404.survivalpoints.camp.leader.Delivery;
 import com.phian404.survivalpoints.camp.layout.CampBorder;
 import com.phian404.survivalpoints.camp.layout.CampShape;
 import com.phian404.survivalpoints.entity.BaseSurvivorEntity;
@@ -106,6 +107,15 @@ public class CampRecord {
     /** Лидер лагеря по постоянному identity UUID; {@code null} — лидера нет. */
     @Nullable
     private UUID leaderIdentityId;
+    private final Map<UUID, Delivery> deliveries = new HashMap<>();
+
+    public Delivery delivery(UUID player, long day) {
+        return Delivery.current(deliveries.get(player), id, player, day, food + bread < getResidents().size());
+    }
+
+    public void setDelivery(UUID player, Delivery delivery) {
+        deliveries.put(player, delivery);
+    }
 
     /**
      * Признак того, что население лагеря уже создано.
@@ -719,6 +729,16 @@ public class CampRecord {
         }
         tag.put("Relations", relationList);
 
+        ListTag jobs = new ListTag();
+        deliveries.forEach((player, job) -> {
+            CompoundTag entry = new CompoundTag();
+            entry.putUUID("Player", player);
+            entry.putLong("Day", job.day());
+            entry.putBoolean("Bread", job.bread());
+            entry.putString("Stage", job.stage().name());
+            jobs.add(entry);
+        });
+        tag.put("Deliveries", jobs);
         tag.putInt("Food", this.food);
         tag.putInt("Bread", this.bread);
         tag.putInt("Ammo", this.ammo);
@@ -797,6 +817,15 @@ public class CampRecord {
                     CampRelation.byName(pair.getString("Relation")));
         }
 
+        for (Tag element : tag.getList("Deliveries", Tag.TAG_COMPOUND)) {
+            CompoundTag entry = (CompoundTag) element;
+            for (Delivery.Stage stage : Delivery.Stage.values()) {
+                if (entry.hasUUID("Player") && stage.name().equals(entry.getString("Stage"))) {
+                    record.setDelivery(entry.getUUID("Player"),
+                            new Delivery(entry.getLong("Day"), entry.getBoolean("Bread"), stage));
+                }
+            }
+        }
         record.food = tag.getInt("Food");
         record.bread = tag.getInt("Bread");
         record.ammo = tag.getInt("Ammo");

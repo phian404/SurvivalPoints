@@ -15,7 +15,6 @@ import com.phian404.survivalpoints.entity.BaseSurvivorEntity;
 import com.phian404.survivalpoints.entity.BaseSurvivorNpcEntity;
 import com.phian404.survivalpoints.entity.ai.CampGateDutyGoal;
 import com.phian404.survivalpoints.entity.ai.CampRestGoal;
-import com.phian404.survivalpoints.entity.ai.CampRestrictedRandomStrollGoal;
 import com.phian404.survivalpoints.entity.ai.CampWanderGoal;
 import com.phian404.survivalpoints.entity.ai.NpcLookHelper;
 import com.phian404.survivalpoints.entity.ai.FarmerStandWorkGoal;
@@ -147,7 +146,7 @@ public class CampScheduleGameTests {
                     boolean resting = restGoal(guard) != null;
                     boolean wandering = false;
                     for (WrappedGoal wrapped : guard.goalSelector.getRunningGoals().toList()) {
-                        if (wrapped.getGoal() instanceof CampRestrictedRandomStrollGoal) {
+                        if (wrapped.getGoal() instanceof CampWanderGoal) {
                             wandering = true;
                         }
                     }
@@ -400,11 +399,39 @@ public class CampScheduleGameTests {
         });
     }
 
-    /**
-     * В режиме вечерней прогулки внешний страж получает задачу войти через
-     * открытую калитку. Это проверяет именно связку диспетчера и Goal:
-     * раньше диспетчер резервировал задачу за стражем, а сам Goal её отвергал.
-     */
+    /** Проверяем фактический проход по дорожке, утопленной на 1/16 блока. */
+    @GameTest(template = "empty3x3x3", timeoutTicks = 140, batch = "campGatePathEntry")
+    public static void evening_guard_walks_through_lowered_gate_path(GameTestHelper helper) {
+        platform(helper, 7);
+        ServerLevel level = helper.getLevel();
+        BlockPos gate = helper.absolutePos(new BlockPos(3, 1, 2));
+        level.setBlock(gate.below(), ModBlocks.CAMP_GATE_PATH.get().defaultBlockState(), 3);
+        level.setBlock(gate.north().below(), Blocks.DIRT_PATH.defaultBlockState(), 3);
+        for (int dy = 0; dy < 2; dy++) {
+            level.setBlock(gate.above(dy), ModBlocks.MESH_GATE.get().defaultBlockState()
+                    .setValue(DoorBlock.FACING, Direction.NORTH)
+                    .setValue(DoorBlock.HALF, dy == 0 ? DoubleBlockHalf.LOWER : DoubleBlockHalf.UPPER)
+                    .setValue(DoorBlock.OPEN, true), 3);
+            level.setBlock(gate.east().above(dy), Blocks.STONE.defaultBlockState(), 3);
+            level.setBlock(gate.west().above(dy), Blocks.STONE.defaultBlockState(), 3);
+        }
+        CampRecord camp = freshCamp(helper, "gametest_gate_path", gate.south(2), 2, gate);
+        BaseGuardianEntity guard = spawnGuardian(helper, new BlockPos(1, 1, 1));
+        guard.setCampId(camp.getId());
+        restGoalAny(guard).forceMode(CampRestGoal.Mode.WANDER);
+        level.setDayTime(REST_EVENING_TIME);
+        CampManager.tickCamps(level);
+        helper.onEachTick(() -> helper.assertTrue(guard.getY() < gate.getY() + 0.5D,
+                "Страж прыгает у проёма при подходе сбоку " + guard.position() + " gate=" + gate
+                        + " goals=" + guard.getActiveGoalNames() + " tick=" + guard.tickCount));
+        helper.succeedWhen(() -> {
+            helper.assertTrue(!gateOpen(level, gate), "Страж не прошёл через калитку с дорожкой: " + guard.position()
+                    + " gate=" + gate + " goals=" + guard.getActiveGoalNames());
+            helper.assertTrue(guard.getZ() > gate.getZ() + 1.3, "Страж остался за калиткой");
+            CampManager.removeCamp(level, camp.getId());
+        });
+    }
+
     @GameTest(template = "empty3x3x3", timeoutTicks = 200, batch = "campGateEveningWander")
     public static void evening_wander_guard_can_take_gate_entry_duty(GameTestHelper helper) {
         platform(helper, 7);
@@ -454,12 +481,10 @@ public class CampScheduleGameTests {
     }
 
     /**
-     * В режиме палатки страж отдыхает, а диспетчер не резервирует вечернее
-     * закрытие калитки за жителем, чей RestGoal имеет более высокий приоритет.
-     * Задача закрытия будет выдана на ночной фазе.
+     * Сон не откладывает закрытие калитки до ночи.
      */
     @GameTest(template = "empty3x3x3", timeoutTicks = 200, batch = "campGateEveningRest")
-    public static void evening_tent_guard_defers_gate_duty_until_night(GameTestHelper helper) {
+    public static void evening_tent_guard_closes_gate_before_rest(GameTestHelper helper) {
         platform(helper, 7);
         ServerLevel level = helper.getLevel();
         BlockPos center = helper.absolutePos(new BlockPos(3, 1, 3));
@@ -479,20 +504,15 @@ public class CampScheduleGameTests {
         level.setDayTime(REST_EVENING_TIME);
 
         CampManager.tickCamps(level);
-        if (CampManager.gateManager(camp).assignedTo() != null) {
-            throw new IllegalStateException("вечерняя задача калитки не должна мешать отдыху: "
-                    + CampManager.gateManager(camp).assignedTo());
-        }
-
-        // Ночью вечерний отдых закончен: задача снова доступна стражу.
-        level.setDayTime(NIGHT_TIME);
-        CampManager.tickCamps(level);
         if (!guard.getIdentityId().equals(CampManager.gateManager(camp).assignedTo())) {
-            throw new IllegalStateException("ночью задача калитки не перешла стражу: "
-                    + CampManager.gateManager(camp).assignedTo());
+            throw new IllegalStateException("Страж должен закрыть калитку перед сном");
         }
-        CampManager.removeCamp(level, camp.getId());
-        helper.succeed();
+        helper.succeedWhen(() -> {
+            helper.assertTrue(!gateOpen(level, gatePos), "Калитка осталась открыта вечером");
+            helper.assertTrue(guard.getY() >= gatePos.getY() && camp.isInsideCourtyard(guard.blockPosition()),
+                    "Страж закрыл калитку снаружи");
+            CampManager.removeCamp(level, camp.getId());
+        });
     }
 
     /**
@@ -1038,11 +1058,17 @@ public class CampScheduleGameTests {
         npc.setCampId(camp.getId());
         level.setDayTime(REST_EVENING_TIME);
 
-        pollUntil(helper, 400, "не работавший житель ушёл отдыхать", () -> {
-            CampManager.removeCamp(level, camp.getId());
-            helper.succeed();
+        restGoalAny(npc).forceMode(CampRestGoal.Mode.WANDER);
+        pollUntil(helper, 400, "житель вышел на вечернюю прогулку", () -> {
+            level.setDayTime(NIGHT_TIME);
+            pollUntil(helper, 350, "житель лёг спать после прогулки", () -> {
+                CampManager.removeCamp(level, camp.getId());
+                helper.succeed();
+            }, () -> {
+                if (!restGoalAny(npc).isSleeping()) throw new IllegalStateException(describe(npc));
+            });
         }, () -> {
-            if (restGoal(npc) == null) {
+            if (npc.goalSelector.getRunningGoals().noneMatch(g -> g.getGoal() instanceof CampWanderGoal)) {
                 throw new IllegalStateException("гол отдыха не запустился: " + describe(npc));
             }
         });
@@ -1060,12 +1086,39 @@ public class CampScheduleGameTests {
         BaseSurvivorNpcEntity npc = spawnNpc(helper, new BlockPos(1, 1, 1));
         npc.setCampId(camp.getId());
         npc.markWorkToday(level);
+        restGoalAny(npc).forceMode(CampRestGoal.Mode.TENT);
         level.setDayTime(REST_EVENING_TIME);
 
         pollUntil(helper, 400, "отработавший житель ушёл отдыхать", () -> { CampManager.removeCamp(level, camp.getId()); helper.succeed(); }, () -> {
             if (restGoal(npc) == null) {
                 throw new IllegalStateException("гол отдыха не запустился: " + describe(npc));
             }
+        });
+    }
+
+    @GameTest(template = "empty3x3x3", timeoutTicks = 750, batch = "campCivilianFireSleep")
+    public static void civilian_leaves_fire_to_sleep_at_night(GameTestHelper helper) {
+        platform(helper, 8);
+        ServerLevel level = helper.getLevel();
+        BlockPos center = helper.absolutePos(new BlockPos(4, 1, 4));
+        CampRecord camp = freshCamp(helper, "gametest_civilian_fire", center, 8,
+                helper.absolutePos(new BlockPos(0, 1, 0)));
+        level.setBlock(center, Blocks.CAMPFIRE.defaultBlockState(), 3);
+        BaseSurvivorNpcEntity npc = spawnNpc(helper, new BlockPos(2, 1, 2));
+        npc.setCampId(camp.getId());
+        CampRestGoal rest = restGoalAny(npc);
+        rest.forceMode(CampRestGoal.Mode.CAMPFIRE);
+        level.setDayTime(REST_EVENING_TIME);
+        pollUntil(helper, 300, "житель сел у костра", () -> {
+            level.setDayTime(NIGHT_TIME);
+            pollUntil(helper, 350, "житель ушёл спать от костра", () -> {
+                CampManager.removeCamp(level, camp.getId());
+                helper.succeed();
+            }, () -> {
+                if (!rest.isSleeping() || rest.isRestSitting()) throw new IllegalStateException(describe(npc));
+            });
+        }, () -> {
+            if (!rest.isRestSitting() || npc.getPose() != Pose.SITTING) throw new IllegalStateException(describe(npc));
         });
     }
 
@@ -1175,11 +1228,12 @@ public class CampScheduleGameTests {
                 CampManager.removeCamp(level, camp.getId());
                 helper.succeed();
             }, () -> {
-                if (guard.isWeaponHolstered()) {
+                if (guard.isWeaponHolstered() || !guard.getBackWeapon().isEmpty()
+                        || !guard.getMainHandItem().is(Items.CROSSBOW)) {
                     throw new IllegalStateException("оружие не вернулось после вечерней прогулки");
                 }
                 for (WrappedGoal wrapped : guard.goalSelector.getRunningGoals().toList()) {
-                    if (wrapped.getGoal() instanceof CampRestrictedRandomStrollGoal) {
+                    if (wrapped.getGoal() instanceof CampWanderGoal) {
                         throw new IllegalStateException("вечерняя прогулка продолжается ночью");
                     }
                 }
@@ -1197,7 +1251,7 @@ public class CampScheduleGameTests {
             }
             boolean wandering = false;
             for (WrappedGoal wrapped : guard.goalSelector.getRunningGoals().toList()) {
-                if (wrapped.getGoal() instanceof CampRestrictedRandomStrollGoal) {
+                if (wrapped.getGoal() instanceof CampWanderGoal) {
                     wandering = true;
                 }
             }
@@ -1205,7 +1259,8 @@ public class CampScheduleGameTests {
                 throw new IllegalStateException("прогулка стража не запустилась: "
                         + describeGuard(guard));
             }
-            if (!guard.isWeaponHolstered()) {
+            if (!guard.isWeaponHolstered() || !guard.getBackWeapon().is(Items.CROSSBOW)
+                    || !guard.getMainHandItem().isEmpty()) {
                 throw new IllegalStateException("оружие не убрано во время прогулки");
             }
         });

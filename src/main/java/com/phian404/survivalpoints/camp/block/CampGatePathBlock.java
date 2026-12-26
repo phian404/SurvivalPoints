@@ -21,9 +21,10 @@ import net.minecraft.world.level.block.state.BlockState;
  *
  * <p>Этот блок — тот же {@code dirt_path} по внешнему виду и форме, но он
  * разрешает стоять над собой {@link CampGateBlock} (а значит и
- * {@link MeshGateBlock}) и не деградирует под ним. Для всех остальных блоков
- * сверху ванильное поведение сохраняется: поставить что-то твёрдое на тропинку
- * по-прежнему превращает её в землю.
+ * {@link MeshGateBlock}) и клетке откатной створки {@link CampGateLeafBlock},
+ * а также не деградирует под ними. Для всех остальных блоков сверху ванильное
+ * поведение сохраняется: поставить что-то твёрдое на тропинку по-прежнему
+ * превращает её в землю.
  */
 public class CampGatePathBlock extends DirtPathBlock {
 
@@ -34,11 +35,12 @@ public class CampGatePathBlock extends DirtPathBlock {
     }
 
     /**
-     * Тропинка держит калитку. Остальные случаи — как у ванильного блока.
+     * Тропинка держит калитку или створку откатных ворот. Остальные случаи —
+     * как у ванильного блока.
      */
     @Override
     public boolean canSurvive(BlockState state, LevelReader level, BlockPos pos) {
-        if (level.getBlockState(pos.above()).getBlock() instanceof CampGateBlock) {
+        if (holdsGate(level.getBlockState(pos.above()))) {
             return true;
         }
         return super.canSurvive(state, level, pos);
@@ -46,13 +48,19 @@ public class CampGatePathBlock extends DirtPathBlock {
 
     /**
      * Страховка от тика, запланированного до постановки створки: если калитка
-     * уже стоит, тропинку не трогаем. Без калитки — обычный ванильный decay.
+     * или створка уже стоит, тропинку не трогаем. Без них — обычный ванильный
+     * decay.
      */
     @Override
     public void tick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
-        if (level.getBlockState(pos.above()).getBlock() instanceof CampGateBlock) {
+        if (holdsGate(level.getBlockState(pos.above()))) {
             return;
         }
         super.tick(state, level, pos, random);
+    }
+
+    private static boolean holdsGate(BlockState above) {
+        return above.getBlock() instanceof CampGateBlock
+                || above.getBlock() instanceof CampGateLeafBlock;
     }
 }

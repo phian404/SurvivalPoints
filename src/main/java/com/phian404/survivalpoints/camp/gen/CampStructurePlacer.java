@@ -1,5 +1,6 @@
 package com.phian404.survivalpoints.camp.gen;
 
+import com.phian404.survivalpoints.camp.gate.CampGateAccess;
 import com.phian404.survivalpoints.camp.model.CampModuleSlot;
 import com.phian404.survivalpoints.camp.model.CampPoi;
 import com.phian404.survivalpoints.camp.model.CampRecord;
@@ -13,7 +14,6 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CropBlock;
-import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -851,27 +851,21 @@ public final class CampStructurePlacer {
     }
 
     /**
-     * Снять створку ворот лагеря и обе её половины.
+     * Снять створку ворот лагеря: старую дверь или откатную створку с балкой.
      *
      * <p>Створка не принадлежит слотам модулей, поэтому {@link #clearSlot} её
      * не касается: без отдельного метода снос лагеря оставлял бы в воздухе
-     * висящую дверь. Верхняя половина снимается первой — {@code DoorBlock}
-     * при разрушении нижней уничтожает верхнюю сам, но обратный порядок дал бы
-     * дроп и лишние обновления соседей.
+     * висящую дверь или створку. У старой двери верхняя половина снимается
+     * первой — {@code DoorBlock} при разрушении нижней уничтожает верхнюю сам,
+     * но обратный порядок дал бы дроп и лишние обновления соседей. У откатных
+     * ворот снимаются все клетки створки (в закрытом и открытом положении) и
+     * балка-рельс с табличкой; рама проёма остаётся.
      *
      * @param level серверный уровень
-     * @param gate  нижняя половина створки ({@code null} — ворот нет)
+     * @param gate  нижняя клетка проёма ({@code null} — ворот нет)
      */
     public static void clearGateLeaf(ServerLevel level, @Nullable BlockPos gate) {
-        if (gate == null) {
-            return;
-        }
-        if (level.getBlockState(gate.above()).getBlock() instanceof DoorBlock) {
-            level.setBlock(gate.above(), Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
-        }
-        if (level.getBlockState(gate).getBlock() instanceof DoorBlock) {
-            level.setBlock(gate, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
-        }
+        CampGateAccess.clearGate(level, gate);
     }
 
     /**

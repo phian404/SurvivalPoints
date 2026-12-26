@@ -1,0 +1,36 @@
+{
+  "variants": {
+    "facing=south,open=false": {
+      "model": "survivalpoints:block/camp_gate_rail_sign",
+      "y": 0
+    },
+    "facing=south,open=true": {
+      "model": "survivalpoints:block/camp_gate_rail_sign",
+      "y": 0
+    },
+    "facing=west,open=false": {
+      "model": "survivalpoints:block/camp_gate_rail_sign",
+      "y": 90
+    },
+    "facing=west,open=true": {
+      "model": "survivalpoints:block/camp_gate_rail_sign",
+      "y": 90
+    },
+    "facing=north,open=false": {
+      "model": "survivalpoints:block/camp_gate_rail_sign",
+      "y": 180
+    },
+    "facing=north,open=true": {
+      "model": "survivalpoints:block/camp_gate_rail_sign",
+      "y": 180
+    },
+    "facing=east,open=false": {
+      "model": "survivalpoints:block/camp_gate_rail_sign",
+      "y": 270
+    },
+    "facing=east,open=true": {
+      "model": "survivalpoints:block/camp_gate_rail_sign",
+      "y": 270
+    }
+  }
+}

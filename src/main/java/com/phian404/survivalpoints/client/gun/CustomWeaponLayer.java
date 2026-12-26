@@ -28,9 +28,19 @@ public class CustomWeaponLayer<T extends LivingEntity, M extends HumanoidModel<T
 
     @Override
     public void render(PoseStack poseStack, MultiBufferSource buffer, int packedLight, T entity, float limbSwing, float limbSwingAmount, float partialTick, float ageInTicks, float netHeadYaw, float headPitch) {
-        if (entity instanceof BaseGuardianEntity guardian && guardian.isWeaponHolstered()) {
-            return;
+        if (entity instanceof BaseGuardianEntity guardian && !guardian.getBackWeapon().isEmpty()) {
+            poseStack.pushPose();
+            getParentModel().body.translateAndRotate(poseStack);
+            poseStack.translate(0.0D, 0.375D, 0.19D);
+            poseStack.mulPose(new Quaternionf().rotationX((float) Math.PI));
+            poseStack.mulPose(new Quaternionf().rotationZ((float) Math.toRadians(-35)));
+            Minecraft.getInstance().getItemRenderer().renderStatic(guardian.getBackWeapon(),
+                    ItemDisplayContext.FIXED, packedLight, OverlayTexture.NO_OVERLAY,
+                    poseStack, buffer, entity.level(), entity.getId());
+            poseStack.popPose();
         }
+        if (entity instanceof BaseGuardianEntity guardian && guardian.isWeaponHolstered()
+                && !entity.getMainHandItem().is(Items.BREAD)) return;
         ItemStack itemstack = entity.getMainHandItem();
 
         if (!itemstack.isEmpty()) {

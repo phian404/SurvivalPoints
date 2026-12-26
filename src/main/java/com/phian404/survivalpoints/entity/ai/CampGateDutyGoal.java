@@ -1,8 +1,8 @@
 package com.phian404.survivalpoints.entity.ai;
 
 import com.phian404.survivalpoints.camp.CampManager;
+import com.phian404.survivalpoints.camp.gate.CampGateAccess;
 import com.phian404.survivalpoints.camp.gate.CampGateManager;
-import com.phian404.survivalpoints.camp.layout.CampBorder;
 import com.phian404.survivalpoints.camp.model.CampRecord;
 import com.phian404.survivalpoints.entity.BaseGuardianEntity;
 import com.phian404.survivalpoints.entity.BaseSurvivorEntity;
@@ -10,6 +10,7 @@ import com.phian404.survivalpoints.entity.ai.task.NpcTask;
 import com.phian404.survivalpoints.entity.ai.task.NpcTaskController;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.world.level.block.state.properties.DoorHingeSide;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
@@ -29,9 +30,10 @@ import java.util.UUID;
  * створка расходится с расписанием. Гол не решает, кому идти — это уже сделано
  * резервацией, поэтому к калитке идёт ровно один житель.
  *
- * <p>Створка переключается тем же {@link DoorBlock#setOpen}, что и по клику
- * игрока. Перед этим гол ждёт, пока проём освободится: закрывать дверь на
- * стоящем в ней жителе нельзя.
+ * <p>Створка переключается тем же {@link CampGateAccess#setOpen}, что и по
+ * клику игрока: у старых лагерей это дверь, у новых — откатная створка 3×3.
+ * Перед этим гол ждёт, пока проём освободится: закрывать ворота на стоящем
+ * в них жителе нельзя.
  */
 public final class CampGateDutyGoal extends Goal {
 
@@ -61,8 +63,7 @@ public final class CampGateDutyGoal extends Goal {
     @Nullable
     private BlockPos approach;
     @Nullable
-    private BlockPos campCenter;
-    private int campRadius;
+    private CampRecord camp;
     private boolean opening;
     private int moveTicks;
     private int repathIn;
@@ -70,7 +71,7 @@ public final class CampGateDutyGoal extends Goal {
     /** Остаток замаха: рука уже поднята, створка ещё не переключена. */
     private int swingTicks;
     /** Оружие убрано на время вечернего этапа входа через калитку. */
-    private boolean eveningWanderHolster;
+    private boolean eveningGateHolster;
 
     public CampGateDutyGoal(BaseSurvivorEntity npc) {
         this.npc = npc;
@@ -81,15 +82,6 @@ public final class CampGateDutyGoal extends Goal {
     public boolean canUse() {
         ServerLevel level = serverLevel();
         if (level == null || this.npc.getTarget() != null) {
-            return false;
-        }
-        if (this.npc instanceof BaseGuardianEntity guardian
-                && guardian.isEveningRestSelected()
-                && !guardian.isEveningRestWandering()) {
-            // Сон и костёр не должны прерываться обслуживанием калитки.
-            // Для режима WANDER закрытие калитки — обязательный первый этап:
-            // страж входит через открытую створку, закрывает её изнутри,
-            // после чего запускается ограниченная прогулка по двору.
             return false;
         }
         if (this.npc instanceof BaseGuardianEntity guardian && guardian.isLeavingTower()) {
@@ -110,6 +102,7 @@ public final class CampGateDutyGoal extends Goal {
         if (offered == null) {
             return false;
         }
+        this.opening = CampGateManager.TYPE_OPEN.equals(offered.getType());
         BlockPos cell = approachCell(level, record, record.getGatePos());
         if (cell == null) {
             gate.release(offered);
@@ -123,9 +116,7 @@ public final class CampGateDutyGoal extends Goal {
         this.manager = gate;
         this.task = offered;
         this.approach = cell;
-        this.campCenter = record.getCenter();
-        this.campRadius = record.getRadius();
-        this.opening = CampGateManager.TYPE_OPEN.equals(offered.getType());
+        this.camp = record;
         this.moveTicks = 0;
         this.repathIn = 0;
         this.actTicks = 0;
@@ -143,11 +134,6 @@ public final class CampGateDutyGoal extends Goal {
         if (this.task == null || this.manager == null) {
             return false;
         }
-        if (this.npc instanceof BaseGuardianEntity guardian
-                && guardian.isEveningRestSelected()
-                && !guardian.isEveningRestWandering()) {
-            return false;
-        }
         NpcTaskController controller = CampManager.taskController(this.npc.getIdentityId());
         // Задачу могли снять при смене роли или забрать под бой.
         return controller.current() == this.task && this.manager.isCurrent(this.task.getId());
@@ -159,12 +145,17 @@ public final class CampGateDutyGoal extends Goal {
         this.repathIn = 0;
         this.actTicks = 0;
         this.swingTicks = 0;
-        this.eveningWanderHolster = this.npc instanceof BaseGuardianEntity guardian
-                && guardian.isEveningRestWandering();
-        if (this.eveningWanderHolster) {
+        this.eveningGateHolster = this.npc instanceof BaseGuardianEntity guardian
+                && guardian.isEveningRestSelected();
+        if (this.eveningGateHolster) {
             this.npc.setWeaponHolstered(true);
         }
-        goTo();
+        // Первый маршрут выбирает tick(), когда известна сторона подхода.
+    }
+
+    @Override
+    public boolean requiresUpdateEveryTick() {
+        return true;
     }
 
     @Override
@@ -181,33 +172,28 @@ public final class CampGateDutyGoal extends Goal {
             abandon();
             return;
         }
-        BlockState state = level.getBlockState(gatePos);
-        if (!(state.getBlock() instanceof DoorBlock door)) {
+        if (!CampGateAccess.isGate(level, gatePos)) {
             abandon();
             return;
         }
-        if (state.getValue(DoorBlock.OPEN) == this.opening) {
+        if (CampGateAccess.isOpen(level, gatePos) == this.opening) {
             // Кто-то уже переключил створку — задача выполнена.
             succeed();
             return;
         }
 
-        if (!arrived()) {
+        if (!arrived(level)) {
             this.moveTicks++;
             if (this.moveTicks > MOVE_TIMEOUT) {
                 fail(level);
                 return;
             }
+            if (!this.opening && approachThroughGate(level, gatePos)) {
+                return;
+            }
             if (--this.repathIn <= 0) {
                 this.repathIn = REPATH_INTERVAL;
                 goTo();
-            }
-            if (this.npc.blockPosition().distSqr(this.approach) <= 9
-                    && level.getBlockState(gatePos).getValue(DoorBlock.OPEN)) {
-                // Створка открыта, и клетка подхода рядом: идём прямо через
-                // проём, иначе pathfinder уводит вокруг лагеря.
-                this.npc.getMoveControl().setWantedPosition(this.approach.getX() + 0.5D,
-                        this.approach.getY(), this.approach.getZ() + 0.5D, 1.0D);
             }
             return;
         }
@@ -222,7 +208,8 @@ public final class CampGateDutyGoal extends Goal {
             fail(level);
             return;
         }
-        if (!doorwayClear(level, gatePos)) {
+        if (!doorwayClear(level, gatePos) || (!this.opening && this.camp != null
+                && !CampGateManager.guardsReturned(level, this.camp))) {
             return;
         }
         if (this.swingTicks == 0) {
@@ -236,7 +223,7 @@ public final class CampGateDutyGoal extends Goal {
         if (--this.swingTicks > 0) {
             return;
         }
-        door.setOpen(null, level, state, gatePos, this.opening);
+        CampGateAccess.setOpen(level, gatePos, this.opening);
         succeed();
     }
 
@@ -248,13 +235,13 @@ public final class CampGateDutyGoal extends Goal {
         }
         this.npc.getNavigation().stop();
         this.npc.releaseGaze();
-        if (this.eveningWanderHolster
+        if (this.eveningGateHolster
                 && (this.npc.getTarget() != null
                 || !(this.npc instanceof BaseGuardianEntity guardian)
                 || !guardian.isEveningRestWandering())) {
             this.npc.setWeaponHolstered(false);
         }
-        this.eveningWanderHolster = false;
+        this.eveningGateHolster = false;
         forget();
     }
 
@@ -296,8 +283,7 @@ public final class CampGateDutyGoal extends Goal {
         this.manager = null;
         this.task = null;
         this.approach = null;
-        this.campCenter = null;
-        this.campRadius = 0;
+        this.camp = null;
         this.moveTicks = 0;
         this.repathIn = 0;
         this.actTicks = 0;
@@ -324,6 +310,71 @@ public final class CampGateDutyGoal extends Goal {
         this.npc.aimGaze(gatePos.getX() + 0.5D, gatePos.getY() + 1.0D, gatePos.getZ() + 0.5D);
     }
 
+    /** С бокового поста сначала идём вдоль ограды, затем прямо через проём. */
+    private boolean approachThroughGate(ServerLevel level, BlockPos gate) {
+        if (CampGateAccess.isNewGate(level, gate)) {
+            return approachThroughSlidingGate(level, gate);
+        }
+        BlockState state = level.getBlockState(gate);
+        if (!(state.getBlock() instanceof DoorBlock)) {
+            return false;
+        }
+        Direction out = state.getValue(DoorBlock.FACING);
+        // Открытая створка занимает 3/16 блока. Целимся в середину свободной ширины.
+        Direction away = state.getValue(DoorBlock.HINGE) == DoorHingeSide.LEFT
+                ? out.getClockWise() : out.getCounterClockWise();
+        double shiftX = away.getStepX() * 1.5D / 16;
+        double shiftZ = away.getStepZ() * 1.5D / 16;
+        double dx = this.npc.getX() - gate.getX() - 0.5D;
+        double dz = this.npc.getZ() - gate.getZ() - 0.5D;
+        double depth = dx * out.getStepX() + dz * out.getStepZ();
+        double lateral = (dx - shiftX) * out.getStepZ() - (dz - shiftZ) * out.getStepX();
+        if (depth < -2.0D || (depth < -0.5D && Math.abs(lateral) > 0.5D)
+                || depth > 2.5D || Math.abs(lateral) > 3.5D
+                || Math.abs(this.npc.getY() - gate.getY()) > ARRIVE_DY) {
+            return false;
+        }
+        // Не срезаем угол через сетку. Гасим боковую инерцию перед поворотом.
+        this.npc.getNavigation().stop();
+        boolean align = depth > 0.5D && Math.abs(lateral) > 0.09D;
+        BlockPos target = align ? gate.relative(out) : this.approach;
+        if (!align && depth > 0.5D) {
+            var motion = this.npc.getDeltaMovement();
+            this.npc.setDeltaMovement(motion.x * Math.abs(out.getStepX()), motion.y,
+                    motion.z * Math.abs(out.getStepZ()));
+        }
+        this.npc.getMoveControl().setWantedPosition(target.getX() + 0.5D + shiftX, this.npc.getY(),
+                target.getZ() + 0.5D + shiftZ, align && Math.abs(lateral) < 0.5D ? 0.45D : SPEED);
+        return true;
+    }
+
+    /**
+     * Подход к откатным воротам 3×3. Проём шириной в три клетки, поэтому
+     * выравниваемся по центру и идём прямо через него, не задевая стойки.
+     */
+    private boolean approachThroughSlidingGate(ServerLevel level, BlockPos gate) {
+        Direction out = CampGateAccess.facing(level, gate);
+        double dx = this.npc.getX() - gate.getX() - 0.5D;
+        double dz = this.npc.getZ() - gate.getZ() - 0.5D;
+        double depth = dx * out.getStepX() + dz * out.getStepZ();
+        double lateral = dx * out.getStepZ() - dz * out.getStepX();
+        if (depth < -2.0D || depth > 2.5D || Math.abs(lateral) > 2.5D
+                || Math.abs(this.npc.getY() - gate.getY()) > ARRIVE_DY) {
+            return false;
+        }
+        this.npc.getNavigation().stop();
+        boolean align = depth > 0.5D && Math.abs(lateral) > 0.09D;
+        BlockPos target = align ? gate.relative(out) : this.approach;
+        if (!align && depth > 0.5D) {
+            var motion = this.npc.getDeltaMovement();
+            this.npc.setDeltaMovement(motion.x * Math.abs(out.getStepX()), motion.y,
+                    motion.z * Math.abs(out.getStepZ()));
+        }
+        this.npc.getMoveControl().setWantedPosition(target.getX() + 0.5D, this.npc.getY(),
+                target.getZ() + 0.5D, align && Math.abs(lateral) < 0.5D ? 0.45D : SPEED);
+        return true;
+    }
+
     private boolean goTo() {
         BlockPos cell = this.approach;
         if (cell == null) {
@@ -340,7 +391,7 @@ public final class CampGateDutyGoal extends Goal {
         return true;
     }
 
-    private boolean arrived() {
+    private boolean arrived(ServerLevel level) {
         BlockPos cell = this.approach;
         if (cell == null) {
             return false;
@@ -353,7 +404,7 @@ public final class CampGateDutyGoal extends Goal {
             return false;
         }
         BlockPos gate = this.task.getTarget();
-        if (!this.opening && gate != null && doorwayIntersectsAt(pos, gate)) {
+        if (!this.opening && gate != null && doorwayIntersectsAt(level, pos, gate)) {
             // Створку не закрываем, пока корпус хоть краем в её клетке:
             // проверка по клетке под ногами такое не ловила, закрытая
             // дверь запирала стража, и до ночного поста он не доходил.
@@ -366,20 +417,12 @@ public final class CampGateDutyGoal extends Goal {
 
     /** Стоим внутри двора, а не за забором у проёма. */
     private boolean insideYard(BlockPos pos) {
-        BlockPos center = this.campCenter;
-        if (center == null) {
-            return false;
-        }
-        return CampBorder.inside(pos.getX() - center.getX(), pos.getZ() - center.getZ(),
-                this.campRadius, 1);
+        return this.camp != null && this.camp.isInsideCourtyard(pos);
     }
 
     /** Проём свободен: никто, кроме нас, не стоит в створке. */
     private boolean doorwayClear(ServerLevel level, BlockPos gatePos) {
-        AABB box = new AABB(
-                gatePos.getX(), gatePos.getY(), gatePos.getZ(),
-                gatePos.getX() + 1.0D, gatePos.getY() + 2.0D, gatePos.getZ() + 1.0D)
-                .inflate(0.05D);
+        AABB box = CampGateAccess.openingBox(level, gatePos).inflate(0.05D);
         for (LivingEntity entity : level.getEntitiesOfClass(LivingEntity.class, box)) {
             if (entity != this.npc && entity.isAlive()) {
                 return false;
@@ -398,11 +441,10 @@ public final class CampGateDutyGoal extends Goal {
      */
     @Nullable
     private BlockPos approachCell(ServerLevel level, CampRecord record, BlockPos gatePos) {
-        BlockState state = level.getBlockState(gatePos);
-        if (!(state.getBlock() instanceof DoorBlock)) {
+        if (!CampGateAccess.isGate(level, gatePos)) {
             return null;
         }
-        Direction inside = state.getValue(DoorBlock.FACING).getOpposite();
+        Direction inside = CampGateAccess.facing(level, gatePos).getOpposite();
         Direction outside = inside.getOpposite();
         BlockPos insideCell = gatePos.relative(inside);
         BlockPos outsideCell = gatePos.relative(outside);
@@ -416,7 +458,7 @@ public final class CampGateDutyGoal extends Goal {
                 BlockPos candidate = insideCell.relative(inside, depth);
                 if (record.isInsideCourtyard(candidate)
                         && isFree(level, candidate)
-                        && !doorwayIntersectsAt(candidate, gatePos)) {
+                        && !doorwayIntersectsAt(level, candidate, gatePos)) {
                     return candidate;
                 }
             }
@@ -445,9 +487,8 @@ public final class CampGateDutyGoal extends Goal {
     }
 
     /** Пересекает ли хитбокс NPC створку в указанной клетке. */
-    private boolean doorwayIntersectsAt(BlockPos cell, BlockPos gatePos) {
-        AABB leaf = new AABB(gatePos.getX(), gatePos.getY(), gatePos.getZ(),
-                gatePos.getX() + 1.0D, gatePos.getY() + 2.0D, gatePos.getZ() + 1.0D)
+    private boolean doorwayIntersectsAt(ServerLevel level, BlockPos cell, BlockPos gatePos) {
+        AABB leaf = CampGateAccess.openingBox(level, gatePos)
                 // Небольшой горизонтальный запас учитывает выступающие плечи/хитбокс:
                 // соседняя клетка вплотную к створке не считается безопасной.
                 .inflate(0.3D, 0.05D, 0.3D);

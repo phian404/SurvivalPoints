@@ -5,6 +5,7 @@ import com.phian404.survivalpoints.camp.CampTuning;
 import com.phian404.survivalpoints.camp.farm.CampFarmManager;
 import com.phian404.survivalpoints.camp.model.CampModuleSlot;
 import com.phian404.survivalpoints.camp.model.CampRecord;
+import com.phian404.survivalpoints.entity.BaseGuardianEntity;
 import com.phian404.survivalpoints.camp.model.CampSchedule;
 import com.phian404.survivalpoints.entity.BaseSurvivorEntity;
 import net.minecraft.core.BlockPos;
@@ -96,6 +97,23 @@ public class CampWanderGoal extends Goal {
         this.setFlags(EnumSet.of(Goal.Flag.MOVE));
     }
 
+    private boolean walkTime(ServerLevel level) {
+        if (CampSchedule.of(level) == CampSchedule.DAY) {
+            return !(this.npc instanceof BaseGuardianEntity);
+        }
+        if (CampSchedule.of(level) != CampSchedule.EVENING || this.npc.getTarget() != null) {
+            return false;
+        }
+        if (this.npc instanceof BaseGuardianEntity guard && guard.isLeavingTower()) return false;
+        long day = Math.floorDiv(level.getDayTime(), CampSchedule.DAY_LENGTH);
+        for (var wrapped : this.npc.goalSelector.getAvailableGoals()) {
+            if (wrapped.getGoal() instanceof CampRestGoal rest) {
+                return rest.modeForDay(day) == CampRestGoal.Mode.WANDER;
+            }
+        }
+        return false;
+    }
+
     @Override
     public boolean canUse() {
         if (this.npc.level().isClientSide || !(this.npc.level() instanceof ServerLevel level)) {
@@ -104,7 +122,7 @@ public class CampWanderGoal extends Goal {
         // Свободная прогулка — дневное занятие. Вечером и ночью управление
         // должно перейти CampRestGoal, иначе уже начатый маршрут удерживает MOVE
         // (оба goal имеют одинаковый приоритет) и житель не доходит до палатки.
-        if (CampSchedule.of(level) != CampSchedule.DAY) {
+        if (!walkTime(level)) {
             this.lastDecision = "SCHEDULE_REST";
             return false;
         }
@@ -180,7 +198,7 @@ public class CampWanderGoal extends Goal {
     @Override
     public boolean canContinueToUse() {
         if (this.npc.level().isClientSide || !(this.npc.level() instanceof ServerLevel level)
-                || CampSchedule.of(level) != CampSchedule.DAY
+                || !walkTime(level)
                 || (this.pauseTicks > 0 && !this.exitInProgress)) {
             return false;
         }

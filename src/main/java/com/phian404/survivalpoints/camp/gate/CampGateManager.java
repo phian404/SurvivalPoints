@@ -14,8 +14,6 @@ import com.phian404.survivalpoints.entity.ai.task.NpcTaskPriority;
 import com.phian404.survivalpoints.entity.rules.GateDutyRules;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.level.block.DoorBlock;
-import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.entity.ai.goal.WrappedGoal;
 import net.minecraft.world.phys.AABB;
 
@@ -36,7 +34,7 @@ import java.util.UUID;
  *
  * <p>Порядок выбора — приоритет стража. Если страж на вышке, задача ждёт
  * завершения спуска по лестнице и не передаётся случайному жителю. Вечером
- * TENT/CAMPFIRE также сохраняют отдых до ночи. Свободный житель становится
+ * страж сначала закрывает калитку и затем отдыхает. Свободный житель становится
  * резервным исполнителем, если стражей нет или они заняты боем/другой задачей.
  * Если исполнитель не справился за {@link CampTuning#CAMP_GATE_DUTY_TIMEOUT}
  * тиков (10 секунд), он получает отказ, и задача уходит следующему.
@@ -71,14 +69,13 @@ public final class CampGateManager {
             this.duty = null;
             return;
         }
-        BlockState state = level.getBlockState(gatePos);
-        if (!(state.getBlock() instanceof DoorBlock)) {
+        if (!CampGateAccess.isGate(level, gatePos)) {
             this.duty = null;
             return;
         }
 
         boolean desiredOpen = schedule.isWorkTime() && !record.isClosed();
-        boolean gateOpen = state.getValue(DoorBlock.OPEN);
+        boolean gateOpen = CampGateAccess.isOpen(level, gatePos);
         GateDutyRules.Duty needed = GateDutyRules.duty(desiredOpen, gateOpen);
         if (needed == GateDutyRules.Duty.NONE) {
             this.duty = null;
@@ -86,14 +83,6 @@ public final class CampGateManager {
         }
 
         List<BaseSurvivorEntity> residents = residents(level, record);
-        if (needed == GateDutyRules.Duty.CLOSE && schedule == CampSchedule.EVENING
-                && hasEveningRestingGuard(residents)) {
-            // Если страж выбрал TENT/CAMPFIRE, не прерываем его занятие:
-            // ночью он проснётся и сможет закрыть створку. Если стража нет,
-            // обычный житель получает обязанность уже вечером.
-            this.duty = null;
-            return;
-        }
         if (needed == GateDutyRules.Duty.CLOSE
                 && !GateDutyRules.mayClose(anyoneOutside(record, residents, schedule))) {
             // Кто-то идёт домой: калитка ждёт его, задачу не выдаём.
@@ -204,11 +193,6 @@ public final class CampGateManager {
                 continue;
             }
             if (npc instanceof BaseGuardianEntity guardian) {
-                // TENT/CAMPFIRE сохраняют вечерний отдых: refresh() откладывает
-                // задачу до ночи. WANDER, напротив, должен сам пройти через калитку.
-                if (schedule == CampSchedule.EVENING && !guardian.isEveningRestWandering()) {
-                    continue;
-                }
                 if (onTowerDuty(record, npc, schedule)) {
                     // Не отдаём обязанность случайному жителю, пока страж на вышке.
                     // Сначала просим GuardPostGoal спустить его по лестнице; после
@@ -294,28 +278,24 @@ public final class CampGateManager {
         return found;
     }
 
-    /** Есть ли страж, чей вечерний отдых нельзя прерывать закрытием калитки. */
-    private static boolean hasEveningRestingGuard(List<BaseSurvivorEntity> residents) {
-        for (BaseSurvivorEntity npc : residents) {
-            if (npc instanceof BaseGuardianEntity guardian
-                    && guardian.isEveningRestSelected()
-                    && !guardian.isEveningRestWandering()) {
-                return true;
+    /** При смене исполнителя вечером нельзя запереть возвращающегося стража снаружи. */
+    public static boolean guardsReturned(ServerLevel level, CampRecord record) {
+        if (CampSchedule.of(level) != CampSchedule.EVENING) return true;
+        for (BaseSurvivorEntity npc : residents(level, record)) {
+            if (npc instanceof BaseGuardianEntity && !record.isInsideCourtyard(npc.blockPosition())) {
+                return false;
             }
         }
-        return false;
+        return true;
     }
 
     /** Кто-то из лагеря за забором и не на посту во дворе. */
     private static boolean anyoneOutside(CampRecord record, List<BaseSurvivorEntity> residents,
                                          CampSchedule schedule) {
         for (BaseSurvivorEntity npc : residents) {
-            // Вечерний страж с выбранной прогулкой может быть единственным
-            // жителем снаружи. Если он на вышке, choose() сначала запросит спуск,
-            // а назначение задачи калитки подождёт, пока он окажется во дворе.
+            // Свободный страж сам войдёт во двор перед закрытием.
             if (schedule == CampSchedule.EVENING
-                    && npc instanceof BaseGuardianEntity guardian
-                    && guardian.isEveningRestWandering()) {
+                    && npc instanceof BaseGuardianEntity guardian && guardian.getTarget() == null) {
                 continue;
             }
             // Страж, назначенный на вышку, может находиться за периметром.

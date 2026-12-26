@@ -41,6 +41,12 @@ public class SurvivorNpcRenderer extends MobRenderer<BaseSurvivorNpcEntity, Huma
 
     /** Имя рисуется только в радиусе 16 блоков от игрока. */
     @Override
+    protected void renderNameTag(BaseSurvivorNpcEntity npc, net.minecraft.network.chat.Component name,
+                                 PoseStack pose, MultiBufferSource buffer, int light) {
+        super.renderNameTag(npc, Nameplates.decorate(npc, name), pose, buffer, light);
+    }
+
+    @Override
     protected boolean shouldShowName(BaseSurvivorNpcEntity entity) {
         return super.shouldShowName(entity) && Nameplates.withinRange(entity);
     }

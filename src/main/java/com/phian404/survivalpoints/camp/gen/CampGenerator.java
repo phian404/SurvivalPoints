@@ -4,11 +4,14 @@ import com.phian404.survivalpoints.camp.CampManager;
 import com.phian404.survivalpoints.camp.CampTents;
 import com.phian404.survivalpoints.camp.CampTuning;
 import com.phian404.survivalpoints.camp.block.CampGateBlock;
+import com.phian404.survivalpoints.camp.block.CampGateLeafBlock;
+import com.phian404.survivalpoints.camp.block.CampGatePostTipBlock;
 import com.phian404.survivalpoints.camp.block.fence.PostBlock;
 import com.phian404.survivalpoints.camp.block.fence.SectionBlock;
 import com.phian404.survivalpoints.camp.block.fence.WireSectionBlock;
 import com.phian404.survivalpoints.camp.blockentity.CampRadioBlockEntity;
 import com.phian404.survivalpoints.camp.farm.FarmUpgradeRules;
+import com.phian404.survivalpoints.camp.gate.CampGateAccess;
 import com.phian404.survivalpoints.camp.layout.CampModuleFootprint;
 import com.phian404.survivalpoints.camp.layout.CampModuleGrid;
 import com.phian404.survivalpoints.camp.layout.CampPathLayout;
@@ -312,14 +315,15 @@ public class CampGenerator {
     }
 
     /**
-     * Тропинка под калиткой и живая створка в конце генерации.
+     * Тропинка под воротами и живая створка в конце генерации.
      *
-     * <p>Дверь стоит на {@code dirt_path}: она на 1/16 блока ниже дёрна, и
-     * ванильная дверь на ней не держится — {@link CampGateBlock} разрешает
-     * такую опору явно. Но если грунт под створкой позже заменить, дверь
-     * всё равно исчезнет при обновлении блока снизу. Поэтому порог
-     * восстанавливается после всех проходов, а пропавшая створка ставится
-     * заново — проём не должен остаться открытым.
+     * <p>Створка стоит на {@code dirt_path}: она на 1/16 блока ниже дёрна, и
+     * ванильная тропинка под ней деградирует. {@link CampGateBlock} и
+     * {@link CampGateLeafBlock} разрешают такую опору явно, а
+     * {@code CampGatePathBlock} не даёт тропинке рассыпаться. Если грунт под
+     * створкой позже заменить, она всё равно исчезнет при обновлении блока
+     * снизу. Поэтому порог восстанавливается после всех проходов, а
+     * пропавшая створка ставится заново — проём не должен остаться открытым.
      *
      * @param level серверный уровень
      * @param plan  план застройки
@@ -327,11 +331,18 @@ public class CampGenerator {
     private static void restoreGateThreshold(ServerLevel level, CampSitePlanner.Plan plan) {
         BlockPos gate = plan.getGatePos();
         BlockPos ground = gate.below();
-        // Only the gate-path block survives under the door: vanilla dirt_path
+        // Only the gate-path block survives under the gate: vanilla dirt_path
         // schedules a decay tick on the next update and reverts to plain dirt.
         if (!level.getBlockState(ground).is(ModBlocks.CAMP_GATE_PATH.get())) {
             level.setBlock(ground, ModBlocks.CAMP_GATE_PATH.get().defaultBlockState(),
                     Block.UPDATE_CLIENTS);
+        }
+        if (CampGateAccess.isNewGate(level, gate)) {
+            if (!CampGateAccess.isOpen(level, gate)
+                    && !(level.getBlockState(gate).getBlock() instanceof CampGateLeafBlock)) {
+                CampGateAccess.placeLeaf(level, gate, plan.getGateFacing(), false);
+            }
+            return;
         }
         if (level.getBlockState(gate).isAir() && level.getBlockState(gate.above()).isAir()) {
             placeGateLeaf(level, gate, plan.getGateFacing(), DoorHingeSide.LEFT);
@@ -575,9 +586,12 @@ public class CampGenerator {
                                 int localX, int localZ, int floorY) {
         BlockPos above = plan.localToWorld(localX, localZ, floorY);
         BlockState aboveState = level.getBlockState(above);
-        // Полотно калитки стоит на ярусе пола, и под ним тоже нужна тропинка:
-        // дверь — не постройка, а проход, её клетку дорожка не обходит.
-        if (!aboveState.isAir() && !(aboveState.getBlock() instanceof DoorBlock)) {
+        boolean gateCell = above.equals(plan.getGatePos());
+        // Полотно калитки или створка откатных ворот стоит на ярусе пола, и
+        // под ними тоже нужна тропинка: ворота — не постройка, а проход, их
+        // клетку дорожка не обходит.
+        if (!aboveState.isAir() && !(aboveState.getBlock() instanceof DoorBlock)
+                && !(aboveState.getBlock() instanceof CampGateLeafBlock) && !gateCell) {
             return;
         }
         if (insideModuleSlot(record, above)) {
@@ -594,8 +608,9 @@ public class CampGenerator {
             return;
         }
         // Under a camp-gate leaf use the special path: vanilla dirt_path would
-        // decay to dirt here on the next tick and drop the door with it.
-        BlockState path = aboveState.getBlock() instanceof CampGateBlock
+        // decay to dirt here on the next tick and drop the gate with it.
+        BlockState path = gateCell || aboveState.getBlock() instanceof CampGateBlock
+                || aboveState.getBlock() instanceof CampGateLeafBlock
                 ? ModBlocks.CAMP_GATE_PATH.get().defaultBlockState()
                 : Blocks.DIRT_PATH.defaultBlockState();
         level.setBlock(ground, path, Block.UPDATE_CLIENTS);
@@ -1169,12 +1184,12 @@ public class CampGenerator {
     }
 
     /**
-     * Рама проёма: поднятые опоры и глухие панели по бокам створки.
+     * Рама проёма: поднятые стойки с фонарями.
      *
-     * <p>Опоры проёма выше стены на два блока (ярусы 0..3) и несут проволоку,
-     * идущую над воротами поверх панелей; нижние два яруса уже поставлены
-     * общим циклом опор. Клетки между ними обшиты до яруса 2, иначе проём
-     * между опорами читается как дыра, а не как ворота.
+     * <p>Опоры проёма выше стены на два блока (ярусы 0..3); нижние два яруса
+     * уже поставлены общим циклом опор. Четвёртый ярус — наконечник с тёплым
+     * фонарём на внешней грани. Сетчатые панели по бокам проёма больше не
+     * ставятся: их место занимает откатная створка 3×3.
      *
      * @param level  серверный уровень
      * @param plan   план
@@ -1186,22 +1201,16 @@ public class CampGenerator {
             return;
         }
         CampShape.Segment segment = gate.segment();
-        Direction.Axis localAxis = wallAxis(segment.side());
         for (int i : new int[] {gate.from(), gate.to()}) {
             placePost(level, plan.localToWorld(segment.xAt(i), segment.zAt(i), floorY + 2));
-            // Четвёртый ярус стойки — наконечник, а не опора: колючка над
-            // проёмом идёт по нему, поэтому полотно должно кончаться на нём,
-            // а не на опоре под ним.
-            placePostTip(level, plan.localToWorld(segment.xAt(i), segment.zAt(i), floorY + 3));
-        }
-        for (int i = gate.from() + 1; i < gate.to(); i++) {
-            if (i == gate.center()) {
-                continue;
-            }
-            for (int y = 0; y <= 2; y++) {
-                placeMesh(level, plan.localToWorld(segment.xAt(i), segment.zAt(i), floorY + y),
-                        plan.worldAxis(localAxis), y + i);
-            }
+            // Четвёртый ярус стойки — наконечник с фонарём, а не опора:
+            // колючка над проёмом идёт по нему, поэтому полотно должно
+            // кончаться на нём, а не на опоре под ним.
+            BlockPos tipPos = plan.localToWorld(segment.xAt(i), segment.zAt(i), floorY + 3);
+            level.setBlock(tipPos, ModBlocks.CAMP_GATE_POST_TIP.get().defaultBlockState()
+                    .setValue(CampGatePostTipBlock.FACING, plan.getGateFacing()),
+                    Block.UPDATE_CLIENTS);
+            closeWireEnds(level, tipPos);
         }
     }
 
@@ -1283,7 +1292,12 @@ public class CampGenerator {
     }
 
     /**
-     * Шаг 4: створка ворот, перемычка над ней и проволока проёма.
+     * Шаг 4: откатные ворота 3×3 — балка-рельс с табличкой и закрытая створка.
+     *
+     * <p>Створка занимает весь проём между стойками (три клетки в ширину и
+     * три в высоту). Над проёмом на ярусе {@code floorY + 3} лежит балка-рельс
+     * с колючкой поверх и табличкой по центру; она продолжается за правую
+     * стойку в сторону, куда уезжает створка.
      *
      * @param level  серверный уровень
      * @param plan   план
@@ -1295,33 +1309,11 @@ public class CampGenerator {
             return;
         }
         // Порог под створкой — тропинка, а не камень: дорожка двора не должна
-        // обрываться у ворот. Кладётся до створки, иначе дверь уже стоит на
+        // обрываться у ворот. Кладётся до створки, иначе она уже стоит на
         // неподходящем блоке и сломалась бы при проверке опоры.
         level.setBlock(plan.getGatePos().below(), ModBlocks.CAMP_GATE_PATH.get().defaultBlockState(),
                 Block.UPDATE_ALL);
-        // Одна створка ровно в центре пролёта. Соседние клетки держат сетку
-        // рамы на трёх ярусах, поставленную placeGateFrame раньше панелей.
-        placeGateLeaf(level, plan.getGatePos(), plan.getGateFacing(), DoorHingeSide.LEFT);
-
-        // Перемычка над створкой — строго на ярусе 2.
-        //
-        // Створка {@code DoorBlock} занимает ДВА блока: нижнюю половину на
-        // {@code floorY} и верхнюю на {@code floorY + 1}. Поэтому {@code above()}
-        // (один ярус вверх) попадает ровно в верхнюю половину двери и заменяет
-        // её панелью — дверь остаётся без верха, ломается и рассыпается.
-        // Перемычка ставится через {@code above(2)}, на первый свободный ярус.
-        placeMesh(level, plan.getGatePos().above(2), plan.getGateWallAxis(), 1);
-
-        // Проволока над проёмом на ярусе 3: идёт над перемычкой и глухими
-        // панелями и замыкается на опоры проёма, поднятые до яруса 3 — их
-        // верхние блоки стоят на том же ярусе, поэтому линия замкнута.
-        // Сами клетки опор проволокой не закрываются.
-        CampShape.Segment segment = gate.segment();
-        Direction.Axis localAxis = wallAxis(segment.side());
-        for (int i = gate.from() + 1; i < gate.to(); i++) {
-            placeWire(level, plan.localToWorld(segment.xAt(i), segment.zAt(i), floorY + 3),
-                    plan.worldAxis(localAxis));
-        }
+        CampGateAccess.placeGate(level, plan.getGatePos(), plan.getGateFacing());
     }
 
     /**

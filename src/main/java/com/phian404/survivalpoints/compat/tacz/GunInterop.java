@@ -1,6 +1,7 @@
 package com.phian404.survivalpoints.compat.tacz;
 
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.ItemStack;
 
 /**
  * Фасад TaCZ для серверного слоя.
@@ -21,6 +22,15 @@ public final class GunInterop {
     private static final boolean LOADED = net.minecraftforge.fml.ModList.get().isLoaded("tacz");
 
     /** Загружен ли TaCZ в этом окружении (GameTest и сервер без мода — нет). */
+    public static ItemStack reward(String path, int count) {
+        if (!LOADED) return ItemStack.EMPTY;
+        try {
+            return TaCzRaw.reward(path, count);
+        } catch (LinkageError | RuntimeException unavailable) {
+            return ItemStack.EMPTY;
+        }
+    }
+
     public static boolean isLoaded() {
         return LOADED;
     }
