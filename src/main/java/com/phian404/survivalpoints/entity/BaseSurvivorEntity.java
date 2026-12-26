@@ -1,5 +1,7 @@
 package com.phian404.survivalpoints.entity;
 
+import com.phian404.survivalpoints.camp.emotion.NpcEmotion;
+import com.phian404.survivalpoints.camp.emotion.NpcEmotionController;
 import com.phian404.survivalpoints.camp.model.CampSchedule;
 import com.phian404.survivalpoints.camp.leader.LeaderMenu;
 import net.minecraft.world.entity.ai.goal.Goal;
@@ -23,7 +25,9 @@ import net.minecraft.core.Direction;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
@@ -58,7 +62,15 @@ public abstract class BaseSurvivorEntity extends PathfinderMob {
 
     private static final EntityDataAccessor<Boolean> BRONZE =
             SynchedEntityData.defineId(BaseSurvivorEntity.class, EntityDataSerializers.BOOLEAN);
+    private static final EntityDataAccessor<Integer> CAMP_EMOTION =
+            SynchedEntityData.defineId(BaseSurvivorEntity.class, EntityDataSerializers.INT);
+    private final NpcEmotionController emotionController =
+            new NpcEmotionController(() -> 600 + this.getRandom().nextInt(601));
+    private boolean emotionHit;
     private Player interlocutor;
+
+    public NpcEmotion getCampEmotion() { return NpcEmotion.fromPacked(entityData.get(CAMP_EMOTION)); }
+    public int getCampEmotionStartTick() { return NpcEmotion.startTick(entityData.get(CAMP_EMOTION)); }
 
     public boolean hasBronzeStar() { return entityData.get(BRONZE); }
     public Player talkingTo() { return interlocutor; }
@@ -313,6 +325,7 @@ public abstract class BaseSurvivorEntity extends PathfinderMob {
     protected void defineSynchedData() {
         super.defineSynchedData();
         this.entityData.define(BRONZE, false);
+        this.entityData.define(CAMP_EMOTION, 0);
         this.entityData.define(DATA_SKIN, 0);
         this.entityData.define(DATA_SLEEP_FACING, -1);
         this.entityData.define(DATA_GENDER, (byte) SurvivorGender.MALE.ordinal());
@@ -529,7 +542,34 @@ public abstract class BaseSurvivorEntity extends PathfinderMob {
                 GuardianTrace.event(guardian, "клиент: raised=" + this.isWeaponRaised()
                         + " progress=" + (Math.round(this.getWeaponRaiseProgress(0.0F) * 100) / 100.0F));
             }
+        } else {
+            this.tickCampEmotion();
         }
+    }
+
+    @Override
+    public boolean hurt(DamageSource source, float amount) {
+        boolean accepted = super.hurt(source, amount);
+        if (accepted && amount > 0.0F && !this.level().isClientSide
+                && source.getEntity() instanceof LivingEntity attacker && attacker != this) {
+            this.emotionHit = true;
+        }
+        return accepted;
+    }
+
+    private void tickCampEmotion() {
+        boolean enabled = this.getCampId() != null && this.isAlive() && !this.isSleeping();
+        LivingEntity target = this.getTarget();
+        boolean hasTarget = target != null && target.isAlive();
+        boolean reloading = enabled && this instanceof BaseGuardianEntity && NpcGuns.isReloading(this);
+        // Boredom is a quiet moment, not a second task or a reason to stop moving.
+        boolean idle = enabled && this.interlocutor == null && this.hurtTime == 0
+                && !this.isUsingItem() && this.getNavigation().isDone()
+                && this.getDeltaMovement().horizontalDistanceSqr() < 0.0004D;
+        this.entityData.set(CAMP_EMOTION,
+                this.emotionController.tick(this.level().getGameTime(), enabled, idle, hasTarget,
+                        this.emotionHit, reloading));
+        this.emotionHit = false;
     }
 
     // ==================== Имя ====================

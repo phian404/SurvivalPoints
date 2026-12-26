@@ -144,5 +144,6 @@ public class GuardianRenderer extends MobRenderer<BaseGuardianEntity, HumanoidMo
         // ближний бой ведёт ванильный MeleeAttackGoal, он дёргает
         // mob.swing(), и рука заносится штатным setupAttackAnimation.
         super.render(entity, entityYaw, partialTicks, pose, buffer, packedLight);
+        NpcEmotionBillboard.render(entity, partialTicks, pose, buffer, shouldShowName(entity));
     }
 }

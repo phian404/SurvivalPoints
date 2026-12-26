@@ -69,5 +69,6 @@ public class SurvivorNpcRenderer extends MobRenderer<BaseSurvivorNpcEntity, Huma
         // Геометрия выбирается по полу (источник истины).
         this.model = entity.getGender() == SurvivorGender.FEMALE ? models[1] : models[0];
         super.render(entity, entityYaw, partialTicks, pose, buffer, packedLight);
+        NpcEmotionBillboard.render(entity, partialTicks, pose, buffer, shouldShowName(entity));
     }
 }
